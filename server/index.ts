@@ -17,7 +17,7 @@ import { ensureHookAssets, warnIfHooksBlocked } from './hooks.js';
 import { AgentSessionManager } from './agentSession.js';
 import { attachEvents, broadcastEvent, eventsSocketCount } from './sessionEvents.js';
 import { TimesStore } from './times/store.js';
-import { timesMcpHandler } from './times/mcp.js';
+import { timesMcpHandler, type TimesDeps } from './times/mcp.js';
 import { hookResponse } from './times/rules.js';
 import { createSnapshotCache, type SnapshotCache } from './reposSnapshot.js';
 import { getUsage } from './usage.js';
@@ -122,8 +122,13 @@ app.use((req, res, next) => {
 warmTerminalEnv();
 
 const ptyManager = new PtyManager(PORT);
-const agentManager = new AgentSessionManager();
 const timesStore = new TimesStore(path.join(config.CONFIG_DIR, 'times.db'));
+// 分報の保存と配信。PTY (HTTP MCP) と SDK チャット (in-process MCP) の両経路が共有する
+const times: TimesDeps = {
+  store: timesStore,
+  onReport: (report) => broadcastEvent({ type: 'report', report }),
+};
+const agentManager = new AgentSessionManager(times);
 
 // 言語サーバー設定は接続/起動のたびに config.json を読む (vnc と同じ: 破損時は既定値で続行)。
 let warnedLspConfig = false;
@@ -1657,11 +1662,7 @@ app.post('/api/agent-events', asyncHandler(async (req, res) => {
 // Streamable HTTP は POST (JSON-RPC) / GET (通知ストリーム。ステートレスなので 405) /
 // DELETE (セッション終了) を同じ URL で受ける。メソッド別に登録するのはメトリクスの
 // ルート集計 (metrics/names.ts) が app.<method> だけを拾うため。
-const timesMcp = timesMcpHandler({
-  store: timesStore,
-  cwdOf: (term) => ptyManager.cwdOf(term),
-  onReport: (report) => broadcastEvent({ type: 'report', report }),
-});
+const timesMcp = timesMcpHandler({ ...times, cwdOf: (term) => ptyManager.cwdOf(term) });
 app.post('/api/times/mcp', timesMcp);
 app.get('/api/times/mcp', timesMcp);
 app.delete('/api/times/mcp', timesMcp);

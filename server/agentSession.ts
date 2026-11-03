@@ -16,6 +16,8 @@ import { CONFIG_DIR, writeJsonAtomic } from './config.js';
 import { metrics } from './metrics/index.js';
 import { normalizePath, type AgentStatus, type SessionInfo } from './pty.js';
 import { broadcastEvent, registerSnapshotProvider } from './sessionEvents.js';
+import { timesSdkMcpServer, type TimesDeps } from './times/mcp.js';
+import { REPORT_TOOL, sdkHooks } from './times/rules.js';
 
 /**
  * Agent SDK ベースのセッション ('chat' タイルビューのバックエンド)。
@@ -279,7 +281,7 @@ function countSdkMessage(type: string): void {
 export class AgentSessionManager {
   private sessions = new Map<string, AgentSession>();
 
-  constructor() {
+  constructor(private readonly times: TimesDeps) {
     registerSnapshotProvider(() => this.list());
     // 判定は実際に SDK へ渡す env (terminalEnv) で行う。process.env を見ると
     // deck の起動元にだけ設定された鍵を誤検知/見落としする。
@@ -305,8 +307,16 @@ export class AgentSessionManager {
         env: terminalEnv(),
         // settingSources は未指定 = CLI と同じ (user/project/local を読む)。
         ...(resume ? { resume: resume.sdkSessionId } : {}),
+        // 分報: PTY セッションと同じ post_report ツールを in-process で載せ、ルールは
+        // UserPromptSubmit フックで注入する (server/times)。
+        mcpServers: { prontella: timesSdkMcpServer(this.times, id, path.resolve(cwd)) },
+        hooks: sdkHooks(),
+        // post_report は許可ダイアログを出さない。allowedTools に書く手もあるが、SDK が
+        // 「canUseTool が影になる」警告を毎セッション出すのでここで許可する。
         canUseTool: (toolName, toolInput, options) =>
-          this.requestPermission(id, toolName, toolInput, options),
+          toolName === REPORT_TOOL
+            ? Promise.resolve({ behavior: 'allow' as const, updatedInput: toolInput })
+            : this.requestPermission(id, toolName, toolInput, options),
       },
     });
     const session: AgentSession = {

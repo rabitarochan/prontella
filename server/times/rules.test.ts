@@ -1,5 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { hookResponse } from './rules.js';
+import { hookResponse, sdkHooks } from './rules.js';
+
+type Out = { hookSpecificOutput: { hookEventName: string; additionalContext: string } };
+const hookInput = { hook_event_name: 'UserPromptSubmit', session_id: '', transcript_path: '', cwd: '', prompt: '' } as const;
+
+describe('sdkHooks', () => {
+  it('UserPromptSubmit だけ。セッション最初の 1 回は全文、以後はリマインド (インスタンスごと)', async () => {
+    const a = sdkHooks();
+    expect(Object.keys(a)).toEqual(['UserPromptSubmit']);
+    const run = async (h: ReturnType<typeof sdkHooks>) =>
+      (await h.UserPromptSubmit![0].hooks[0](hookInput, undefined, { signal: new AbortController().signal })) as Out;
+    const first = await run(a);
+    const second = await run(a);
+    const other = await run(sdkHooks());
+    expect(first.hookSpecificOutput.hookEventName).toBe('UserPromptSubmit');
+    expect(first.hookSpecificOutput.additionalContext.length).toBeGreaterThan(second.hookSpecificOutput.additionalContext.length);
+    expect(second.hookSpecificOutput.additionalContext).toContain('post_report');
+    expect(other.hookSpecificOutput.additionalContext).toBe(first.hookSpecificOutput.additionalContext);
+  });
+});
 
 describe('hookResponse', () => {
   it('管理外のセッション (applied=false) には何も注入しない', () => {

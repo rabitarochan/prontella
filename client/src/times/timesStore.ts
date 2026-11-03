@@ -33,13 +33,13 @@ export const useTimes = create<TimesState>((set) => ({
 export interface WorktreeTimes {
   cwd: string;
   latest: Report;
-  /** 新しい順 */
+  /** 新しい順 (タイムライン) */
   history: Report[];
 }
 
 /**
- * worktree (cwd) ごとに畳む。判断待ち (最新の分報に decision がある) を先頭、
- * あとは最新の投稿が新しい順。
+ * worktree (cwd) ごとに 1 カラムに畳む。カラムの並びは最初の投稿が古い順で固定
+ * (TweetDeck のように、投稿が来てもカラムが動き回らない)。
  */
 export function groupByWorktree(reports: Report[]): WorktreeTimes[] {
   const groups = new Map<string, WorktreeTimes>();
@@ -49,9 +49,6 @@ export function groupByWorktree(reports: Report[]): WorktreeTimes[] {
     if (group) group.history.push(report);
     else groups.set(key, { cwd: report.cwd, latest: report, history: [report] });
   }
-  return [...groups.values()].sort((a, b) => {
-    const da = a.latest.decision ? 1 : 0;
-    const db = b.latest.decision ? 1 : 0;
-    return db - da || b.latest.ts - a.latest.ts;
-  });
+  const first = (g: WorktreeTimes) => g.history[g.history.length - 1].ts;
+  return [...groups.values()].sort((a, b) => first(a) - first(b));
 }

@@ -9,9 +9,10 @@ import type { Report } from '../types';
 import StatusBadge from './StatusBadge';
 
 /**
- * 分報ビュー: 全 worktree のエージェントの作業報告 (post_report) をカードで並べる main ビュー。
- * 判断待ち (最新の分報に decision がある) のカードを先頭に出し、黄色で強調する。
- * カードのラベルを押すとその worktree へ飛ぶ (回答はターミナルで行う)。
+ * 分報ビュー: TweetDeck 風に worktree ごとのカラムを横に並べ、各カラムにそのエージェントの
+ * 分報 (post_report) を X のタイムラインのように新しい順で流す。
+ * 完了サマリー (state=done) は途中の投稿より目立たせ、最新の投稿に decision があるカラムには
+ * 判断待ちバッジを出す。カラムのラベルを押すとその worktree へ飛ぶ (回答はターミナルで行う)。
  */
 export default function TimesView() {
   const t = useT();
@@ -24,7 +25,6 @@ export default function TimesView() {
   // ラベルは cwd → 登録済み worktree の解決結果なので、repos の読み込みでも再計算する
   const repos = useDeck((s) => s.repos);
   const [now, setNow] = useState(() => Date.now());
-  const [openHistory, setOpenHistory] = useState<string | null>(null);
 
   useEffect(() => {
     if (!loaded) void load();
@@ -43,14 +43,21 @@ export default function TimesView() {
     return hit ? `${hit.repo.name} / ${hit.worktree.branch ?? '(detached)'}` : cwd.split(/[\\/]/).pop() || cwd;
   };
 
-  const renderReport = (r: Report, compact: boolean) => (
-    <div key={r.id} className={`times-report${compact ? ' times-report-compact' : ''}`}>
-      <div className="times-report-head">
+  const renderPost = (r: Report) => (
+    <article key={r.id} className={`times-post times-post-${r.state}`}>
+      <div className="times-post-head">
         <span className={`times-state times-state-${r.state}`}>{t(`times.state.${r.state}`)}</span>
         <span className="times-time" title={new Date(r.ts).toLocaleString()}>
           {t('times.ago', { t: formatElapsed(lang, r.ts, now) })}
         </span>
       </div>
+      <div className="times-field-text">{r.done}</div>
+      {r.next && (
+        <div className="times-field">
+          <span className="times-field-label">{t('times.next')}</span>
+          <div className="times-field-text">{r.next}</div>
+        </div>
+      )}
       {r.decision && (
         <div className="times-field times-field-decision">
           <span className="times-field-label">{t('times.decision')}</span>
@@ -63,40 +70,23 @@ export default function TimesView() {
           <div className="times-field-text">{r.blocker}</div>
         </div>
       )}
-      <div className="times-field">
-        <span className="times-field-label">{t('times.done')}</span>
-        <div className="times-field-text">{r.done}</div>
-      </div>
-      {r.next && (
-        <div className="times-field">
-          <span className="times-field-label">{t('times.next')}</span>
-          <div className="times-field-text">{r.next}</div>
-        </div>
-      )}
-    </div>
+    </article>
   );
 
-  const renderCard = (g: WorktreeTimes) => {
+  const renderColumn = (g: WorktreeTimes) => {
     // 生きているセッションの状態。sessions は cwd しか持たないので agent.status は 'none' 固定でよい
     const status = resolveAgentStatus(sessions, sessionsLoaded, { path: g.cwd, agent: { status: 'none' } });
-    const historyOpen = openHistory === g.cwd;
     return (
-      <div key={g.cwd} className={`times-card${g.latest.decision ? ' times-card-decision' : ''}`}>
-        <div className="times-card-head">
-          <button className="times-card-label" title={`${t('times.openWorktree')} — ${g.cwd}`} onClick={() => void resolveAndSelect(g.cwd)}>
+      <section key={g.cwd} className="times-column">
+        <div className="times-column-head">
+          <button className="times-column-label" title={`${t('times.openWorktree')} — ${g.cwd}`} onClick={() => void resolveAndSelect(g.cwd)}>
             {labelOf(g.cwd)}
           </button>
+          {g.latest.decision && <span className="times-column-pending">{t('times.pending')}</span>}
           <StatusBadge status={status} compact />
         </div>
-        {renderReport(g.latest, false)}
-        {g.history.length > 1 && (
-          <button className="times-history-toggle" onClick={() => setOpenHistory(historyOpen ? null : g.cwd)}>
-            <span className={`codicon codicon-chevron-${historyOpen ? 'down' : 'right'}`} />
-            {t('times.history', { n: g.history.length - 1 })}
-          </button>
-        )}
-        {historyOpen && <div className="times-history">{g.history.slice(1).map((r) => renderReport(r, true))}</div>}
-      </div>
+        <div className="times-timeline">{g.history.map(renderPost)}</div>
+      </section>
     );
   };
 
@@ -121,8 +111,8 @@ export default function TimesView() {
         </div>
       ) : (
         // repos は labelOf が読む。依存に入れるため参照だけしておく
-        <div className="times-grid" data-repos={repos.length}>
-          {groups.map(renderCard)}
+        <div className="times-deck" data-repos={repos.length}>
+          {groups.map(renderColumn)}
         </div>
       )}
     </div>

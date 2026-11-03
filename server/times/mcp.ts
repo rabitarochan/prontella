@@ -32,10 +32,10 @@ export function timesMcpHandler(deps: TimesMcpDeps): express.RequestHandler {
       'post_report',
       {
         description:
-          '分報を Prontella に投稿する。作業の区切り・判断が必要なとき・ターンを終える前に呼ぶ。',
+          '分報を Prontella のタイムラインに投稿する。着手時・節目ごと・判断が要るとき、そして指示を終えたとき (state=done のまとめ) に呼ぶ。1 件は短く。',
         inputSchema: {
           state: z.enum(['working', 'done', 'blocked']).describe('working=作業中 / done=今の指示は完了 / blocked=進められない'),
-          done: text().describe('やったこと (1〜3 行)'),
+          done: text().describe('本文 (1〜3 行)。working ならいま何をした・分かったか、done ならやったことの要約'),
           next: text().optional().describe('次にやること'),
           decision: text().optional().describe('人間に判断してほしいこと。選択肢があれば並べる'),
           blocker: text().optional().describe('ブロッカー'),

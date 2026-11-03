@@ -4195,39 +4195,36 @@ button.statusbar-item:hover:not(:disabled) {
   color: var(--primary);
 }
 
-/* ---- 分報ビュー (main 全体: worktree ごとの作業報告カード) ---- */
+/* ---- 分報ビュー (main 全体: TweetDeck 風に worktree ごとのタイムラインを横に並べる) ---- */
 
-.times-grid {
+.times-deck {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  padding: 20px 24px;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 14px;
-  align-content: start;
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
-.times-card {
+.times-column {
+  flex: 0 0 340px;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: calc(var(--radius) + 4px);
   box-shadow: var(--card-shadow);
 }
-.times-card-decision {
-  background: color-mix(in srgb, var(--yellow) 6%, var(--card));
-  border-color: color-mix(in srgb, var(--yellow) 45%, var(--border));
-}
-.times-card-head {
+.times-column-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
 }
-.times-card-label {
+.times-column-label {
+  flex: 1;
   font-weight: 600;
   min-width: 0;
   overflow: hidden;
@@ -4240,22 +4237,45 @@ button.statusbar-item:hover:not(:disabled) {
   cursor: pointer;
   text-align: left;
 }
-.times-card-label:hover {
+.times-column-label:hover {
   color: var(--primary);
   text-decoration: underline;
 }
-.times-report {
+.times-column-pending {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--yellow);
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+.times-timeline {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.times-post {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
   font-size: 12px;
 }
-.times-report-compact {
-  padding: 8px 0 0;
-  border-top: 1px dashed var(--border);
-  opacity: 0.85;
+/* 完了サマリーは途中の投稿より目立たせる */
+.times-post-done {
+  font-size: 13px;
+  padding: 14px 12px;
+  background: color-mix(in srgb, var(--status-blue) 9%, transparent);
+  border-left: 3px solid var(--status-blue);
 }
-.times-report-head {
+.times-post-blocked {
+  background: color-mix(in srgb, var(--red) 6%, transparent);
+}
+.times-post-head {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -4272,6 +4292,7 @@ button.statusbar-item:hover:not(:disabled) {
 }
 .times-state-done {
   color: var(--status-blue);
+  background: color-mix(in srgb, var(--status-blue) 18%, transparent);
 }
 .times-state-blocked {
   color: var(--red);
@@ -4310,26 +4331,6 @@ button.statusbar-item:hover:not(:disabled) {
 }
 .times-field-blocker .times-field-label {
   color: var(--red);
-}
-.times-history-toggle {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--fg-dim);
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-}
-.times-history-toggle:hover {
-  color: var(--fg);
-}
-.times-history {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
 }
 
 /* ---- ターミナルモニター (main 全体: 全 PTY セッションのタイルグリッド) ---- */

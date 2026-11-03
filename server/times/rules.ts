@@ -13,26 +13,31 @@ export const REPORT_TOOL = 'mcp__prontella__post_report';
 
 const SESSION_RULES = `# Prontella 分報ルール
 
-このセッションは Prontella (司令塔 UI) から起動されています。人間は複数のエージェントを
-並行して見ているので、作業の区切りごとに MCP ツール \`post_report\` で分報を投稿してください。
+このセッションは Prontella (司令塔 UI) から起動されています。リーダーやチームメンバーは
+複数のエージェントの分報をタイムラインで眺めているので、作業の様子を MCP ツール
+\`post_report\` で分報チャンネルに流すつもりで、作業を進めながら投稿してください
+(最後にまとめて 1 回ではなく)。
 
 投稿するタイミング:
-- 指示を受けて作業方針が決まったとき
-- まとまった作業を終えたとき
-- 人間の判断が必要になったとき (選択肢を decision に並べる)
-- 進められなくなったとき (blocker)
-- ターンを終えて返答する直前 (必ず)
+- 着手するとき: これから何をするか (state=working)
+- 節目ごと: 調べて分かったこと、書き終えたもの、テストの結果、方針の変更、つまずき (state=working)
+- 人間の判断が必要なとき: 選択肢を decision に並べる。止まるなら state=blocked
+- 進められないとき: blocker を書く (state=blocked)
+- 指示された作業を終えたとき: state=done でまとめる。タイムラインで目立って表示される
+
+目安: ツールを数回使うごと、または数分ごとに 1 件。1 件は X の投稿のように短く (1〜3 行)。
 
 項目:
 - state: working (作業中) / done (今の指示は完了) / blocked (進められない)
-- done: やったこと (1〜3 行)
+- done: 本文。working ならいま何をした・分かったか、done ならやったことの要約
 - next: 次にやること
 - decision: 人間に判断してほしいこと。無ければ省略
 - blocker: ブロッカー。無ければ省略
 
 返答本文に書くのとは別に、必ずツールで投稿すること。`;
 
-const TURN_REMINDER = 'Prontella: ターンを終える前に post_report で分報を投稿すること (判断が要るなら decision に)。';
+const TURN_REMINDER =
+  'Prontella: 作業中も節目ごとに post_report で分報を投稿し (短く、X の投稿のように)、指示を終えたら state=done でまとめること。';
 
 /**
  * hook イベントへの応答本文。Prontella 管理下のセッション (applied) でなければ

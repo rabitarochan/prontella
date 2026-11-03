@@ -9,7 +9,7 @@ description: prontella の動作検証を、原則としてユーザーの実設
 
 - 設定パスは `server/config.ts` の `os.homedir()/.prontella/config.json`。Windows の
   `os.homedir()` は環境変数 `USERPROFILE` に従うため、**これを差し替えるだけで設定が完全隔離**される
-- ユーザーは本物の prontella を常用中(vite 8110 / server 3711)。**ポートは必ず別にする**
+- ユーザーは本物の prontella を常用中(server 3711。dev も Vite 同居で同ポート)。**ポートは必ず別にする**
   (慣例: 4711 または 3799)。vite dev の proxy は 3711 固定なので、隔離検証では vite dev を使わず
   ビルド済み client を server 単体で配信する
 - **例外: 実ユーザー環境そのものが検証対象のときは USERPROFILE を差し替えない**。

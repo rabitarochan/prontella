@@ -20,9 +20,7 @@
     "access": "public"
   },
   "scripts": {
-    "dev": "concurrently -n server,client -c blue,green \"tsx watch server/index.ts\" \"vite --port 8110\"",
-    "dev:server": "tsx watch server/index.ts",
-    "dev:client": "vite",
+    "dev": "cross-env NODE_ENV=development tsx watch server/index.ts",
     "build": "vite build && tsc -p server/tsconfig.build.json",
     "start": "node bin/prontella.js",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p server/tsconfig.json",
@@ -61,7 +59,6 @@
     "@xterm/xterm": "^6.0.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "concurrently": "^10.0.5",
     "cross-env": "^10.1.0",
     "dompurify": "^3.4.14",
     "emmet-monaco-es": "^5.7.0",

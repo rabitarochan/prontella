@@ -1827,18 +1827,34 @@ app.post('/api/metrics/ingest', (req, res) => {
   res.json({ accepted: result.accepted, dropped: result.dropped });
 });
 
-// ---- static client (production build) ---------------------------------------
+// ---- client (dev: Vite middleware / otherwise: production build) -------------
 
-// Resolve the built client for both layouts:
-//   dev:      server/index.ts      -> ../client/dist
-//   packaged: dist/server/index.js -> ../../client/dist
-const clientDist = [
-  path.resolve(__dirname, '../client/dist'),
-  path.resolve(__dirname, '../../client/dist'),
-].find((p) => fs.existsSync(path.join(p, 'index.html')));
-if (clientDist) {
-  app.use(express.static(clientDist));
-  app.get(/^\/(?!api|ws).*/, (_req, res) => res.sendFile(path.join(clientDist, 'index.html')));
+if (process.env.NODE_ENV === 'development') {
+  // `npm run dev` でも `npm start` と同じ origin (http://localhost:3711) で開けるよう、
+  // Vite を別ポートの別プロセスにせず Express に載せる。UI 設定 (テーマ・言語・
+  // タイル配置・選択中 worktree 等) は origin ごとの localStorage にあるので、
+  // ポートが違うと dev と start で別プロファイルになってしまう。
+  const { createServer: createVite } = await import('vite');
+  const vite = await createVite({
+    configFile: path.resolve(__dirname, '../vite.config.ts'),
+    server: { middlewareMode: true },
+  });
+  // 未定義の /api は本番同様 404 にする (Vite の SPA フォールバックに index.html を返させない)。
+  // Express 5 の app.use(RegExp) は全文一致 (実測: 前方一致形だと /api/nope が素通りする)
+  app.use(/^\/(api|ws)(\/.*)?$/, (_req, res) => res.sendStatus(404));
+  app.use(vite.middlewares);
+} else {
+  // Resolve the built client for both layouts:
+  //   source:   server/index.ts      -> ../client/dist
+  //   packaged: dist/server/index.js -> ../../client/dist
+  const clientDist = [
+    path.resolve(__dirname, '../client/dist'),
+    path.resolve(__dirname, '../../client/dist'),
+  ].find((p) => fs.existsSync(path.join(p, 'index.html')));
+  if (clientDist) {
+    app.use(express.static(clientDist));
+    app.get(/^\/(?!api|ws).*/, (_req, res) => res.sendFile(path.join(clientDist, 'index.html')));
+  }
 }
 
 // ---- error handling ----------------------------------------------------------

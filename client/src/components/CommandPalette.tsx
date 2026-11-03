@@ -4,8 +4,9 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { findWorktree, resolveAndSelect, useAgentEvents, waitingSessions } from '../agentEvents';
 import { useLang, useT } from '../i18n';
-import { enterMonitor, enterVnc, exitMonitor, exitVnc } from '../layout/mainMode';
+import { enterMonitor, enterTimes, enterVnc, exitMonitor, exitTimes, exitVnc } from '../layout/mainMode';
 import { useMonitorView } from '../layout/monitorViewStore';
+import { useTimesView } from '../layout/timesViewStore';
 import { useScratchTerm } from '../layout/scratchTermStore';
 import { getActiveWorktreeCommands } from '../layout/worktreeCommands';
 import { useVncView } from '../layout/vncViewStore';
@@ -47,6 +48,7 @@ export default function CommandPalette({
   const setThemeMode = useTheme((s) => s.setMode);
   const vncActive = useVncView((s) => s.active);
   const monitorActive = useMonitorView((s) => s.active);
+  const timesActive = useTimesView((s) => s.active);
   const metricsTier = useMetricsConfig((s) => s.tier);
   const metricsLocked = useMetricsConfig((s) => s.locked);
   const { repos, select } = useDeck();
@@ -134,6 +136,13 @@ export default function CommandPalette({
       run: () => (monitorActive ? exitMonitor() : enterMonitor()),
     });
     all.push({
+      id: 'cmd:times',
+      section: 'commands',
+      icon: 'comment-discussion',
+      label: t('times.paletteToggle'),
+      run: () => (timesActive ? exitTimes() : enterTimes()),
+    });
+    all.push({
       id: 'cmd:vnc',
       section: 'commands',
       icon: 'vm',
@@ -205,7 +214,7 @@ export default function CommandPalette({
       // threshold: fuzzysort v4 の既定 .5 は部分一致を切り捨てるため、v3 と同じ 0 を明示する
       .go(query, all, { keys: ['label', 'sub'], limit: 50, threshold: 0 })
       .map((r) => r.obj);
-  }, [sessions, repos, query, t, select, setThemeMode, setLang, onOpenQuickOpen, onAddWorktree, vncActive, monitorActive]);
+  }, [sessions, repos, query, t, select, setThemeMode, setLang, onOpenQuickOpen, onAddWorktree, vncActive, monitorActive, timesActive]);
 
   useEffect(() => setSelected(0), [items]);
   useEffect(() => {

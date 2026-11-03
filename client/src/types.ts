@@ -282,6 +282,20 @@ export interface TerminalSession {
   activity: AgentActivity | null;
 }
 
+// 分報。server/times/store.ts の Report と手動同期 (共有型機構がないため)。
+export type ReportState = 'working' | 'done' | 'blocked';
+export interface Report {
+  id: number;
+  term: string;
+  cwd: string;
+  ts: number;
+  state: ReportState;
+  done: string;
+  next: string;
+  decision: string;
+  blocker: string;
+}
+
 // Claude のプラン使用量。server/usage.ts の UsageSnapshot と手動同期
 // (共有型機構がないため)。
 export interface UsageWindow {

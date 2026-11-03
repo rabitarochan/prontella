@@ -173,6 +173,28 @@ const CORE_STRINGS = {
   'bell.sound': { ja: 'サウンド', en: 'Sound' },
 
   // ---- VNC (右ペイン) ----
+  // ---- 分報 ----
+  'times.title': { ja: '分報', en: 'Agent times' },
+  'times.railTooltip': { ja: '分報 (全エージェントの作業報告)', en: 'Agent times (work reports)' },
+  'times.paletteToggle': { ja: '分報を開閉', en: 'Toggle agent times' },
+  'times.count': { ja: '{n} worktree / 判断待ち {d}', en: '{n} worktrees / {d} need a decision' },
+  'times.empty': { ja: '分報はまだありません', en: 'No reports yet' },
+  'times.emptyHint': {
+    ja: '「✦ Claude 起動」で開いたセッションのエージェントが post_report で投稿すると、ここに並びます。',
+    en: 'Agents started with "✦ Start Claude" post here via the post_report tool.',
+  },
+  'times.close': { ja: '分報を閉じる', en: 'Close agent times' },
+  'times.openWorktree': { ja: 'この worktree を開く', en: 'Open this worktree' },
+  'times.decision': { ja: '判断してほしいこと', en: 'Needs your decision' },
+  'times.blocker': { ja: 'ブロッカー', en: 'Blocker' },
+  'times.done': { ja: 'やったこと', en: 'Done' },
+  'times.next': { ja: '次にやること', en: 'Next' },
+  'times.state.working': { ja: '作業中', en: 'Working' },
+  'times.state.done': { ja: '完了', en: 'Done' },
+  'times.state.blocked': { ja: '停止中', en: 'Blocked' },
+  'times.history': { ja: '履歴 ({n})', en: 'History ({n})' },
+  'times.ago': { ja: '{t}前', en: '{t} ago' },
+
   'monitor.title': { ja: 'ターミナルモニター', en: 'Terminal monitor' },
   'monitor.railTooltip': { ja: 'ターミナルモニター (全セッション)', en: 'Terminal monitor (all sessions)' },
   'monitor.paletteToggle': { ja: 'ターミナルモニターを開閉', en: 'Toggle terminal monitor' },

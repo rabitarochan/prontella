@@ -14,6 +14,7 @@ import type {
   LogEntry,
   RemoteInfo,
   Repo,
+  Report,
   RepoMeta,
   ResetMode,
   SearchTextResponse,
@@ -315,6 +316,8 @@ export const api = {
   discardAgentRecord: (deckId: string) =>
     post<{ ok: boolean }>(`/api/agents/resumable/${deckId}/discard`, {}),
   killTerminal: (id: string) => post<{ ok: boolean }>(`/api/terminals/${id}/kill`, {}),
+  // 分報 (新しい順)。以後の追加は /ws/events の 'report' で届く
+  timesReports: (limit = 500) => request<Report[]>(`/api/times/reports?limit=${limit}`),
   // ネイティブエディター (既定は VS Code) でワークツリーを開く
   editorStatus: () => request<{ available: boolean; exe: string | null }>('/api/editor/status'),
   openInEditor: (dir: string) => post<{ ok: boolean }>('/api/editor/open', { dir }),

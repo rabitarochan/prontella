@@ -570,6 +570,11 @@ export class PtyManager {
     return all.filter((s) => normalizePath(s.cwd) === target);
   }
 
+  /** 分報 MCP (X-Deck-Term) の引き当て用。未知の id は null。 */
+  cwdOf(id: string): string | null {
+    return this.sessions.get(id)?.cwd ?? null;
+  }
+
   /** メトリクスのスナップショット用 (数値のみ)。 */
   stats(): Record<string, number> {
     let sockets = 0;

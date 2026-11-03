@@ -241,6 +241,8 @@ export const ROUTES = [
   '/api/settings',
   '/api/terminals',
   '/api/terminals/:id/kill',
+  '/api/times/mcp',
+  '/api/times/reports',
   '/api/usage',
   '/api/vnc/status',
 ] as const;

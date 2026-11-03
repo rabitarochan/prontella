@@ -7,7 +7,8 @@ import { resolveAgentStatus } from './agentStatus';
 import { useScratchTerm } from './layout/scratchTermStore';
 import { locateSession, normPath } from './sessionLocate';
 import { useDeck } from './store';
-import type { ActiveRepo, AgentStatus, TerminalSession, Worktree } from './types';
+import { useTimes } from './times/timesStore';
+import type { ActiveRepo, AgentStatus, Report, TerminalSession, Worktree } from './types';
 
 // /ws/events を購読して全セッションのステータスを保持し、
 // 「要対応」への遷移 (→waiting, busy→idle) で通知を出すストア。
@@ -224,6 +225,7 @@ export function connectAgentEvents(): void {
         sessions?: TerminalSession[];
         session?: TerminalSession;
         id?: string;
+        report?: Report;
       };
       if (msg.type === 'snapshot' && Array.isArray(msg.sessions)) {
         for (const id of doneTimers.keys()) cancelDoneTimer(id);
@@ -235,6 +237,8 @@ export function connectAgentEvents(): void {
         handleSession(msg.session);
       } else if (msg.type === 'removed' && typeof msg.id === 'string') {
         handleRemoved(msg.id);
+      } else if (msg.type === 'report' && msg.report && typeof msg.report.id === 'number') {
+        useTimes.getState().add(msg.report);
       }
     },
   });

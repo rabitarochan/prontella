@@ -15,7 +15,10 @@ import { buildPartialPatchLines, checkApplyHunksRequest, hashHunk, splitDiffHunk
 import { PtyManager, aggregateStatus, conptyMode, homeDir, normalizePath } from './pty.js';
 import { ensureHookAssets, warnIfHooksBlocked } from './hooks.js';
 import { AgentSessionManager } from './agentSession.js';
-import { attachEvents, eventsSocketCount } from './sessionEvents.js';
+import { attachEvents, broadcastEvent, eventsSocketCount } from './sessionEvents.js';
+import { TimesStore } from './times/store.js';
+import { timesMcpHandler } from './times/mcp.js';
+import { hookResponse } from './times/rules.js';
 import { createSnapshotCache, type SnapshotCache } from './reposSnapshot.js';
 import { getUsage } from './usage.js';
 import { initMetrics, metrics, metricsInfo, packageVersion, setMetricsTier, writeHeapSnapshot, writeRecord } from './metrics/index.js';
@@ -81,7 +84,8 @@ const reposSnapshot: SnapshotCache<ReposSkeleton> = createSnapshotCache({ ttlMs:
 //   (2) agent フィールドはキャッシュに載せず withAgentStatus が毎レスポンス合成する。
 // **(2) と対で成立する除外**なので、agent をキャッシュに載せる変更をするなら
 // この除外も同時に外すこと (computeReposSkeleton のコメント参照)。
-const EPOCH_EXEMPT = new Set(['/api/agent-events']);
+// /api/times/mcp も同じ理由で除外する: 分報の投稿は DB に 1 行足すだけで git 状態を変えない。
+const EPOCH_EXEMPT = new Set(['/api/agent-events', '/api/times/mcp']);
 
 app.use((req, res, next) => {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
@@ -119,6 +123,7 @@ warmTerminalEnv();
 
 const ptyManager = new PtyManager(PORT);
 const agentManager = new AgentSessionManager();
+const timesStore = new TimesStore(path.join(config.CONFIG_DIR, 'times.db'));
 
 // 言語サーバー設定は接続/起動のたびに config.json を読む (vnc と同じ: 破損時は既定値で続行)。
 let warnedLspConfig = false;
@@ -1641,8 +1646,31 @@ app.post('/api/agent-events', asyncHandler(async (req, res) => {
   });
   const applied = term ? ptyManager.applyHookEvent(term, body) : false;
   if (!applied) metrics.count('hook.unknownTerm');
-  res.json({});
+  // Prontella 管理下のセッションにだけ分報ルールを注入する (server/times/rules.ts)
+  res.json(hookResponse(hookName, applied));
 }));
+
+// ---- times (分報) ------------------------------------------------------------
+
+// エージェントが分報を投稿する MCP エンドポイント (Streamable HTTP)。投稿元は
+// hook と同じ X-Deck-Term ヘッダーで引き当て、未知の id はツールエラーで返す。
+// Streamable HTTP は POST (JSON-RPC) / GET (通知ストリーム。ステートレスなので 405) /
+// DELETE (セッション終了) を同じ URL で受ける。メソッド別に登録するのはメトリクスの
+// ルート集計 (metrics/names.ts) が app.<method> だけを拾うため。
+const timesMcp = timesMcpHandler({
+  store: timesStore,
+  cwdOf: (term) => ptyManager.cwdOf(term),
+  onReport: (report) => broadcastEvent({ type: 'report', report }),
+});
+app.post('/api/times/mcp', timesMcp);
+app.get('/api/times/mcp', timesMcp);
+app.delete('/api/times/mcp', timesMcp);
+
+app.get('/api/times/reports', (req, res) => {
+  const cwd = typeof req.query.cwd === 'string' ? req.query.cwd : undefined;
+  const limit = Number(req.query.limit);
+  res.json(timesStore.list({ cwd, limit: Number.isFinite(limit) ? limit : undefined }));
+});
 
 // hook のリクエストが本文の時点で壊れていても (JSON 不正・サイズ超過)、エージェント側には
 // 正常なレスポンスを返す。ここでエラーを返すと、deck の都合で Claude Code の hook が

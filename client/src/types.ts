@@ -283,7 +283,8 @@ export interface TerminalSession {
 }
 
 // 分報。server/times/store.ts の Report と手動同期 (共有型機構がないため)。
-export type ReportState = 'working' | 'done' | 'blocked';
+/** 'instruction' は人間が分報カラムから送った指示 */
+export type ReportState = 'working' | 'done' | 'blocked' | 'instruction';
 export interface Report {
   id: number;
   term: string;

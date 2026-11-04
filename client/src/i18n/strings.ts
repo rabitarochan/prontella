@@ -192,6 +192,8 @@ const CORE_STRINGS = {
   'times.state.working': { ja: '作業中', en: 'Working' },
   'times.state.done': { ja: '完了サマリー', en: 'Summary' },
   'times.state.blocked': { ja: '停止中', en: 'Blocked' },
+  'times.state.instruction': { ja: 'あなたの指示', en: 'Your instruction' },
+  'times.running': { ja: 'エージェントが実行中…', en: 'Agent is working…' },
   'times.ago': { ja: '{t}前', en: '{t} ago' },
   'times.instruct.placeholder': {
     ja: '次の指示 (Enter で送信、Shift+Enter で改行)',

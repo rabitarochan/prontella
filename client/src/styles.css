@@ -4356,6 +4356,29 @@ button.statusbar-item:hover:not(:disabled) {
   font-size: 11px;
   color: var(--red);
 }
+/* 入力欄の直下の実行中インジケーター (右上のバッジと同じ色) */
+.times-running {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--status-green);
+  background: color-mix(in srgb, var(--status-green) 8%, transparent);
+}
+.times-running-waiting {
+  color: var(--status-yellow);
+  background: color-mix(in srgb, var(--status-yellow) 10%, transparent);
+}
+/* 人間の指示: 送った文面が入力欄から消えて、ここに移る */
+.times-post-instruction {
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+  border-left: 3px solid var(--primary);
+}
+.times-state-instruction {
+  color: var(--primary);
+}
 
 /* ---- ターミナルモニター (main 全体: 全 PTY セッションのタイルグリッド) ---- */
 

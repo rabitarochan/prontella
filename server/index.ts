@@ -12,7 +12,7 @@ import * as files from './files.js';
 import * as diffEncoding from './diffEncoding.js';
 import * as search from './search.js';
 import { buildPartialPatchLines, checkApplyHunksRequest, hashHunk, splitDiffHunks, type ApplyDirection } from './diffPatch.js';
-import { PtyManager, aggregateStatus, conptyMode, homeDir, normalizePath } from './pty.js';
+import { PtyManager, aggregateStatus, conptyMode, homeDir, normalizePath, type SessionInfo } from './pty.js';
 import { ensureHookAssets, warnIfHooksBlocked } from './hooks.js';
 import { AgentSessionManager } from './agentSession.js';
 import { attachEvents, broadcastEvent, eventsSocketCount } from './sessionEvents.js';
@@ -1692,12 +1692,16 @@ app.post('/api/times/instruct', asyncHandler(async (req, res) => {
     res.status(404).json({ error: 'セッションが見つかりません' });
     return;
   }
+  // 送れた指示はタイムラインにも載せる (入力欄から消えた文面がすぐ下に現れる)
+  const record = (session: SessionInfo) =>
+    times.onReport(timesStore.insert({ term: session.id, cwd: session.cwd, state: 'instruction', done: text, next: '', decision: '', blocker: '' }));
   if (target) {
     const sent = target.kind === 'pty' ? ptyManager.prompt(target.id, text) : agentManager.promptById(target.id, text);
     if (!sent) {
       res.status(409).json({ error: 'セッションが実行中のため送れません' });
       return;
     }
+    record(target);
     res.json({ session: target, created: false });
     return;
   }
@@ -1707,6 +1711,7 @@ app.post('/api/times/instruct', asyncHandler(async (req, res) => {
   }
   const session = agentManager.create(cwd);
   agentManager.promptById(session.id, text);
+  record(session);
   res.json({ session, created: true });
 }));
 

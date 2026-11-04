@@ -10,7 +10,8 @@ import { DatabaseSync } from 'node:sqlite';
  * 「判断待ち」は decision が空でない最新の分報から導く (別テーブルは持たない)。
  */
 
-export type ReportState = 'working' | 'done' | 'blocked';
+/** 'instruction' は人間が分報カラムから送った指示 (エージェントの post_report では投稿できない)。 */
+export type ReportState = 'working' | 'done' | 'blocked' | 'instruction';
 
 export interface Report {
   id: number;

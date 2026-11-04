@@ -159,6 +159,12 @@ export default function TimesView() {
         </div>
         {/* 最新が上に流れるので入力も上: 送った直後の分報が入力欄のすぐ下に出る */}
         <InstructBox cwd={g.cwd} />
+        {(status === 'busy' || status === 'waiting') && (
+          <div className={`times-running times-running-${status}`}>
+            <span className={`codicon ${status === 'busy' ? 'codicon-loading codicon-modifier-spin' : 'codicon-bell'}`} />
+            {t(status === 'busy' ? 'times.running' : 'status.waiting')}
+          </div>
+        )}
         <div className="times-timeline">{g.history.map(renderPost)}</div>
       </section>
     );

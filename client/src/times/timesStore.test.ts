@@ -3,7 +3,7 @@ import type { Report } from '../types';
 import { groupByWorktree } from './timesStore';
 
 function report(over: Partial<Report>): Report {
-  return { id: 0, term: 't', cwd: 'C:\\w\\a', ts: 0, state: 'working', done: '', next: '', decision: '', blocker: '', ...over };
+  return { id: 0, term: 't', cwd: 'C:\\w\\a', kind: 'pty', title: 't', ts: 0, state: 'working', done: '', next: '', decision: '', blocker: '', ...over };
 }
 
 describe('groupByWorktree', () => {

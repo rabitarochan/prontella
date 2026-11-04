@@ -4301,6 +4301,22 @@ button.statusbar-item:hover:not(:disabled) {
   color: var(--fg-dim);
   font-size: 11px;
 }
+.times-post-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 50%;
+  font-size: 11px;
+  color: var(--fg-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.times-post-author .codicon {
+  font-size: 12px;
+  flex: none;
+}
 .times-field-label {
   display: block;
   font-size: 10px;

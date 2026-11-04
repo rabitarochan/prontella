@@ -13,11 +13,21 @@ import { DatabaseSync } from 'node:sqlite';
 /** 'instruction' は人間が分報カラムから送った指示 (エージェントの post_report では投稿できない)。 */
 export type ReportState = 'working' | 'done' | 'blocked' | 'instruction';
 
+/** 投稿元セッション。postReport が Report に写す (セッションが消えた後も名前が残るように)。 */
+export interface ReportOrigin {
+  cwd: string;
+  kind: 'pty' | 'sdk';
+  title: string;
+}
+
 export interface Report {
   id: number;
-  /** 投稿元セッション (PTY の id)。セッションが消えた後も残る。 */
+  /** 投稿元セッションの id。セッションが消えた後も残る。 */
   term: string;
   cwd: string;
+  /** 投稿時点のセッション種別とタイトル。列追加前の行は '' */
+  kind: 'pty' | 'sdk' | '';
+  title: string;
   ts: number;
   state: ReportState;
   done: string;
@@ -57,15 +67,20 @@ export class TimesStore {
       );
       CREATE INDEX IF NOT EXISTS reports_cwd_ts ON reports (cwd, ts);
     `);
+    // 後から足した列。既存 DB (ステップ 1 以降のユーザー) を壊さないよう無ければ ADD COLUMN
+    const columns = new Set((this.opened.prepare('PRAGMA table_info(reports)').all() as { name: string }[]).map((c) => c.name));
+    for (const column of ['kind', 'title']) {
+      if (!columns.has(column)) this.opened.exec(`ALTER TABLE reports ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
+    }
     return this.opened;
   }
 
   insert(input: ReportInput, now = Date.now()): Report {
     const result = this.db
       .prepare(
-        'INSERT INTO reports (term, cwd, ts, state, done, next, decision, blocker) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO reports (term, cwd, kind, title, ts, state, done, next, decision, blocker) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
-      .run(input.term, input.cwd, now, input.state, input.done, input.next, input.decision, input.blocker);
+      .run(input.term, input.cwd, input.kind, input.title, now, input.state, input.done, input.next, input.decision, input.blocker);
     return { id: Number(result.lastInsertRowid), ts: now, ...input };
   }
 

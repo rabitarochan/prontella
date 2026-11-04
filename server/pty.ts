@@ -20,6 +20,7 @@ import { broadcastEvent, registerSnapshotProvider } from './sessionEvents.js';
 import { ScreenMirror } from './screenMirror.js';
 import { parseResizeMessage } from './termProtocol.js';
 import { promptBytes } from './times/instruct.js';
+import type { ReportOrigin } from './times/store.js';
 
 export type AgentStatus = 'busy' | 'waiting' | 'idle' | 'shell';
 
@@ -592,8 +593,9 @@ export class PtyManager {
   }
 
   /** 分報 MCP (X-Deck-Term) の引き当て用。未知の id は null。 */
-  cwdOf(id: string): string | null {
-    return this.sessions.get(id)?.cwd ?? null;
+  originOf(id: string): ReportOrigin | null {
+    const session = this.sessions.get(id);
+    return session ? { cwd: session.cwd, kind: 'pty', title: session.title } : null;
   }
 
   /** メトリクスのスナップショット用 (数値のみ)。 */

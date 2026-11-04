@@ -1679,7 +1679,7 @@ app.post('/api/agent-events', asyncHandler(async (req, res) => {
 // Streamable HTTP は POST (JSON-RPC) / GET (通知ストリーム。ステートレスなので 405) /
 // DELETE (セッション終了) を同じ URL で受ける。メソッド別に登録するのはメトリクスの
 // ルート集計 (metrics/names.ts) が app.<method> だけを拾うため。
-const timesMcp = timesMcpHandler({ ...times, cwdOf: (term) => ptyManager.cwdOf(term) });
+const timesMcp = timesMcpHandler({ ...times, originOf: (term) => ptyManager.originOf(term) });
 app.post('/api/times/mcp', timesMcp);
 app.get('/api/times/mcp', timesMcp);
 app.delete('/api/times/mcp', timesMcp);
@@ -1710,7 +1710,9 @@ app.post('/api/times/instruct', asyncHandler(async (req, res) => {
   }
   // 送れた指示はタイムラインにも載せる (入力欄から消えた文面がすぐ下に現れる)
   const record = (session: SessionInfo) =>
-    times.onReport(timesStore.insert({ term: session.id, cwd: session.cwd, state: 'instruction', done: text, next: '', decision: '', blocker: '' }));
+    times.onReport(
+      timesStore.insert({ term: session.id, cwd: session.cwd, kind: session.kind, title: session.title, state: 'instruction', done: text, next: '', decision: '', blocker: '' }),
+    );
   if (target) {
     const sent = target.kind === 'pty' ? ptyManager.prompt(target.id, text) : agentManager.promptById(target.id, text);
     if (!sent) {

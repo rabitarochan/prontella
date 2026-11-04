@@ -309,7 +309,13 @@ export class AgentSessionManager {
         ...(resume ? { resume: resume.sdkSessionId } : {}),
         // 分報: PTY セッションと同じ post_report ツールを in-process で載せ、ルールは
         // UserPromptSubmit フックで注入する (server/times)。
-        mcpServers: { prontella: timesSdkMcpServer(this.times, id, path.resolve(cwd)) },
+        mcpServers: {
+          prontella: timesSdkMcpServer(this.times, id, () => ({
+            cwd: path.resolve(cwd),
+            kind: 'sdk',
+            title: this.sessions.get(id)?.title ?? 'Claude Agent',
+          })),
+        },
         hooks: sdkHooks(),
         // post_report は許可ダイアログを出さない。allowedTools に書く手もあるが、SDK が
         // 「canUseTool が影になる」警告を毎セッション出すのでここで許可する。

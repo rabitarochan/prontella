@@ -292,6 +292,9 @@ export interface Report {
   term: string;
   cwd: string;
   ts: number;
+  /** 投稿時点のセッション種別とタイトル。列追加前の行は '' */
+  kind: 'pty' | 'sdk' | '';
+  title: string;
   state: ReportState;
   done: string;
   next: string;

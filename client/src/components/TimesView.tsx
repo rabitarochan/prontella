@@ -228,6 +228,13 @@ export default function TimesView() {
     <article key={r.id} className={`times-post times-post-${r.state}`}>
       <div className="times-post-head">
         <span className={`times-state times-state-${r.state}`}>{t(`times.state.${r.state}`)}</span>
+        {r.title && (
+          // 投稿元セッション (指示の投稿では送り先)。セッションが消えても投稿時の名前が残る
+          <span className="times-post-author" title={`${r.title} (${r.term})`}>
+            <span className={`codicon ${r.kind === 'sdk' ? 'codicon-comment-discussion' : 'codicon-terminal'}`} />
+            {r.title}
+          </span>
+        )}
         <span className="times-time" title={new Date(r.ts).toLocaleString()}>
           {t('times.ago', { t: formatElapsed(lang, r.ts, now) })}
         </span>

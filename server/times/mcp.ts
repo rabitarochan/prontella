@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import type { Report, ReportInput, ReportState, TimesStore } from './store.js';
+import type { Report, ReportInput, ReportOrigin, ReportState, TimesStore } from './store.js';
 
 /**
  * Report MCP Server: エージェントが分報を投稿するツール (post_report)。経路は 2 つ:
@@ -46,9 +46,9 @@ export interface TimesDeps {
   onReport: (report: Report) => void;
 }
 
-/** ツール本体。cwd が null (Prontella 管理外のセッション) ならツールエラー。 */
-export function postReport(deps: TimesDeps, term: string, cwd: string | null, args: PostReportArgs): CallToolResult {
-  if (!cwd) {
+/** ツール本体。origin が null (Prontella 管理外のセッション) ならツールエラー。 */
+export function postReport(deps: TimesDeps, term: string, origin: ReportOrigin | null, args: PostReportArgs): CallToolResult {
+  if (!origin) {
     return {
       isError: true,
       content: [{ type: 'text', text: 'このセッションは Prontella の管理下にないため分報を投稿できません。' }],
@@ -56,7 +56,9 @@ export function postReport(deps: TimesDeps, term: string, cwd: string | null, ar
   }
   const input: ReportInput = {
     term,
-    cwd,
+    cwd: origin.cwd,
+    kind: origin.kind,
+    title: origin.title,
     state: args.state,
     done: args.done,
     next: args.next ?? '',
@@ -69,8 +71,8 @@ export function postReport(deps: TimesDeps, term: string, cwd: string | null, ar
 }
 
 export interface TimesMcpDeps extends TimesDeps {
-  /** PTY セッション id → cwd。Prontella 管理外 (不明な id) なら null。 */
-  cwdOf: (term: string) => string | null;
+  /** PTY セッション id → 投稿元 (cwd / 種別 / 今のタイトル)。Prontella 管理外 (不明な id) なら null。 */
+  originOf: (term: string) => ReportOrigin | null;
 }
 
 export function timesMcpHandler(deps: TimesMcpDeps): express.RequestHandler {
@@ -80,7 +82,7 @@ export function timesMcpHandler(deps: TimesMcpDeps): express.RequestHandler {
     mcp.registerTool(
       'post_report',
       { description: POST_REPORT_DESCRIPTION, inputSchema: POST_REPORT_SCHEMA },
-      async (args) => postReport(deps, term, term ? deps.cwdOf(term) : null, args),
+      async (args) => postReport(deps, term, term ? deps.originOf(term) : null, args),
     );
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on('close', () => {
@@ -101,11 +103,12 @@ export function timesMcpHandler(deps: TimesMcpDeps): express.RequestHandler {
  * SDK チャットセッションに載せる in-process 版。alwaysLoad を立てないとツールが
  * tool search の裏に遅延され、モデルの目に入らない。
  */
-export function timesSdkMcpServer(deps: TimesDeps, term: string, cwd: string): McpSdkServerConfigWithInstance {
+export function timesSdkMcpServer(deps: TimesDeps, term: string, origin: () => ReportOrigin): McpSdkServerConfigWithInstance {
+  // origin は投稿のたびに読む (タイトルはセッション中に変わる)
   return createSdkMcpServer({
     name: 'prontella',
     version: '0',
     alwaysLoad: true,
-    tools: [tool('post_report', POST_REPORT_DESCRIPTION, POST_REPORT_SCHEMA, async (args) => postReport(deps, term, cwd, args))],
+    tools: [tool('post_report', POST_REPORT_DESCRIPTION, POST_REPORT_SCHEMA, async (args) => postReport(deps, term, origin(), args))],
   });
 }

@@ -280,6 +280,8 @@ export interface TerminalSession {
   lastOutputAt: number;
   statusSince: number;
   activity: AgentActivity | null;
+  /** SDK セッションが回答待ちにしている許可要求 / AskUserQuestion (分報カードから答える) */
+  requests?: AgentPermissionRequest[];
 }
 
 // 分報。server/times/store.ts の Report と手動同期 (共有型機構がないため)。

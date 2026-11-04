@@ -14,7 +14,7 @@ import * as search from './search.js';
 import { buildPartialPatchLines, checkApplyHunksRequest, hashHunk, splitDiffHunks, type ApplyDirection } from './diffPatch.js';
 import { PtyManager, aggregateStatus, conptyMode, homeDir, normalizePath, type SessionInfo } from './pty.js';
 import { ensureHookAssets, warnIfHooksBlocked } from './hooks.js';
-import { AgentSessionManager } from './agentSession.js';
+import { AgentSessionManager, validAnswers } from './agentSession.js';
 import { attachEvents, broadcastEvent, eventsSocketCount } from './sessionEvents.js';
 import { TimesStore } from './times/store.js';
 import { pickTarget } from './times/instruct.js';
@@ -1622,6 +1622,22 @@ app.post('/api/agents', asyncHandler(async (req, res) => {
   const cwd = String(req.body.cwd ?? '');
   if (!fs.existsSync(cwd)) throw new Error(`ディレクトリーが存在しません: ${cwd}`);
   res.json(agentManager.create(cwd));
+}));
+
+// 分報カードからの許可要求 / AskUserQuestion への回答 (/ws/agent の 'permission' と同じ経路)。
+// 既に答えられた・セッションが消えた要求は 404 (カード側はそれで消えるだけ)
+app.post('/api/agents/permission', asyncHandler(async (req, res) => {
+  const { session, requestId, decision } = req.body as Record<string, unknown>;
+  if (typeof session !== 'string' || typeof requestId !== 'string' || (decision !== 'allow' && decision !== 'always' && decision !== 'deny')) {
+    res.status(400).json({ error: '不正なリクエストです' });
+    return;
+  }
+  const ok = agentManager.resolveById(session, requestId, decision, validAnswers(req.body.answers));
+  if (!ok) {
+    res.status(404).json({ error: 'この要求は既に処理済みです' });
+    return;
+  }
+  res.json({ ok: true });
 }));
 
 app.get('/api/agents/resumable', asyncHandler(async (req, res) => {

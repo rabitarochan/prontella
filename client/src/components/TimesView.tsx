@@ -7,10 +7,101 @@ import { resolveAgentStatus } from '../agentStatus';
 import { formatElapsed, useLang, useT } from '../i18n';
 import { exitTimes } from '../layout/mainMode';
 import { useSubmitKey, type SubmitKeyMode } from '../layout/submitKeyStore';
+import { normPath } from '../sessionLocate';
 import { useDeck } from '../store';
 import { groupByWorktree, useTimes, type WorktreeTimes } from '../times/timesStore';
-import type { Report } from '../types';
+import type { Report, TerminalSession } from '../types';
+import { QuestionCard, ToolInputDetail } from './ChatView';
 import StatusBadge from './StatusBadge';
+
+/**
+ * 判断待ちカード。chat (SDK) の許可要求 / AskUserQuestion はここで答えられる
+ * (チャットの許可カードと同じ部品・同じ文言)。PTY の確認待ちは端末上のダイアログなので
+ * ターミナルへ飛ぶボタンだけ。
+ */
+function DecisionCards({ sdk, pty }: { sdk: TerminalSession[]; pty: TerminalSession[] }) {
+  const t = useT();
+  const [error, setError] = useState<string | null>(null);
+  const cards = sdk.flatMap((s) => (s.requests ?? []).map((req) => ({ s, req })));
+  if (cards.length === 0 && pty.length === 0) return null;
+
+  const answer = async (session: string, requestId: string, decision: 'allow' | 'always' | 'deny', answers?: Record<string, string>) => {
+    try {
+      await api.answerRequest(session, requestId, decision, answers);
+      setError(null);
+    } catch (err) {
+      // 404 = 既に (チャット側で) 処理済み。カードは次の /ws/events で消える
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <div className="times-decision">
+      {cards.map(({ s, req }) => {
+        if (req.tool === 'AskUserQuestion') {
+          return (
+            <div key={req.requestId} className="chat-perm-card chat-q-card">
+              <div className="chat-perm-title">
+                <span className="codicon codicon-question" />
+                {t('chat.questionTitle')}
+              </div>
+              <QuestionCard
+                req={req}
+                submitLabel={t('chat.questionSubmit')}
+                skipLabel={t('chat.questionSkip')}
+                otherPlaceholder={t('chat.questionOtherPlaceholder')}
+                onSubmit={(answers) => void answer(s.id, req.requestId, 'allow', answers)}
+                onSkip={() => void answer(s.id, req.requestId, 'deny')}
+              />
+            </div>
+          );
+        }
+        // ExitPlanMode の「承認後のモード選択」はチャット側に任せる (ここは承認 / 差し戻しだけ)
+        const isPlan = req.tool === 'ExitPlanMode';
+        return (
+          <div key={req.requestId} className="chat-perm-card">
+            <div className="chat-perm-title">
+              <span className="codicon codicon-shield" />
+              {isPlan ? t('chat.planTitle') : (req.title ?? t('chat.permissionTitle', { tool: req.tool }))}
+            </div>
+            {!isPlan && req.description && <div className="chat-perm-desc">{req.description}</div>}
+            <div className="chat-perm-body">
+              <ToolInputDetail tool={req.tool} input={(req.input ?? {}) as Record<string, unknown>} />
+            </div>
+            <div className="chat-perm-actions">
+              <button className="chat-perm-allow" onClick={() => void answer(s.id, req.requestId, 'allow')}>
+                {isPlan ? t('chat.planApprove') : t('chat.allow')}
+              </button>
+              {!isPlan && req.canAlways && (
+                <button className="chat-perm-always" onClick={() => void answer(s.id, req.requestId, 'always')}>
+                  {t('chat.alwaysAllow')}
+                </button>
+              )}
+              <button className="chat-perm-deny" onClick={() => void answer(s.id, req.requestId, 'deny')}>
+                {isPlan ? t('chat.planKeep') : t('chat.deny')}
+              </button>
+            </div>
+          </div>
+        );
+      })}
+      {pty.map((s) => (
+        <div key={s.id} className="chat-perm-card">
+          <div className="chat-perm-title">
+            <span className="codicon codicon-terminal" />
+            {t('times.ptyWaiting')}
+          </div>
+          {s.activity?.tool && <div className="chat-perm-desc">{s.activity.tool}</div>}
+          <div className="chat-perm-actions">
+            <button className="chat-perm-allow" onClick={() => void resolveAndSelect(s.cwd)}>
+              {t('times.openTerminal')}
+            </button>
+          </div>
+        </div>
+      ))}
+      {error && <div className="times-instruct-error">{error}</div>}
+    </div>
+  );
+}
 
 /**
  * 分報ビュー: TweetDeck 風に worktree ごとのカラムを横に並べ、各カラムにそのエージェントの
@@ -107,8 +198,26 @@ export default function TimesView() {
     return () => clearInterval(timer);
   }, []);
 
-  const groups = useMemo(() => groupByWorktree(reports), [reports]);
-  const pending = groups.filter((g) => g.latest.decision).length;
+  // 投稿が無くても、生きた Claude セッションのある worktree はカラムにする (判断待ちを見せるため)
+  const groups = useMemo(
+    () =>
+      groupByWorktree(
+        reports,
+        Object.values(sessions)
+          .filter((s) => s.claudeDetected)
+          .map((s) => ({ cwd: s.cwd, since: s.createdAt })),
+      ),
+    [reports, sessions],
+  );
+  // 判断待ち = 最新投稿の decision / chat の許可要求・質問 / PTY の確認待ち
+  const waitingOf = (g: WorktreeTimes) => {
+    const key = normPath(g.cwd);
+    const inCwd = Object.values(sessions).filter((s) => normPath(s.cwd) === key);
+    const sdk = inCwd.filter((s) => s.kind === 'sdk' && (s.requests?.length ?? 0) > 0);
+    const pty = inCwd.filter((s) => s.kind === 'pty' && s.status === 'waiting');
+    return { sdk, pty, any: Boolean(g.latest?.decision) || sdk.length > 0 || pty.length > 0 };
+  };
+  const pending = groups.filter((g) => waitingOf(g).any).length;
 
   const labelOf = (cwd: string) => {
     const hit = findWorktree(cwd);
@@ -148,18 +257,20 @@ export default function TimesView() {
   const renderColumn = (g: WorktreeTimes) => {
     // 生きているセッションの状態。sessions は cwd しか持たないので agent.status は 'none' 固定でよい
     const status = resolveAgentStatus(sessions, sessionsLoaded, { path: g.cwd, agent: { status: 'none' } });
+    const waiting = waitingOf(g);
     return (
       <section key={g.cwd} className="times-column">
         <div className="times-column-head">
           <button className="times-column-label" title={`${t('times.openWorktree')} — ${g.cwd}`} onClick={() => void resolveAndSelect(g.cwd)}>
             {labelOf(g.cwd)}
           </button>
-          {g.latest.decision && <span className="times-column-pending">{t('times.pending')}</span>}
+          {waiting.any && <span className="times-column-pending">{t('times.pending')}</span>}
           <StatusBadge status={status} compact />
         </div>
         {/* 最新が上に流れるので入力も上: 送った直後の分報が入力欄のすぐ下に出る */}
         <InstructBox cwd={g.cwd} />
-        {(status === 'busy' || status === 'waiting') && (
+        <DecisionCards sdk={waiting.sdk} pty={waiting.pty} />
+        {(status === 'busy' || (status === 'waiting' && waiting.sdk.length === 0 && waiting.pty.length === 0)) && (
           <div className={`times-running times-running-${status}`}>
             <span className={`codicon ${status === 'busy' ? 'codicon-loading codicon-modifier-spin' : 'codicon-bell'}`} />
             {t(status === 'busy' ? 'times.running' : 'status.waiting')}

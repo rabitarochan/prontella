@@ -142,7 +142,7 @@ function capText(text: string): string {
  * AskUserQuestion の回答 (質問文 → 選択ラベル) の形状検証。信頼できない WS 入力
  * なので、プレーンオブジェクト・文字列のみ・件数と長さの上限を強制する。
  */
-function validAnswers(value: unknown): Record<string, string> | undefined {
+export function validAnswers(value: unknown): Record<string, string> | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   const entries = Object.entries(value as Record<string, unknown>);
   if (entries.length === 0 || entries.length > 8) return undefined;
@@ -460,6 +460,14 @@ export class AgentSessionManager {
     if (!cwd) return all;
     const target = normalizePath(cwd);
     return all.filter((s) => normalizePath(s.cwd) === target);
+  }
+
+  /** 分報カードからの回答。/ws/agent と同じ resolvePermission に流す。未知の要求は false。 */
+  resolveById(id: string, requestId: string, decision: 'allow' | 'always' | 'deny', answers?: Record<string, string>): boolean {
+    const session = this.sessions.get(id);
+    if (!session || session.exited || !session.pending.has(requestId)) return false;
+    this.resolvePermission(session, requestId, decision, undefined, answers);
+    return true;
   }
 
   /** 分報カードからの指示。idle のときだけ受け付ける (ターン中は false)。 */
@@ -1059,6 +1067,7 @@ export class AgentSessionManager {
         subagents: [...session.subagents.values()].map((sub) => ({ ...sub, state: 'working' as const })),
         backgroundTask: false,
       },
+      requests: [...session.pending.values()].map((p) => this.requestPayload(p)),
     };
   }
 }

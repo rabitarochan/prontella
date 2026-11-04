@@ -103,6 +103,16 @@ export interface AgentActivity {
   backgroundTask: boolean;
 }
 
+/** SDK セッションが回答待ちにしている許可要求 / AskUserQuestion (分報カードから答えるために /ws/events にも載せる)。 */
+export interface SessionRequest {
+  requestId: string;
+  tool: string;
+  input: unknown;
+  title: string | null;
+  description: string | null;
+  canAlways: boolean;
+}
+
 export interface SessionInfo {
   id: string;
   cwd: string;
@@ -115,6 +125,8 @@ export interface SessionInfo {
   lastOutputAt: number;
   statusSince: number;
   activity: AgentActivity | null;
+  /** SDK セッションのみ。PTY は端末上のダイアログで答えるので持たない。 */
+  requests?: SessionRequest[];
 }
 
 /** Aggregate agent status for a set of sessions: most attention-needing wins. */

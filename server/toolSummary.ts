@@ -12,6 +12,9 @@ export function toolInputDetail(input: unknown): string {
     const value = obj[key];
     if (typeof value === 'string' && value) return trim(sanitizeDetail(value), key === 'file_path');
   }
+  // AskUserQuestion: 最初の質問文 (PTY の判断待ちカードはこれしか手掛かりがない)
+  const first = Array.isArray(obj.questions) ? (obj.questions[0] as { question?: unknown } | undefined) : undefined;
+  if (typeof first?.question === 'string' && first.question) return trim(sanitizeDetail(first.question), false);
   return '';
 }
 

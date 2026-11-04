@@ -162,6 +162,7 @@ export const ROUTES = [
   'unmatched',
   '/api/agent-events',
   '/api/agents',
+  '/api/agents/permission',
   '/api/agents/resumable',
   '/api/agents/resumable/:id/discard',
   '/api/debug/configs',

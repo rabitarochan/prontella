@@ -194,6 +194,8 @@ const CORE_STRINGS = {
   'times.state.blocked': { ja: '停止中', en: 'Blocked' },
   'times.state.instruction': { ja: 'あなたの指示', en: 'Your instruction' },
   'times.running': { ja: 'エージェントが実行中…', en: 'Agent is working…' },
+  'times.ptyWaiting': { ja: 'ターミナルで確認待ち', en: 'Waiting for you in the terminal' },
+  'times.openTerminal': { ja: 'ターミナルで回答', en: 'Answer in the terminal' },
   'times.ago': { ja: '{t}前', en: '{t} ago' },
   'times.instruct.placeholder': {
     ja: '次の指示 (Enter で送信、Shift+Enter で改行)',

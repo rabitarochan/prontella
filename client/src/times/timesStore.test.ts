@@ -14,7 +14,7 @@ describe('groupByWorktree', () => {
       report({ id: 2, ts: 20, cwd: 'C:\\w\\a' }),
       report({ id: 1, ts: 10, cwd: 'C:\\w\\c' }),
     ]);
-    expect(groups.map((g) => g.latest.id)).toEqual([1, 3, 4]);
+    expect(groups.map((g) => g.latest?.id)).toEqual([1, 3, 4]);
     // パス表記の揺れ (区切り・末尾スラッシュ・大文字小文字) は同じ worktree
     expect(groups[1].history.map((r) => r.id)).toEqual([3, 2]);
   });
@@ -28,6 +28,22 @@ describe('groupByWorktree', () => {
     ]);
     expect(before.map((g) => g.cwd)).toEqual(['C:\\w\\a', 'C:\\w\\b']);
     expect(after.map((g) => g.cwd)).toEqual(['C:\\w\\a', 'C:\\w\\b']);
-    expect(after.map((g) => Boolean(g.latest.decision))).toEqual([false, false]);
+    expect(after.map((g) => Boolean(g.latest?.decision))).toEqual([false, false]);
+  });
+
+  it('投稿の無い worktree も生きたセッションがあれば空カラムになり、開始時刻で並ぶ', () => {
+    const groups = groupByWorktree(
+      [report({ id: 1, ts: 20, cwd: 'C:\\w\\a' })],
+      [
+        { cwd: 'C:\\w\\new', since: 30 },
+        { cwd: 'c:/w/a', since: 5 }, // 投稿のある worktree のセッションはカラムを増やさず、順も投稿で決まる
+        { cwd: 'C:\\w\\old', since: 10 },
+      ],
+    );
+    expect(groups.map((g) => [g.cwd, g.latest?.id ?? null, g.history.length])).toEqual([
+      ['C:\\w\\old', null, 0],
+      ['C:\\w\\a', 1, 1],
+      ['C:\\w\\new', null, 0],
+    ]);
   });
 });

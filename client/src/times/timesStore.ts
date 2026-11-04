@@ -32,23 +32,34 @@ export const useTimes = create<TimesState>((set) => ({
 
 export interface WorktreeTimes {
   cwd: string;
-  latest: Report;
+  /** null = 投稿はまだ無い (生きたセッションだけでできたカラム) */
+  latest: Report | null;
   /** 新しい順 (タイムライン) */
   history: Report[];
+  /** カラムの並び順の鍵: 最初の投稿、無ければセッション開始 */
+  since: number;
 }
 
 /**
- * worktree (cwd) ごとに 1 カラムに畳む。カラムの並びは最初の投稿が古い順で固定
+ * worktree (cwd) ごとに 1 カラムに畳む。投稿の無い worktree でも生きたセッション
+ * (`live`: cwd と開始時刻) があればカラムを立てる (判断待ちを見せるため)。
+ * カラムの並びは最初の投稿 / セッション開始が古い順で固定
  * (TweetDeck のように、投稿が来てもカラムが動き回らない)。
  */
-export function groupByWorktree(reports: Report[]): WorktreeTimes[] {
+export function groupByWorktree(reports: Report[], live: { cwd: string; since: number }[] = []): WorktreeTimes[] {
   const groups = new Map<string, WorktreeTimes>();
   for (const report of reports) {
     const key = normPath(report.cwd);
     const group = groups.get(key);
     if (group) group.history.push(report);
-    else groups.set(key, { cwd: report.cwd, latest: report, history: [report] });
+    else groups.set(key, { cwd: report.cwd, latest: report, history: [report], since: report.ts });
   }
-  const first = (g: WorktreeTimes) => g.history[g.history.length - 1].ts;
-  return [...groups.values()].sort((a, b) => first(a) - first(b));
+  for (const g of groups.values()) g.since = g.history[g.history.length - 1].ts;
+  for (const s of live) {
+    const key = normPath(s.cwd);
+    const group = groups.get(key);
+    if (!group) groups.set(key, { cwd: s.cwd, latest: null, history: [], since: s.since });
+    else if (group.history.length === 0) group.since = Math.min(group.since, s.since);
+  }
+  return [...groups.values()].sort((a, b) => a.since - b.since);
 }

@@ -295,7 +295,7 @@ function parseQuestions(input: ToolInput): Question[] {
  * 回答は「質問文 → ラベル (複数はカンマ区切り)」で親へ返す (SDK の
  * AskUserQuestionInput.answers の契約)。
  */
-function QuestionCard({
+export function QuestionCard({
   req,
   submitLabel,
   skipLabel,
@@ -424,7 +424,7 @@ function toolSummary(tool: string, input: ToolInput): string {
 }
 
 /** ツール入力の詳細 (details 展開時の本体)。ツールごとに最適な表現を選ぶ。 */
-function ToolInputDetail({ tool, input }: { tool: string; input: ToolInput }) {
+export function ToolInputDetail({ tool, input }: { tool: string; input: ToolInput }) {
   if (tool === 'Edit') {
     return <EditDiff oldText={str(input.old_string)} newText={str(input.new_string)} />;
   }

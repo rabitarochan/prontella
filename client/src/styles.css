@@ -4371,6 +4371,22 @@ button.statusbar-item:hover:not(:disabled) {
   color: var(--status-yellow);
   background: color-mix(in srgb, var(--status-yellow) 10%, transparent);
 }
+/* 判断待ちカード (チャットの許可カード chat-perm-* をそのまま使い、カラム幅に収める) */
+.times-decision {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.times-decision .chat-perm-card {
+  margin: 0;
+  max-width: none;
+}
+.times-decision .chat-perm-body {
+  max-height: 160px;
+  overflow: auto;
+}
 /* 人間の指示: 送った文面が入力欄から消えて、ここに移る */
 .times-post-instruction {
   background: color-mix(in srgb, var(--primary) 7%, transparent);

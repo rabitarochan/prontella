@@ -17,6 +17,7 @@ import { ensureHookAssets, warnIfHooksBlocked } from './hooks.js';
 import { AgentSessionManager } from './agentSession.js';
 import { attachEvents, broadcastEvent, eventsSocketCount } from './sessionEvents.js';
 import { TimesStore } from './times/store.js';
+import { pickTarget } from './times/instruct.js';
 import { timesMcpHandler, type TimesDeps } from './times/mcp.js';
 import { hookResponse } from './times/rules.js';
 import { createSnapshotCache, type SnapshotCache } from './reposSnapshot.js';
@@ -1672,6 +1673,42 @@ app.get('/api/times/reports', (req, res) => {
   const limit = Number(req.query.limit);
   res.json(timesStore.list({ cwd, limit: Number.isFinite(limit) ? limit : undefined }));
 });
+
+// 分報カードからの「次の指示」。その worktree の idle セッション (session 指定があればそれ) に
+// 送り、生きたセッションが無ければ chat (SDK) を起こして送る。生きているが全部実行中なら 409
+// (キューは持たない。積むのは設計 §7 のディスパッチャー)。
+app.post('/api/times/instruct', asyncHandler(async (req, res) => {
+  const cwd = String(req.body.cwd ?? '');
+  const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
+  if (!text) {
+    res.status(400).json({ error: '指示が空です' });
+    return;
+  }
+  if (!fs.existsSync(cwd)) throw new Error(`ディレクトリーが存在しません: ${cwd}`);
+  const alive = [...ptyManager.list(cwd), ...agentManager.list(cwd)];
+  const wanted = typeof req.body.session === 'string' && req.body.session ? req.body.session : null;
+  const target = wanted ? alive.find((s) => s.id === wanted) : pickTarget(alive);
+  if (wanted && !target) {
+    res.status(404).json({ error: 'セッションが見つかりません' });
+    return;
+  }
+  if (target) {
+    const sent = target.kind === 'pty' ? ptyManager.prompt(target.id, text) : agentManager.promptById(target.id, text);
+    if (!sent) {
+      res.status(409).json({ error: 'セッションが実行中のため送れません' });
+      return;
+    }
+    res.json({ session: target, created: false });
+    return;
+  }
+  if (alive.length > 0) {
+    res.status(409).json({ error: 'セッションが実行中のため送れません' });
+    return;
+  }
+  const session = agentManager.create(cwd);
+  agentManager.promptById(session.id, text);
+  res.json({ session, created: true });
+}));
 
 // hook のリクエストが本文の時点で壊れていても (JSON 不正・サイズ超過)、エージェント側には
 // 正常なレスポンスを返す。ここでエラーを返すと、deck の都合で Claude Code の hook が

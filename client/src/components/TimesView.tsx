@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { findWorktree, resolveAndSelect, useAgentEvents } from '../agentEvents';
+import { api } from '../api';
 import { resolveAgentStatus } from '../agentStatus';
 import { formatElapsed, useLang, useT } from '../i18n';
 import { exitTimes } from '../layout/mainMode';
@@ -14,6 +15,52 @@ import StatusBadge from './StatusBadge';
  * 完了サマリー (state=done) は途中の投稿より目立たせ、最新の投稿に decision があるカラムには
  * 判断待ちバッジを出す。カラムのラベルを押すとその worktree へ飛ぶ (回答はターミナルで行う)。
  */
+/** カラム末尾の指示入力。送り先の選択 (idle セッション or 新規 chat) はサーバーが決める。 */
+function InstructBox({ cwd }: { cwd: string }) {
+  const t = useT();
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const send = async () => {
+    const body = text.trim();
+    if (!body || sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      await api.instruct(cwd, body);
+      setText('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="times-instruct">
+      <textarea
+        className="chat-input"
+        rows={2}
+        placeholder={t('times.instruct.placeholder')}
+        value={text}
+        disabled={sending}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            void send();
+          }
+        }}
+      />
+      <button className="icon-btn" title={t('times.instruct.send')} disabled={sending || !text.trim()} onClick={() => void send()}>
+        <span className="codicon codicon-send" />
+      </button>
+      {error && <div className="times-instruct-error">{error}</div>}
+    </div>
+  );
+}
+
 export default function TimesView() {
   const t = useT();
   const lang = useLang((s) => s.lang);
@@ -86,6 +133,7 @@ export default function TimesView() {
           <StatusBadge status={status} compact />
         </div>
         <div className="times-timeline">{g.history.map(renderPost)}</div>
+        <InstructBox cwd={g.cwd} />
       </section>
     );
   };

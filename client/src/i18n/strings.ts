@@ -193,6 +193,11 @@ const CORE_STRINGS = {
   'times.state.done': { ja: '完了サマリー', en: 'Summary' },
   'times.state.blocked': { ja: '停止中', en: 'Blocked' },
   'times.ago': { ja: '{t}前', en: '{t} ago' },
+  'times.instruct.placeholder': {
+    ja: '次の指示 (Enter で送信、Shift+Enter で改行)',
+    en: 'Next instruction (Enter to send, Shift+Enter for a newline)',
+  },
+  'times.instruct.send': { ja: '指示を送る', en: 'Send instruction' },
 
   'monitor.title': { ja: 'ターミナルモニター', en: 'Terminal monitor' },
   'monitor.railTooltip': { ja: 'ターミナルモニター (全セッション)', en: 'Terminal monitor (all sessions)' },

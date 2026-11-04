@@ -19,6 +19,7 @@ import { metrics } from './metrics/index.js';
 import { broadcastEvent, registerSnapshotProvider } from './sessionEvents.js';
 import { ScreenMirror } from './screenMirror.js';
 import { parseResizeMessage } from './termProtocol.js';
+import { promptBytes } from './times/instruct.js';
 
 export type AgentStatus = 'busy' | 'waiting' | 'idle' | 'shell';
 
@@ -568,6 +569,14 @@ export class PtyManager {
     if (!cwd) return all;
     const target = normalizePath(cwd);
     return all.filter((s) => normalizePath(s.cwd) === target);
+  }
+
+  /** 分報カードからの指示。idle の Claude にだけ流す (busy / waiting / 素のシェルには打たない)。 */
+  prompt(id: string, text: string): boolean {
+    const session = this.sessions.get(id);
+    if (!session || session.exited || session.status !== 'idle') return false;
+    session.proc.write(promptBytes(text, session.modes.get(2004) === true));
+    return true;
   }
 
   /** 分報 MCP (X-Deck-Term) の引き当て用。未知の id は null。 */

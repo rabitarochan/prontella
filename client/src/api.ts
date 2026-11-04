@@ -318,6 +318,9 @@ export const api = {
   killTerminal: (id: string) => post<{ ok: boolean }>(`/api/terminals/${id}/kill`, {}),
   // 分報 (新しい順)。以後の追加は /ws/events の 'report' で届く
   timesReports: (limit = 500) => request<Report[]>(`/api/times/reports?limit=${limit}`),
+  // 分報カードから次の指示を送る。idle のセッションが無ければ chat セッションを起こす (409 = 実行中)
+  instruct: (cwd: string, text: string) =>
+    post<{ session: TerminalSession; created: boolean }>('/api/times/instruct', { cwd, text }),
   // ネイティブエディター (既定は VS Code) でワークツリーを開く
   editorStatus: () => request<{ available: boolean; exe: string | null }>('/api/editor/status'),
   openInEditor: (dir: string) => post<{ ok: boolean }>('/api/editor/open', { dir }),

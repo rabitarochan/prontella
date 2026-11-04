@@ -4332,6 +4332,23 @@ button.statusbar-item:hover:not(:disabled) {
 .times-field-blocker .times-field-label {
   color: var(--red);
 }
+.times-instruct {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+}
+.times-instruct .chat-input {
+  font-size: 12px;
+  min-width: 0;
+}
+.times-instruct-error {
+  flex-basis: 100%;
+  font-size: 11px;
+  color: var(--red);
+}
 
 /* ---- ターミナルモニター (main 全体: 全 PTY セッションのタイルグリッド) ---- */
 

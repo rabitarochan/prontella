@@ -462,6 +462,14 @@ export class AgentSessionManager {
     return all.filter((s) => normalizePath(s.cwd) === target);
   }
 
+  /** 分報カードからの指示。idle のときだけ受け付ける (ターン中は false)。 */
+  promptById(id: string, text: string): boolean {
+    const session = this.sessions.get(id);
+    if (!session || session.exited || session.status !== 'idle') return false;
+    this.prompt(session, text);
+    return true;
+  }
+
   /** メトリクスのスナップショット用 (数値のみ)。 */
   stats(): Record<string, number> {
     let sockets = 0;

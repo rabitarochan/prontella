@@ -114,6 +114,13 @@ Agent ツールは**非同期**で、子が終わるとリードが新しいタ�
 - ユーザーの `~/.claude/settings.json` の `allowedHttpHookUrls` / `allowedEnvVars` は
   設定ソース横断で**交差**して効く → deck の hook が丸ごと無効化されうる。起動時に読んで警告する
   (書き込みはしない。`--settings` 方式を選んだ経緯は harvest.md 002)
+- **応答本文で文脈を注入できる**: `{ hookSpecificOutput: { hookEventName, additionalContext } }` を
+  返すと SessionStart / UserPromptSubmit でモデルに届く (2026-11-03 実測。分報ルールの注入に使用、
+  `server/times/rules.ts` の `hookResponse()`)。SessionStart に全文、UserPromptSubmit に 1 行の
+  リマインド。**他のイベントには `{}`** — Stop の応答本文で止めてはいけない。管理外の term にも `{}`。
+  同じ env 名 (`${PRONTELLA_TERM}`) は `--mcp-config` のヘッダーでも展開されるので、MCP ツールの
+  投稿元も hook と同じ鍵で引き当てられる。SDK セッションは**同じ hook 名でも SessionStart が
+  発火しない**ので、そちらの注入は [[pj-agent-sdk-control]] §6
 
 ## 6. hook を受けたセッションは hook が権威
 

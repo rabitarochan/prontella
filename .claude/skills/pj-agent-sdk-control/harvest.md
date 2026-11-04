@@ -37,3 +37,31 @@
   隔離ホーム (資格情報なし) では `available:false` で 200 が返り、UI にバーが出ないことを実測。
   クライアント側は実ペイロードを注入して描画と共有ポーリングを検証し、タイル 3 枚・バー 3 個で
   fetch 1 回に収まった。
+
+## 002: スコープを「Query の options (hooks / mcpServers / canUseTool)」まで広げる (§6 + §5 追記)
+
+- date: 2026-11-04
+- context: 分報 (times) 機能で、PTY と同じ post_report ツールとルール注入を SDK チャットセッションにも
+  載せ (221e9de)、続けて許可要求 / AskUserQuestion を分報カラムから答えられるようにした (1404b6a)。
+  実 SDK で測って初めて分かった型が 4 つ出た: (1) `options.hooks` の SessionStart は SDK セッションで
+  発火しない (2 回測定)。UserPromptSubmit の `additionalContext` と `systemPrompt: {preset, append}`
+  は届く (2) `allowedTools` にツールを書くと SDK が毎セッション `CLAUDE_SDK_CAN_USE_TOOL_SHADOWED`
+  警告を出す。`canUseTool` の入口で `{behavior:'allow'}` を返せば警告なしで同じ効果
+  (3) `createSdkMcpServer` は `alwaysLoad: true` を付けないとツールが載らないことがある
+  (4) `canUseTool` で止まっている要求は `pending` を `SessionInfo` に写すだけでグローバル配信でき、
+  回答は WS 経路と同じ `resolvePermission` に流せる。加えて §5 の検証手順に、`AgentSessionManager` を
+  tsx から直接起こすときの 2 つの罠 (偽 WebSocket に `close()` が要る / 実 `agent-sessions` に
+  一時レコードが書かれ kill で消える) が出た。
+- change: §6「Query の options で測った型」を追加し、description に hooks / mcpServers /
+  createSdkMcpServer / canUseTool / UserPromptSubmit を足した。§5 に `AgentSessionManager` 直叩きの
+  注意を追記。Why = これらは control request ではないが、収録基準「型定義を読んだだけでは分からず
+  叩いて初めて分かった型」をそのまま満たし、SDK を扱うときの判断 (ルールはどこに注入するか、
+  許可はどこで出すか) を変える。**代替案「新規 pj-times-* スキルに置く」は退けた** — 分報固有の
+  知見 (投稿頻度を決めるプロンプトの書き方等) はまだ測り切れておらず、SDK の型だけを切り出すと
+  このスキルと二重になる。**代替案「[[pj-agent-status-detect]] に置く」も退けた** — あちらは
+  HTTP hook (PTY) が主題で、SDK の in-process hook は発火条件が違う (SessionStart が出ない)。
+- supersedes: —
+- result: `vt/times-01/sdk-probe.ts` / `sdk-probe2.ts` / `sdk-probe3.ts` で実測。probe3 では
+  AskUserQuestion の要求が `/ws/events` の session ペイロードに `requests` として載り
+  (遷移 idle→busy→waiting+req→busy→idle)、`resolveById` の回答で「選択: B」が返り、
+  kill 後の `agent-sessions` に残骸なし。

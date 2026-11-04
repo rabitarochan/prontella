@@ -74,3 +74,25 @@
   書き出し、hook 側は `X-Deck-Term` 付き POST でのステータス遷移、の 2 点を実測する。
 - supersedes: —
 - result: 改名の隔離検証で両端 (PTY への注入・hook ヘッダー経由の busy 遷移) を実測し 19/19 PASS。
+
+## 004: HTTP hook の応答は「状態の受領」だけでなく「文脈の注入」にも使える (§5)
+
+- date: 2026-11-04
+- context: 分報 (times) 機能で、PTY の Claude Code に「post_report ツールで分報を投稿せよ」という
+  ルールを渡す必要が出た。CLAUDE.md に書く案は worktree ごとにファイルを汚す。既存の HTTP hook
+  (`/api/agent-events`) の応答本文に `hookSpecificOutput.additionalContext` を載せると、
+  SessionStart と UserPromptSubmit でモデルに届くことを隔離 E2E と実セッションで確認した
+  (a9cfbec / 56734c2)。同時に、MCP サーバー (`--mcp-config`) のヘッダーでも
+  `${PRONTELLA_TERM}` が展開され、hook と同じ env 名で投稿元セッションを引き当てられること、
+  `--settings` の `permissions.allow` で `mcp__prontella__post_report` を許可ダイアログなしに
+  できることを確認した。
+- change: §5 に「応答で文脈を注入する」項を追加。Why = 受領経路が既にあるので、追加の配信経路を
+  作らずにセッション固有のルールを渡せる。How = SessionStart に全文・UserPromptSubmit に 1 行の
+  リマインド、**他のイベント (Stop 等) には `{}` を返す** — 応答本文で止めてはいけない
+  (`server/times/rules.ts` の `hookResponse()`)。管理外の term には従来どおり `{}`。
+  **SDK セッションには同じ hook 名でも届き方が違う** (SessionStart が発火しない) ので、
+  そちらは [[pj-agent-sdk-control]] §6。
+- supersedes: —
+- result: 隔離 E2E (`vt/times-01/e2e.mjs`) で SessionStart → 全文 / UserPromptSubmit → 短文 /
+  未知 term → `{}` / Stop → `{}` を確認。実セッションでエージェントが自発的に着手・完了の分報を
+  投稿した (ユーザー確認済み)。

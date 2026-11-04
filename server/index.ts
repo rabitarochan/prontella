@@ -1627,12 +1627,14 @@ app.post('/api/agents', asyncHandler(async (req, res) => {
 // 分報カードからの許可要求 / AskUserQuestion への回答 (/ws/agent の 'permission' と同じ経路)。
 // 既に答えられた・セッションが消えた要求は 404 (カード側はそれで消えるだけ)
 app.post('/api/agents/permission', asyncHandler(async (req, res) => {
-  const { session, requestId, decision } = req.body as Record<string, unknown>;
+  const { session, requestId, decision, mode } = req.body as Record<string, unknown>;
   if (typeof session !== 'string' || typeof requestId !== 'string' || (decision !== 'allow' && decision !== 'always' && decision !== 'deny')) {
     res.status(400).json({ error: '不正なリクエストです' });
     return;
   }
-  const ok = agentManager.resolveById(session, requestId, decision, validAnswers(req.body.answers));
+  // mode はプラン承認 (ExitPlanMode) 専用: 承認後に編集を自動承認 / 自動モードへ (/ws/agent の 'permission' と同じ)
+  const postMode = mode === 'acceptEdits' || mode === 'auto' ? mode : undefined;
+  const ok = agentManager.resolveById(session, requestId, decision, validAnswers(req.body.answers), postMode);
   if (!ok) {
     res.status(404).json({ error: 'この要求は既に処理済みです' });
     return;

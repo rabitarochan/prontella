@@ -25,9 +25,15 @@ function DecisionCards({ sdk, pty }: { sdk: TerminalSession[]; pty: TerminalSess
   const cards = sdk.flatMap((s) => (s.requests ?? []).map((req) => ({ s, req })));
   if (cards.length === 0 && pty.length === 0) return null;
 
-  const answer = async (session: string, requestId: string, decision: 'allow' | 'always' | 'deny', answers?: Record<string, string>) => {
+  const answer = async (
+    session: string,
+    requestId: string,
+    decision: 'allow' | 'always' | 'deny',
+    answers?: Record<string, string>,
+    mode?: 'acceptEdits' | 'auto',
+  ) => {
     try {
-      await api.answerRequest(session, requestId, decision, answers);
+      await api.answerRequest(session, requestId, decision, answers, mode);
       setError(null);
     } catch (err) {
       // 404 = 既に (チャット側で) 処理済み。カードは次の /ws/events で消える
@@ -56,7 +62,7 @@ function DecisionCards({ sdk, pty }: { sdk: TerminalSession[]; pty: TerminalSess
             </div>
           );
         }
-        // ExitPlanMode の「承認後のモード選択」はチャット側に任せる (ここは承認 / 差し戻しだけ)
+        // ExitPlanMode はチャットと同じ 3 択 (手動で続行 / 編集を自動承認 / 自動モード) + 差し戻し
         const isPlan = req.tool === 'ExitPlanMode';
         return (
           <div key={req.requestId} className="chat-perm-card">
@@ -72,6 +78,16 @@ function DecisionCards({ sdk, pty }: { sdk: TerminalSession[]; pty: TerminalSess
               <button className="chat-perm-allow" onClick={() => void answer(s.id, req.requestId, 'allow')}>
                 {isPlan ? t('chat.planApprove') : t('chat.allow')}
               </button>
+              {isPlan && (
+                <>
+                  <button className="chat-perm-always" onClick={() => void answer(s.id, req.requestId, 'allow', undefined, 'acceptEdits')}>
+                    {t('chat.planApproveAccept')}
+                  </button>
+                  <button className="chat-perm-always" onClick={() => void answer(s.id, req.requestId, 'allow', undefined, 'auto')}>
+                    {t('chat.planApproveAuto')}
+                  </button>
+                </>
+              )}
               {!isPlan && req.canAlways && (
                 <button className="chat-perm-always" onClick={() => void answer(s.id, req.requestId, 'always')}>
                   {t('chat.alwaysAllow')}

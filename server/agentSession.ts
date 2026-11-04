@@ -468,11 +468,17 @@ export class AgentSessionManager {
     return all.filter((s) => normalizePath(s.cwd) === target);
   }
 
-  /** 分報カードからの回答。/ws/agent と同じ resolvePermission に流す。未知の要求は false。 */
-  resolveById(id: string, requestId: string, decision: 'allow' | 'always' | 'deny', answers?: Record<string, string>): boolean {
+  /** 分報カードからの回答。/ws/agent と同じ resolvePermission に流す (mode はプラン承認時の後続モード)。未知の要求は false。 */
+  resolveById(
+    id: string,
+    requestId: string,
+    decision: 'allow' | 'always' | 'deny',
+    answers?: Record<string, string>,
+    mode?: 'acceptEdits' | 'auto',
+  ): boolean {
     const session = this.sessions.get(id);
     if (!session || session.exited || !session.pending.has(requestId)) return false;
-    this.resolvePermission(session, requestId, decision, undefined, answers);
+    this.resolvePermission(session, requestId, decision, mode, answers);
     return true;
   }
 

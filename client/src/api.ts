@@ -324,8 +324,14 @@ export const api = {
   // 判断待ちの分報を「済」にする (冪等)。更新後の分報は /ws/events でも届く
   resolveReport: (id: number) => post<Report>(`/api/times/reports/${id}/resolve`, {}),
   // 分報カードから chat セッションの許可要求 / AskUserQuestion に答える (404 = 処理済み)
-  answerRequest: (session: string, requestId: string, decision: 'allow' | 'always' | 'deny', answers?: Record<string, string>) =>
-    post<{ ok: boolean }>('/api/agents/permission', { session, requestId, decision, answers }),
+  answerRequest: (
+    session: string,
+    requestId: string,
+    decision: 'allow' | 'always' | 'deny',
+    answers?: Record<string, string>,
+    /** プラン承認 (ExitPlanMode) 専用: 承認後のモード */
+    mode?: 'acceptEdits' | 'auto',
+  ) => post<{ ok: boolean }>('/api/agents/permission', { session, requestId, decision, answers, mode }),
   // ネイティブエディター (既定は VS Code) でワークツリーを開く
   editorStatus: () => request<{ available: boolean; exe: string | null }>('/api/editor/status'),
   openInEditor: (dir: string) => post<{ ok: boolean }>('/api/editor/open', { dir }),

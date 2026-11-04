@@ -132,8 +132,9 @@ export default function TimesView() {
           {g.latest.decision && <span className="times-column-pending">{t('times.pending')}</span>}
           <StatusBadge status={status} compact />
         </div>
-        <div className="times-timeline">{g.history.map(renderPost)}</div>
+        {/* 最新が上に流れるので入力も上: 送った直後の分報が入力欄のすぐ下に出る */}
         <InstructBox cwd={g.cwd} />
+        <div className="times-timeline">{g.history.map(renderPost)}</div>
       </section>
     );
   };

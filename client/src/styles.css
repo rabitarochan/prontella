@@ -4338,7 +4338,7 @@ button.statusbar-item:hover:not(:disabled) {
   align-items: flex-end;
   gap: 6px;
   padding: 8px 10px;
-  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
 }
 .times-instruct .chat-input {
   font-size: 12px;

@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Check, Keyboard } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { findWorktree, resolveAndSelect, useAgentEvents } from '../agentEvents';
 import { api } from '../api';
 import { resolveAgentStatus } from '../agentStatus';
 import { formatElapsed, useLang, useT } from '../i18n';
 import { exitTimes } from '../layout/mainMode';
+import { useSubmitKey, type SubmitKeyMode } from '../layout/submitKeyStore';
 import { useDeck } from '../store';
 import { groupByWorktree, useTimes, type WorktreeTimes } from '../times/timesStore';
 import type { Report } from '../types';
@@ -15,9 +18,12 @@ import StatusBadge from './StatusBadge';
  * 完了サマリー (state=done) は途中の投稿より目立たせ、最新の投稿に decision があるカラムには
  * 判断待ちバッジを出す。カラムのラベルを押すとその worktree へ飛ぶ (回答はターミナルで行う)。
  */
-/** カラム末尾の指示入力。送り先の選択 (idle セッション or 新規 chat) はサーバーが決める。 */
+/** カラム先頭の指示入力。送り先の選択 (idle セッション or 新規 chat) はサーバーが決める。
+ *  送信キーは Agent パネルと同じ設定 (useSubmitKey) を共有する。 */
 function InstructBox({ cwd }: { cwd: string }) {
   const t = useT();
+  const submitKey = useSubmitKey((s) => s.mode);
+  const setSubmitKey = useSubmitKey((s) => s.setMode);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,17 +48,34 @@ function InstructBox({ cwd }: { cwd: string }) {
       <textarea
         className="chat-input"
         rows={2}
-        placeholder={t('times.instruct.placeholder')}
+        placeholder={t(submitKey === 'enter' ? 'times.instruct.placeholder' : 'times.instruct.placeholderCtrl')}
         value={text}
         disabled={sending}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+          if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+          // ChatView と同じ: 'enter' = Enter 送信 (Shift+Enter 改行) / 'ctrlEnter' = Ctrl+Enter 送信
+          if (submitKey === 'enter' ? !e.shiftKey : e.ctrlKey) {
             e.preventDefault();
             void send();
           }
         }}
       />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button className="chat-inputkey" title={t('chat.submitKeyTooltip')}>
+            <Keyboard />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
+          {(['enter', 'ctrlEnter'] as SubmitKeyMode[]).map((mode) => (
+            <DropdownMenuItem key={mode} onSelect={() => setSubmitKey(mode)}>
+              {t(mode === 'enter' ? 'chat.submitKeyEnter' : 'chat.submitKeyCtrlEnter')}
+              {submitKey === mode && <Check className="ml-auto text-primary" />}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
       <button className="icon-btn" title={t('times.instruct.send')} disabled={sending || !text.trim()} onClick={() => void send()}>
         <span className="codicon codicon-send" />
       </button>

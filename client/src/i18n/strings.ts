@@ -197,6 +197,10 @@ const CORE_STRINGS = {
     ja: '次の指示 (Enter で送信、Shift+Enter で改行)',
     en: 'Next instruction (Enter to send, Shift+Enter for a newline)',
   },
+  'times.instruct.placeholderCtrl': {
+    ja: '次の指示 (Ctrl+Enter で送信、Enter で改行)',
+    en: 'Next instruction (Ctrl+Enter to send, Enter for a newline)',
+  },
   'times.instruct.send': { ja: '指示を送る', en: 'Send instruction' },
 
   'monitor.title': { ja: 'ターミナルモニター', en: 'Terminal monitor' },

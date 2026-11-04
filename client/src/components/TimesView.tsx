@@ -47,7 +47,7 @@ function InstructBox({ cwd }: { cwd: string }) {
     <div className="times-instruct">
       <textarea
         className="chat-input"
-        rows={2}
+        rows={3}
         placeholder={t(submitKey === 'enter' ? 'times.instruct.placeholder' : 'times.instruct.placeholderCtrl')}
         value={text}
         disabled={sending}
@@ -61,24 +61,26 @@ function InstructBox({ cwd }: { cwd: string }) {
           }
         }}
       />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button className="chat-inputkey" title={t('chat.submitKeyTooltip')}>
-            <Keyboard />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
-          {(['enter', 'ctrlEnter'] as SubmitKeyMode[]).map((mode) => (
-            <DropdownMenuItem key={mode} onSelect={() => setSubmitKey(mode)}>
-              {t(mode === 'enter' ? 'chat.submitKeyEnter' : 'chat.submitKeyCtrlEnter')}
-              {submitKey === mode && <Check className="ml-auto text-primary" />}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <button className="icon-btn" title={t('times.instruct.send')} disabled={sending || !text.trim()} onClick={() => void send()}>
-        <span className="codicon codicon-send" />
-      </button>
+      <div className="times-instruct-actions">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button className="chat-inputkey" title={t('chat.submitKeyTooltip')}>
+              <Keyboard />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
+            {(['enter', 'ctrlEnter'] as SubmitKeyMode[]).map((mode) => (
+              <DropdownMenuItem key={mode} onSelect={() => setSubmitKey(mode)}>
+                {t(mode === 'enter' ? 'chat.submitKeyEnter' : 'chat.submitKeyCtrlEnter')}
+                {submitKey === mode && <Check className="ml-auto text-primary" />}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <button className="icon-btn" title={t('times.instruct.send')} disabled={sending || !text.trim()} onClick={() => void send()}>
+          <span className="codicon codicon-send" />
+        </button>
+      </div>
       {error && <div className="times-instruct-error">{error}</div>}
     </div>
   );

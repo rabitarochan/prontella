@@ -1,10 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import type { Report } from '../types';
-import { groupByWorktree } from './timesStore';
+import { groupByWorktree, useTimes } from './timesStore';
 
 function report(over: Partial<Report>): Report {
-  return { id: 0, term: 't', cwd: 'C:\\w\\a', kind: 'pty', title: 't', ts: 0, state: 'working', done: '', next: '', decision: '', blocker: '', ...over };
+  return { id: 0, term: 't', cwd: 'C:\\w\\a', kind: 'pty', title: 't', resolvedAt: 0, ts: 0, state: 'working', done: '', next: '', decision: '', blocker: '', ...over };
 }
+
+describe('useTimes.add', () => {
+  it('新規は先頭に積み、同じ id は差し替える (順は保つ)', () => {
+    useTimes.setState({ reports: [report({ id: 2, ts: 20 }), report({ id: 1, ts: 10, decision: 'x' })], loaded: true });
+    useTimes.getState().add(report({ id: 3, ts: 30 }));
+    useTimes.getState().add(report({ id: 1, ts: 10, decision: 'x', resolvedAt: 99 }));
+    expect(useTimes.getState().reports.map((r) => [r.id, r.resolvedAt])).toEqual([
+      [3, 0],
+      [2, 0],
+      [1, 99],
+    ]);
+  });
+});
 
 describe('groupByWorktree', () => {
   it('cwd ごとに畳み、最新を latest に、カラムは最初の投稿が古い順', () => {

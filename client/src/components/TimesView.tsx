@@ -215,7 +215,8 @@ export default function TimesView() {
     const inCwd = Object.values(sessions).filter((s) => normPath(s.cwd) === key);
     const sdk = inCwd.filter((s) => s.kind === 'sdk' && (s.requests?.length ?? 0) > 0);
     const pty = inCwd.filter((s) => s.kind === 'pty' && s.status === 'waiting');
-    return { sdk, pty, any: Boolean(g.latest?.decision) || sdk.length > 0 || pty.length > 0 };
+    const openDecision = Boolean(g.latest?.decision) && !g.latest?.resolvedAt;
+    return { sdk, pty, any: openDecision || sdk.length > 0 || pty.length > 0 };
   };
   const pending = groups.filter((g) => waitingOf(g).any).length;
 
@@ -247,8 +248,18 @@ export default function TimesView() {
         </div>
       )}
       {r.decision && (
-        <div className="times-field times-field-decision">
-          <span className="times-field-label">{t('times.decision')}</span>
+        <div className={`times-field times-field-decision ${r.resolvedAt ? 'times-field-resolved' : ''}`}>
+          <span className="times-field-label">
+            {t('times.decision')}
+            {r.resolvedAt ? (
+              <span className="times-resolved-chip">{t('times.resolved')}</span>
+            ) : (
+              // 口頭やターミナルで答えたとき用。押すと判断待ちバッジが消える (/ws/events で全タブに反映)
+              <button className="times-resolve-btn" onClick={() => void api.resolveReport(r.id)}>
+                {t('times.resolve')}
+              </button>
+            )}
+          </span>
           <div className="times-field-text">{r.decision}</div>
         </div>
       )}

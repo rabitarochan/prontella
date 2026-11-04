@@ -4338,6 +4338,33 @@ button.statusbar-item:hover:not(:disabled) {
 }
 .times-field-decision .times-field-label {
   color: var(--yellow);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.times-field-resolved {
+  opacity: 0.6;
+  border-left-style: dashed;
+}
+.times-resolve-btn {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.times-resolve-btn:hover {
+  background: color-mix(in srgb, var(--yellow) 18%, transparent);
+}
+.times-resolved-chip {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
 }
 .times-field-blocker {
   padding: 8px 10px;

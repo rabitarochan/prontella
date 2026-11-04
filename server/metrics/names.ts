@@ -245,6 +245,7 @@ export const ROUTES = [
   '/api/times/instruct',
   '/api/times/mcp',
   '/api/times/reports',
+  '/api/times/reports/:id/resolve',
   '/api/usage',
   '/api/vnc/status',
 ] as const;

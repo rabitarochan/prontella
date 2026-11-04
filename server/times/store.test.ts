@@ -22,9 +22,9 @@ describe('TimesStore', () => {
     legacy.close();
     const store = new TimesStore(file);
     store.insert(input({ done: 'new', kind: 'sdk', title: 'Claude Agent' }), 2);
-    expect(store.list().map((r) => [r.done, r.kind, r.title])).toEqual([
-      ['new', 'sdk', 'Claude Agent'],
-      ['legacy', '', ''],
+    expect(store.list().map((r) => [r.done, r.kind, r.title, r.resolvedAt])).toEqual([
+      ['new', 'sdk', 'Claude Agent', 0],
+      ['legacy', '', '', 0],
     ]);
     store.close();
     // 2 回目のオープンでも ADD COLUMN が重複しない
@@ -53,6 +53,19 @@ describe('TimesStore', () => {
     expect(store.list({ limit: 1 }).map((r) => r.done)).toEqual(['3']);
     // limit 0 / 負数は 1 件に丸める (SQL に 0 を渡すと空になる)
     expect(store.list({ limit: 0 })).toHaveLength(1);
+    store.close();
+  });
+
+  it('resolve は 1 回目だけ changed、未知の id は null', () => {
+    const store = new TimesStore(':memory:');
+    const r = store.insert(input({ decision: 'A か B か' }), 1);
+    expect(r.resolvedAt).toBe(0);
+    const first = store.resolve(r.id, 5);
+    expect(first).toMatchObject({ changed: true, report: { id: r.id, resolvedAt: 5, decision: 'A か B か' } });
+    const second = store.resolve(r.id, 9);
+    expect(second).toMatchObject({ changed: false, report: { resolvedAt: 5 } });
+    expect(store.resolve(999)).toBeNull();
+    expect(store.list()[0].resolvedAt).toBe(5);
     store.close();
   });
 

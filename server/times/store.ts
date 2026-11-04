@@ -28,6 +28,8 @@ export interface Report {
   /** 投稿時点のセッション種別とタイトル。列追加前の行は '' */
   kind: 'pty' | 'sdk' | '';
   title: string;
+  /** decision を人が「済」にした時刻。0 = 未処理 */
+  resolvedAt: number;
   ts: number;
   state: ReportState;
   done: string;
@@ -36,7 +38,7 @@ export interface Report {
   blocker: string;
 }
 
-export type ReportInput = Omit<Report, 'id' | 'ts'>;
+export type ReportInput = Omit<Report, 'id' | 'ts' | 'resolvedAt'>;
 
 const DEFAULT_LIMIT = 200;
 const MAX_LIMIT = 1000;
@@ -69,8 +71,13 @@ export class TimesStore {
     `);
     // 後から足した列。既存 DB (ステップ 1 以降のユーザー) を壊さないよう無ければ ADD COLUMN
     const columns = new Set((this.opened.prepare('PRAGMA table_info(reports)').all() as { name: string }[]).map((c) => c.name));
-    for (const column of ['kind', 'title']) {
-      if (!columns.has(column)) this.opened.exec(`ALTER TABLE reports ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
+    const added: [string, string][] = [
+      ['kind', "TEXT NOT NULL DEFAULT ''"],
+      ['title', "TEXT NOT NULL DEFAULT ''"],
+      ['resolvedAt', 'INTEGER NOT NULL DEFAULT 0'],
+    ];
+    for (const [column, ddl] of added) {
+      if (!columns.has(column)) this.opened.exec(`ALTER TABLE reports ADD COLUMN ${column} ${ddl}`);
     }
     return this.opened;
   }
@@ -81,7 +88,14 @@ export class TimesStore {
         'INSERT INTO reports (term, cwd, kind, title, ts, state, done, next, decision, blocker) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
       .run(input.term, input.cwd, input.kind, input.title, now, input.state, input.done, input.next, input.decision, input.blocker);
-    return { id: Number(result.lastInsertRowid), ts: now, ...input };
+    return { id: Number(result.lastInsertRowid), ts: now, resolvedAt: 0, ...input };
+  }
+
+  /** decision を「済」にする。未知の id は null。既に済なら変更せずその行を返す (冪等)。 */
+  resolve(id: number, now = Date.now()): { report: Report; changed: boolean } | null {
+    const changed = this.db.prepare('UPDATE reports SET resolvedAt = ? WHERE id = ? AND resolvedAt = 0').run(now, id).changes > 0;
+    const row = this.db.prepare('SELECT * FROM reports WHERE id = ?').get(id) as Report | undefined;
+    return row ? { report: row, changed } : null;
   }
 
   /** 新しい順。cwd を渡すとその worktree の分報だけ。 */

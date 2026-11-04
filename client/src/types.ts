@@ -295,6 +295,8 @@ export interface Report {
   /** 投稿時点のセッション種別とタイトル。列追加前の行は '' */
   kind: 'pty' | 'sdk' | '';
   title: string;
+  /** decision を人が「済」にした時刻。0 = 未処理 */
+  resolvedAt: number;
   state: ReportState;
   done: string;
   next: string;

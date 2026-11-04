@@ -23,9 +23,10 @@ export const useTimes = create<TimesState>((set) => ({
     const reports = await api.timesReports();
     set({ reports, loaded: true });
   },
+  // 同じ id が来たら差し替え (resolve 後の再配信)。新規なら先頭に積む
   add: (report) =>
     set((s) => {
-      if (s.reports.some((r) => r.id === report.id)) return s;
+      if (s.reports.some((r) => r.id === report.id)) return { reports: s.reports.map((r) => (r.id === report.id ? report : r)) };
       return { reports: [report, ...s.reports].slice(0, MAX_REPORTS) };
     }),
 }));

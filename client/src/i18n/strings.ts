@@ -195,6 +195,8 @@ const CORE_STRINGS = {
   'times.state.instruction': { ja: 'あなたの指示', en: 'Your instruction' },
   'times.running': { ja: 'エージェントが実行中…', en: 'Agent is working…' },
   'times.ptyWaiting': { ja: 'ターミナルで確認待ち', en: 'Waiting for you in the terminal' },
+  'times.resolve': { ja: '済にする', en: 'Mark as handled' },
+  'times.resolved': { ja: '済', en: 'Handled' },
   'times.openTerminal': { ja: 'ターミナルで回答', en: 'Answer in the terminal' },
   'times.ago': { ja: '{t}前', en: '{t} ago' },
   'times.instruct.placeholder': {

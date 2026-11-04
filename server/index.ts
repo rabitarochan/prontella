@@ -1690,6 +1690,18 @@ app.get('/api/times/reports', (req, res) => {
   res.json(timesStore.list({ cwd, limit: Number.isFinite(limit) ? limit : undefined }));
 });
 
+// 判断待ち (decision 付きの分報) を人が「済」にする。冪等: 既に済なら再配信せず 200
+app.post('/api/times/reports/:id/resolve', (req, res) => {
+  const id = Number(pathParam(req, 'id'));
+  const hit = Number.isInteger(id) ? timesStore.resolve(id) : null;
+  if (!hit) {
+    res.status(404).json({ error: '分報が見つかりません' });
+    return;
+  }
+  if (hit.changed) times.onReport(hit.report);
+  res.json(hit.report);
+});
+
 // 分報カードからの「次の指示」。その worktree の idle セッション (session 指定があればそれ) に
 // 送り、生きたセッションが無ければ chat (SDK) を起こして送る。生きているが全部実行中なら 409
 // (キューは持たない。積むのは設計 §7 のディスパッチャー)。

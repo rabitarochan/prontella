@@ -195,6 +195,12 @@ const CORE_STRINGS = {
   'times.state.instruction': { ja: 'あなたの指示', en: 'Your instruction' },
   'times.running': { ja: 'エージェントが実行中…', en: 'Agent is working…' },
   'times.ptyWaiting': { ja: 'ターミナルで確認待ち', en: 'Waiting for you in the terminal' },
+  'times.planExpand': { ja: '拡大して確認', en: 'Open large' },
+  'times.planFeedbackPlaceholder': {
+    ja: 'プランへの追加指示 (「プランを続ける」で一緒に渡します)',
+    en: 'Extra instructions for the plan (sent with "Keep planning")',
+  },
+  'times.planContinueWith': { ja: '指示を添えてプランを続ける', en: 'Keep planning with this note' },
   'times.resolve': { ja: '済にする', en: 'Mark as handled' },
   'times.resolved': { ja: '済', en: 'Handled' },
   'times.openTerminal': { ja: 'ターミナルで回答', en: 'Answer in the terminal' },

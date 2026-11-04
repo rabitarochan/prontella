@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Keyboard } from 'lucide-react';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { findWorktree, resolveAndSelect, useAgentEvents } from '../agentEvents';
 import { api } from '../api';
@@ -10,9 +11,64 @@ import { useSubmitKey, type SubmitKeyMode } from '../layout/submitKeyStore';
 import { normPath } from '../sessionLocate';
 import { useDeck } from '../store';
 import { groupByWorktree, useTimes, type WorktreeTimes } from '../times/timesStore';
-import type { Report, TerminalSession } from '../types';
-import { QuestionCard, ToolInputDetail } from './ChatView';
+import type { AgentPermissionRequest, Report, TerminalSession } from '../types';
+import { MarkdownBlock, QuestionCard, ToolInputDetail } from './ChatView';
 import StatusBadge from './StatusBadge';
+
+type Decision = 'allow' | 'always' | 'deny';
+type AnswerFn = (session: string, requestId: string, decision: Decision, answers?: Record<string, string>, mode?: 'acceptEdits' | 'auto', message?: string) => Promise<void>;
+
+const planOf = (req: AgentPermissionRequest) => {
+  const plan = (req.input as { plan?: unknown } | null)?.plan;
+  return typeof plan === 'string' ? plan : '';
+};
+
+/** プラン承認の 4 択。ダイアログでは「プランを続ける」に追加指示 (note) を添えられる。 */
+function PlanActions({ s, req, answer, note }: { s: TerminalSession; req: AgentPermissionRequest; answer: AnswerFn; note?: string }) {
+  const t = useT();
+  const withNote = Boolean(note?.trim());
+  return (
+    <div className="chat-perm-actions">
+      <button className="chat-perm-allow" onClick={() => void answer(s.id, req.requestId, 'allow')}>
+        {t('chat.planApprove')}
+      </button>
+      <button className="chat-perm-always" onClick={() => void answer(s.id, req.requestId, 'allow', undefined, 'acceptEdits')}>
+        {t('chat.planApproveAccept')}
+      </button>
+      <button className="chat-perm-always" onClick={() => void answer(s.id, req.requestId, 'allow', undefined, 'auto')}>
+        {t('chat.planApproveAuto')}
+      </button>
+      <button className="chat-perm-deny" onClick={() => void answer(s.id, req.requestId, 'deny', undefined, undefined, withNote ? note!.trim() : undefined)}>
+        {withNote ? t('times.planContinueWith') : t('chat.planKeep')}
+      </button>
+    </div>
+  );
+}
+
+/** プランを画面中央に大きく出す。Markdown 描画 + 追加指示欄 + 同じボタン。 */
+function PlanDialog({ s, req, answer, onClose }: { s: TerminalSession; req: AgentPermissionRequest; answer: AnswerFn; onClose: () => void }) {
+  const t = useT();
+  const [note, setNote] = useState('');
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="times-plan-dialog" onOpenAutoFocus={(e) => e.preventDefault()}>
+        <DialogTitle className="chat-perm-title">
+          <span className="codicon codicon-shield" />
+          {t('chat.planTitle')}
+          <span className="times-post-author">
+            <span className="codicon codicon-comment-discussion" />
+            {s.title}
+          </span>
+        </DialogTitle>
+        <div className="times-plan-body">
+          <MarkdownBlock source={planOf(req)} root={s.cwd} />
+        </div>
+        <textarea className="chat-input" rows={3} placeholder={t('times.planFeedbackPlaceholder')} value={note} onChange={(e) => setNote(e.target.value)} />
+        <PlanActions s={s} req={req} answer={answer} note={note} />
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 /**
  * 判断待ちカード。chat (SDK) の許可要求 / AskUserQuestion はここで答えられる
@@ -22,27 +78,26 @@ import StatusBadge from './StatusBadge';
 function DecisionCards({ sdk, pty }: { sdk: TerminalSession[]; pty: TerminalSession[] }) {
   const t = useT();
   const [error, setError] = useState<string | null>(null);
+  // 拡大表示中のプラン (requestId)。要求が消えたら (回答済み) 自然に閉じる
+  const [planOpen, setPlanOpen] = useState<string | null>(null);
   const cards = sdk.flatMap((s) => (s.requests ?? []).map((req) => ({ s, req })));
   if (cards.length === 0 && pty.length === 0) return null;
 
-  const answer = async (
-    session: string,
-    requestId: string,
-    decision: 'allow' | 'always' | 'deny',
-    answers?: Record<string, string>,
-    mode?: 'acceptEdits' | 'auto',
-  ) => {
+  const answer: AnswerFn = async (session, requestId, decision, answers, mode, message) => {
     try {
-      await api.answerRequest(session, requestId, decision, answers, mode);
+      await api.answerRequest(session, requestId, decision, answers, mode, message);
       setError(null);
+      setPlanOpen(null);
     } catch (err) {
       // 404 = 既に (チャット側で) 処理済み。カードは次の /ws/events で消える
       setError(err instanceof Error ? err.message : String(err));
     }
   };
+  const openPlan = cards.find((c) => c.req.requestId === planOpen);
 
   return (
     <div className="times-decision">
+      {openPlan && <PlanDialog s={openPlan.s} req={openPlan.req} answer={answer} onClose={() => setPlanOpen(null)} />}
       {cards.map(({ s, req }) => {
         if (req.tool === 'AskUserQuestion') {
           return (
@@ -62,39 +117,45 @@ function DecisionCards({ sdk, pty }: { sdk: TerminalSession[]; pty: TerminalSess
             </div>
           );
         }
-        // ExitPlanMode はチャットと同じ 3 択 (手動で続行 / 編集を自動承認 / 自動モード) + 差し戻し
-        const isPlan = req.tool === 'ExitPlanMode';
+        // ExitPlanMode: プランを Markdown で描画し、拡大ダイアログ (追加指示つき) と同じ 4 択
+        if (req.tool === 'ExitPlanMode') {
+          return (
+            <div key={req.requestId} className="chat-perm-card">
+              <div className="chat-perm-title">
+                <span className="codicon codicon-shield" />
+                {t('chat.planTitle')}
+                <button className="icon-btn times-plan-expand" title={t('times.planExpand')} onClick={() => setPlanOpen(req.requestId)}>
+                  <span className="codicon codicon-screen-full" />
+                </button>
+              </div>
+              <div className="chat-perm-body times-plan-preview">
+                <MarkdownBlock source={planOf(req)} root={s.cwd} />
+              </div>
+              <PlanActions s={s} req={req} answer={answer} />
+            </div>
+          );
+        }
         return (
           <div key={req.requestId} className="chat-perm-card">
             <div className="chat-perm-title">
               <span className="codicon codicon-shield" />
-              {isPlan ? t('chat.planTitle') : (req.title ?? t('chat.permissionTitle', { tool: req.tool }))}
+              {req.title ?? t('chat.permissionTitle', { tool: req.tool })}
             </div>
-            {!isPlan && req.description && <div className="chat-perm-desc">{req.description}</div>}
+            {req.description && <div className="chat-perm-desc">{req.description}</div>}
             <div className="chat-perm-body">
               <ToolInputDetail tool={req.tool} input={(req.input ?? {}) as Record<string, unknown>} />
             </div>
             <div className="chat-perm-actions">
               <button className="chat-perm-allow" onClick={() => void answer(s.id, req.requestId, 'allow')}>
-                {isPlan ? t('chat.planApprove') : t('chat.allow')}
+                {t('chat.allow')}
               </button>
-              {isPlan && (
-                <>
-                  <button className="chat-perm-always" onClick={() => void answer(s.id, req.requestId, 'allow', undefined, 'acceptEdits')}>
-                    {t('chat.planApproveAccept')}
-                  </button>
-                  <button className="chat-perm-always" onClick={() => void answer(s.id, req.requestId, 'allow', undefined, 'auto')}>
-                    {t('chat.planApproveAuto')}
-                  </button>
-                </>
-              )}
-              {!isPlan && req.canAlways && (
+              {req.canAlways && (
                 <button className="chat-perm-always" onClick={() => void answer(s.id, req.requestId, 'always')}>
                   {t('chat.alwaysAllow')}
                 </button>
               )}
               <button className="chat-perm-deny" onClick={() => void answer(s.id, req.requestId, 'deny')}>
-                {isPlan ? t('chat.planKeep') : t('chat.deny')}
+                {t('chat.deny')}
               </button>
             </div>
           </div>

@@ -83,7 +83,7 @@ function fmtTokens(n: number): string {
 // 変わると subtree が remount される。pj-client-ui-state §1) ----
 
 /** assistant 本文の markdown 描画。renderMarkdownToFragment がセキュリティ境界。 */
-function MarkdownBlock({ source, root }: { source: string; root: string }) {
+export function MarkdownBlock({ source, root }: { source: string; root: string }) {
   // mermaid の図は配色を SVG に焼き込むので、テーマが変わったら描き直す必要がある。
   const resolvedTheme = useTheme((s) => s.resolved);
   const mount = useCallback(

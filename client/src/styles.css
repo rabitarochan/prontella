@@ -4430,6 +4430,39 @@ button.statusbar-item:hover:not(:disabled) {
   max-height: 160px;
   overflow: auto;
 }
+/* スクロールは chat-perm-body の 1 本だけ (中の pre にも max-height があると二重になる) */
+.times-decision .chat-perm-body .chat-tool-pre {
+  max-height: none;
+  overflow: visible;
+}
+.times-plan-expand {
+  margin-left: auto;
+}
+.times-plan-preview {
+  font-size: 12px;
+  cursor: zoom-in;
+}
+/* プランの拡大ダイアログ: 画面中央に大きく。本文だけスクロール */
+.times-plan-dialog {
+  max-width: min(960px, calc(100% - 2rem)) !important;
+  max-height: 90vh;
+  display: flex !important;
+  flex-direction: column;
+  gap: 12px;
+}
+.times-plan-dialog .chat-perm-title {
+  font-size: 14px;
+}
+.times-plan-body {
+  flex: 1;
+  min-height: 0;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
 /* 人間の指示: 送った文面が入力欄から消えて、ここに移る */
 .times-post-instruction {
   background: color-mix(in srgb, var(--primary) 7%, transparent);

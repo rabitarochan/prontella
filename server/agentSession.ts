@@ -475,10 +475,11 @@ export class AgentSessionManager {
     decision: 'allow' | 'always' | 'deny',
     answers?: Record<string, string>,
     mode?: 'acceptEdits' | 'auto',
+    message?: string,
   ): boolean {
     const session = this.sessions.get(id);
     if (!session || session.exited || !session.pending.has(requestId)) return false;
-    this.resolvePermission(session, requestId, decision, mode, answers);
+    this.resolvePermission(session, requestId, decision, mode, answers, message);
     return true;
   }
 
@@ -754,6 +755,8 @@ export class AgentSessionManager {
     postMode?: 'acceptEdits' | 'auto',
     /** AskUserQuestion の回答 (質問文 → 選択ラベル)。updatedInput.answers に注入する */
     answers?: Record<string, string>,
+    /** 拒否時にモデルへ返す文 (プランへの追加指示)。無ければ既定の拒否文 */
+    denyMessage?: string,
   ): void {
     const pending = session.pending.get(requestId);
     if (!pending) return;
@@ -762,7 +765,8 @@ export class AgentSessionManager {
     if (session.pending.size === 0) this.setStatus(session, 'busy');
     const isPlanApproval = pending.tool === 'ExitPlanMode' && decision !== 'deny';
     if (decision === 'deny') {
-      pending.resolve({ behavior: 'deny', message: 'ユーザーがダイアログで拒否しました' });
+      // deny の message はツール結果としてモデルに届く。プランの差し戻し理由をここで渡す
+      pending.resolve({ behavior: 'deny', message: denyMessage || 'ユーザーがダイアログで拒否しました' });
     } else {
       pending.resolve({
         behavior: 'allow',

@@ -331,7 +331,9 @@ export const api = {
     answers?: Record<string, string>,
     /** プラン承認 (ExitPlanMode) 専用: 承認後のモード */
     mode?: 'acceptEdits' | 'auto',
-  ) => post<{ ok: boolean }>('/api/agents/permission', { session, requestId, decision, answers, mode }),
+    /** 拒否時にモデルへ返す文 (プランへの追加指示) */
+    message?: string,
+  ) => post<{ ok: boolean }>('/api/agents/permission', { session, requestId, decision, answers, mode, message }),
   // ネイティブエディター (既定は VS Code) でワークツリーを開く
   editorStatus: () => request<{ available: boolean; exe: string | null }>('/api/editor/status'),
   openInEditor: (dir: string) => post<{ ok: boolean }>('/api/editor/open', { dir }),

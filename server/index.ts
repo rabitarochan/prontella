@@ -230,8 +230,30 @@ function queryStr(req: express.Request, name: string): string {
 // 消えるためキャッシュが空でも問題にならない)。
 const worktreeCache = new Map<string /* repoId */, string[] /* worktree paths */>();
 
-function toRepoMeta(repos: config.RepoConfig[]): Array<{ id: string; pinned: boolean; archived: boolean }> {
-  return repos.map((r) => ({ id: r.id, pinned: r.pinned === true, archived: r.archived === true }));
+function toRepoMeta(
+  repos: config.RepoConfig[],
+): Array<{ id: string; pinned: boolean; archived: boolean; group: string | null }> {
+  return repos.map((r) => ({
+    id: r.id,
+    pinned: r.pinned === true,
+    archived: r.archived === true,
+    group: r.group ?? null,
+  }));
+}
+
+function toGroupMeta(groups: config.RepoGroupConfig[]): Array<{ id: string; name: string }> {
+  return groups.map((g) => ({ id: g.id, name: g.name }));
+}
+
+// サイドバーの並び・所属を変えるルート共通の応答。成功時は repos (RepoMeta[]) と groups を
+// 必ず両方返す — クライアントは 1 つの適用関数で済み、グループ削除のように両方が変わる操作でも
+// 取りこぼさない。検証エラーは 400 (asyncHandler は常に 500 なので使わない。pj-git-route 定石)。
+function sendLayout(res: express.Response, result: config.LayoutResult): void {
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  res.json({ repos: toRepoMeta(result.repos), groups: toGroupMeta(result.groups) });
 }
 
 // GET /api/repos の応答のうち、git を叩いて作る「重い部分」だけを組み立てる。
@@ -247,9 +269,12 @@ function toRepoMeta(repos: config.RepoConfig[]): Array<{ id: string; pinned: boo
 async function computeReposSkeleton() {
   const { repos } = config.loadConfig();
   return await Promise.all(
-    repos.map(async (repo) => {
+    repos.map(async (raw) => {
+      // group は「キーが無い」ではなく必ず string | null で返す。以降の分岐はどれも
+      // `...repo` を spread するので、ここで 1 回足せば全分岐に乗る。
+      const repo = { ...raw, group: raw.group ?? null };
       // アーカイブ済みは git を一切呼ばない(fs.existsSync も resolveGitRoot も listWorktrees も
-      // getBranchStatus も呼ばない)。返す形は 6 キーちょうど固定。
+      // getBranchStatus も呼ばない)。返す形は 7 キーちょうど固定。
       if (repo.archived === true) {
         return {
           id: repo.id,
@@ -257,6 +282,7 @@ async function computeReposSkeleton() {
           name: repo.name,
           pinned: false,
           archived: true,
+          group: repo.group,
           knownWorktreePaths: worktreeCache.get(repo.id) ?? [],
         };
       }
@@ -339,7 +365,7 @@ export type ReposSkeleton = Awaited<ReturnType<typeof computeReposSkeleton>>;
  *
  * - キャッシュされたスケルトンは同時レスポンス間で共有されるため、**必ずスプレッドで
  *   コピーする**(破壊的代入はそのままデータ競合になる)。
- * - アーカイブ済み repo は「キー 6 個ちょうど・worktrees なし」が
+ * - アーカイブ済み repo は「キー 7 個ちょうど・worktrees なし」が
  *   client/src/types.ts の ArchivedRepo との契約なので素通しする。
  * - スプレッド後に agent を足す順序は分割前と同じ(worktree オブジェクトの末尾)。
  *   既存キーを上書きしても挿入位置は変わらないため、JSON のキー順は分割前と一致する
@@ -391,13 +417,12 @@ app.delete('/api/repos/:id', asyncHandler(async (req, res) => {
 // 並び替え。突合(未知 id 除去・欠落 id 末尾追加・重複排除)は config.reorderRepos(内部で
 // repoOrder.ts の reconcileOrder) に委譲する。400 を返す必要があるため asyncHandler(常に 500)
 // ではなく自前ラップにする(pj-git-route 定石)。
+//
+// body.move ({ id, group?, pinned? }) があれば、その 1 件の所属グループ / ピン留めも同じ
+// 書き込みで変える。DnD で別のグループへ落とす操作は「所属 + 位置」が 1 手なので、
+// 2 リクエストに分けない (片方だけ保存された状態を作らないため)。
 app.put('/api/repos/order', (req, res) => {
-  const result = config.reorderRepos(req.body?.order);
-  if (!result.ok) {
-    res.status(400).json({ error: result.error });
-    return;
-  }
-  res.json({ repos: toRepoMeta(result.repos) });
+  sendLayout(res, config.reorderRepos(req.body?.order, req.body?.move));
 });
 
 // ピン留め/アーカイブの更新。未知 id は 404、検証エラー(非 boolean・両方同時指定)は 400。
@@ -410,12 +435,44 @@ app.patch('/api/repos/:id', (req, res) => {
     return;
   }
   const { pinned, archived } = (req.body ?? {}) as { pinned?: unknown; archived?: unknown };
-  const result = config.setRepoFlags(req.params.id, { pinned, archived });
-  if (!result.ok) {
-    res.status(400).json({ error: result.error });
+  sendLayout(res, config.setRepoFlags(req.params.id, { pinned, archived }));
+});
+
+// ---- グループ (サイドバーで repo をまとめる単位) -----------------------------
+//
+// 定義は config.json の groups、所属は repo 側の group。検証と変換は server/repoGroups.ts の
+// 純関数にあり、ここは HTTP の形に合わせるだけ。GET /api/repos と分けているのは、あちらが
+// git を数十プロセス起動する重い応答で、グループ一覧 (config.json を読むだけ) を
+// その待ち時間に付き合わせないため。
+
+app.get('/api/repo-groups', asyncHandler(async (_req, res) => {
+  res.json(toGroupMeta(config.listGroups()));
+}));
+
+app.post('/api/repo-groups', (req, res) => {
+  sendLayout(res, config.createGroup(req.body?.name));
+});
+
+// 固定セグメントの order を :id より先に登録する (メソッドが違うので実際には衝突しないが、
+// 後から同じメソッドを足したときに黙って :id へ吸われないようにする)。
+app.put('/api/repo-groups/order', (req, res) => {
+  sendLayout(res, config.reorderGroups(req.body?.order));
+});
+
+app.patch('/api/repo-groups/:id', (req, res) => {
+  if (!config.listGroups().some((g) => g.id === req.params.id)) {
+    res.status(404).json({ error: 'グループが見つかりません' });
     return;
   }
-  res.json({ repos: toRepoMeta(result.repos) });
+  sendLayout(res, config.renameGroup(req.params.id, req.body?.name));
+});
+
+app.delete('/api/repo-groups/:id', (req, res) => {
+  if (!config.listGroups().some((g) => g.id === req.params.id)) {
+    res.status(404).json({ error: 'グループが見つかりません' });
+    return;
+  }
+  sendLayout(res, config.deleteGroup(req.params.id));
 });
 
 app.get('/api/repos/:id/branches', asyncHandler(async (req, res) => {

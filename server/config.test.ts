@@ -156,6 +156,110 @@ describe('loadConfig / saveConfig (隔離 home, 実 config 非接触)', () => {
     fs.writeFileSync(configFile, '[1,2,3]', 'utf8');
     expect(configModule.loadConfig()).toEqual({ repos: [] });
   });
+
+  // ---- グループ (サイドバーで repo をまとめる単位) ----
+
+  const readConfig = () => JSON.parse(fs.readFileSync(configFile, 'utf8'));
+
+  function writeConfig(value: unknown): void {
+    fs.mkdirSync(configDir, { recursive: true });
+    fs.writeFileSync(configFile, JSON.stringify(value), 'utf8');
+  }
+
+  it('グループを使っていない config は、読んで書き戻しても groups キーが増えない', async () => {
+    const configModule = await freshConfigModule();
+    writeConfig({ repos: [{ path: '/a', name: 'A' }], futureTopLevelFlag: 'kept' });
+
+    const loaded = configModule.loadConfig();
+    expect(loaded).not.toHaveProperty('groups');
+    expect(configModule.listGroups()).toEqual([]);
+
+    configModule.reorderRepos([loaded.repos[0].id]);
+    expect(readConfig()).not.toHaveProperty('groups');
+    expect(readConfig().repos[0]).not.toHaveProperty('group');
+  });
+
+  it('グループの作成 → 所属の付け替え → 改名 → 並び替え → 削除が config.json に往復する', async () => {
+    const configModule = await freshConfigModule();
+    writeConfig({
+      repos: [{ path: '/a', name: 'A' }, { path: '/b', name: 'B' }],
+      futureTopLevelFlag: 'kept',
+    });
+    const [a, b] = configModule.loadConfig().repos.map((r) => r.id);
+
+    // 作成: id はサーバーが採番し、末尾に足される
+    const work = configModule.createGroup(' Work ');
+    const oss = configModule.createGroup('OSS');
+    if (!work.ok || !oss.ok) throw new Error('createGroup failed');
+    const workId = work.groups[0].id;
+    const ossId = oss.groups[1].id;
+    expect(workId).not.toBe(ossId);
+    expect(readConfig().groups).toEqual([{ id: workId, name: 'Work' }, { id: ossId, name: 'OSS' }]);
+
+    // 所属の付け替え (PUT /api/repos/order の move)
+    const moved = configModule.reorderRepos([b, a], { id: a, group: workId });
+    expect(moved.ok).toBe(true);
+    expect(readConfig().repos.map((r: { id: string; group?: string }) => [r.id, r.group])).toEqual([
+      [b, undefined],
+      [a, workId],
+    ]);
+
+    // 改名
+    expect(configModule.renameGroup(workId, 'Job').ok).toBe(true);
+    expect(readConfig().groups[0]).toEqual({ id: workId, name: 'Job' });
+    // 同名への改名は弾かれ、ファイルは変わらない
+    expect(configModule.renameGroup(workId, 'OSS').ok).toBe(false);
+    expect(readConfig().groups[0]).toEqual({ id: workId, name: 'Job' });
+
+    // 並び替え
+    expect(configModule.reorderGroups([ossId, workId]).ok).toBe(true);
+    expect(readConfig().groups.map((g: { id: string }) => g.id)).toEqual([ossId, workId]);
+
+    // 削除: 所属していた repo は「グループなし」へ戻り、repo 自体は残る
+    const removed = configModule.deleteGroup(workId);
+    expect(removed.ok).toBe(true);
+    expect(readConfig().groups).toEqual([{ id: ossId, name: 'OSS' }]);
+    expect(readConfig().repos.map((r: { id: string }) => r.id)).toEqual([b, a]);
+    expect(readConfig().repos[1]).not.toHaveProperty('group');
+
+    // 最後の 1 つを消すと groups キーごと消える (使っていない人の config と同じ形へ戻る)
+    expect(configModule.deleteGroup(ossId).ok).toBe(true);
+    expect(readConfig()).not.toHaveProperty('groups');
+
+    // ここまでの全操作でトップレベルの未知キーを落としていない
+    expect(readConfig().futureTopLevelFlag).toBe('kept');
+  });
+
+  it('不正な move は 1 バイトも書き込まない', async () => {
+    const configModule = await freshConfigModule();
+    writeConfig({ repos: [{ path: '/a', name: 'A' }, { path: '/b', name: 'B' }] });
+    const [a, b] = configModule.loadConfig().repos.map((r) => r.id);
+    const before = fs.readFileSync(configFile, 'utf8');
+
+    expect(configModule.reorderRepos([b, a], { id: a, group: 'no-such-group' }).ok).toBe(false);
+    expect(configModule.reorderRepos([b, a], { id: 'no-such-repo', group: null }).ok).toBe(false);
+    expect(fs.readFileSync(configFile, 'utf8')).toBe(before);
+  });
+
+  it('存在しないグループを指す repo は「グループなし」として読まれる (repo は失わない)', async () => {
+    const configModule = await freshConfigModule();
+    writeConfig({
+      repos: [
+        { path: '/a', name: 'A', group: 'g1' },
+        { path: '/b', name: 'B', group: 'deleted-by-hand' },
+        { path: '/c', name: 'C', group: 42 },
+      ],
+      groups: [{ id: 'g1', name: 'Work' }, { id: '', name: 'broken' }, 'garbage'],
+    });
+
+    const loaded = configModule.loadConfig();
+    expect(loaded.repos.map((r) => [r.name, r.group])).toEqual([
+      ['A', 'g1'],
+      ['B', undefined],
+      ['C', undefined],
+    ]);
+    expect(loaded.groups).toEqual([{ id: 'g1', name: 'Work' }]);
+  });
 });
 
 describe('worktreeDefaultPath', () => {

@@ -8,9 +8,18 @@
  */
 
 /** 可変セグメントを持つプレフィックス。この直後の 1 セグメントを :id にする。 */
-const ID_AFTER = ['/api/repos', '/api/terminals', '/api/agents/resumable', '/api/timeline/reports'] as const;
-/** `/api/repos/order` のように、可変に見えて固定のセグメント。 */
-const FIXED_AFTER_REPOS = new Set(['order']);
+const ID_AFTER = [
+  '/api/repos',
+  '/api/repo-groups',
+  '/api/terminals',
+  '/api/agents/resumable',
+  '/api/timeline/reports',
+] as const;
+/** `/api/repos/order` `/api/repo-groups/order` のように、可変に見えて固定のセグメント。 */
+const FIXED_AFTER: Readonly<Record<string, ReadonlySet<string>>> = {
+  '/api/repos': new Set(['order']),
+  '/api/repo-groups': new Set(['order']),
+};
 
 export function routeTemplate(url: string): string {
   let path = url;
@@ -33,7 +42,7 @@ export function routeTemplate(url: string): string {
     const prefix = '/' + segments.slice(0, i).join('/');
     const seg = segments[i];
     const variable =
-      (ID_AFTER as readonly string[]).includes(prefix) && !(prefix === '/api/repos' && FIXED_AFTER_REPOS.has(seg));
+      (ID_AFTER as readonly string[]).includes(prefix) && !(FIXED_AFTER[prefix]?.has(seg) ?? false);
     out.push(variable ? ':id' : seg);
   }
   return '/' + out.join('/');

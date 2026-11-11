@@ -47,6 +47,12 @@ export interface ActiveRepo {
   name: string;
   pinned: boolean;
   archived: false;
+  /**
+   * 所属グループの id (RepoGroup.id)。null / 欠落 / 存在しない id は「グループなし」。
+   * ピン留め中も保持される (解除すると元のグループへ戻る)。optional なのは `archived` と
+   * 同じ理由 — キーが落ちた応答で全件が行方不明にならない向きに倒す。
+   */
+  group?: string | null;
   gitMode: 'root' | 'subdir' | 'none'; // GET /api/repos が実行時判定で付与
   worktrees: Worktree[];
   error: string | null;
@@ -58,18 +64,42 @@ export interface ArchivedRepo {
   name: string;
   pinned: false;
   archived: true;
+  /** アーカイブ中も保持される (表示はアーカイブ欄に平坦に並べる。解除で元のグループへ戻る)。 */
+  group?: string | null;
   /** サーバーのメモリーキャッシュ由来。git は実行されない。無ければ [] */
   knownWorktreePaths: string[];
 }
 
 export type Repo = ActiveRepo | ArchivedRepo;
 
-// PUT /api/repos/order・PATCH /api/repos/:id のレスポンス要素。server/index.ts と手動同期
-// (共有型機構がないため)。
+// サイドバーのグループ定義。GET /api/repo-groups の要素で、配列順が表示順。
+// server/config.ts の RepoGroupConfig と手動同期(共有型機構がないため)。
+export interface RepoGroup {
+  id: string;
+  name: string;
+}
+
+// サイドバーの並び・所属を変える API (PUT /api/repos/order・PATCH /api/repos/:id・
+// /api/repo-groups 系) のレスポンス要素。server/index.ts と手動同期(共有型機構がないため)。
 export interface RepoMeta {
   id: string;
   pinned: boolean;
   archived: boolean;
+  group?: string | null;
+}
+
+/** 上記 API の共通レスポンス。成功時は repos と groups が必ず両方返る (server の sendLayout)。 */
+export interface RepoLayoutResponse {
+  repos: RepoMeta[];
+  groups: RepoGroup[];
+}
+
+/** PUT /api/repos/order の `move`。DnD やメニューで 1 件の所属 / ピン留めを同時に変える。 */
+export interface RepoMove {
+  id: string;
+  /** undefined = 変更なし / null = グループなしへ / 文字列 = グループ id */
+  group?: string | null;
+  pinned?: boolean;
 }
 
 export interface StatusFile {

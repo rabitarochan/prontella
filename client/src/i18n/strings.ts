@@ -119,6 +119,25 @@ const CORE_STRINGS = {
     en: 'An agent is running. Archiving stops status display (sessions keep running). Continue?',
   },
   'sidebar.mainMark': { ja: ' ●main', en: ' ●main' },
+  'sidebar.ungrouped': { ja: 'グループなし', en: 'Ungrouped' },
+  'sidebar.newGroup': { ja: '新しいグループ', en: 'New group' },
+  'sidebar.groupNameMessage': {
+    ja: 'グループ名を入力してください (例: Work / Private / OSS)。',
+    en: 'Enter a name for the group (e.g. Work / Private / OSS).',
+  },
+  'sidebar.create': { ja: '作成', en: 'Create' },
+  'sidebar.rename': { ja: '変更', en: 'Rename' },
+  'sidebar.renameGroup': { ja: 'グループ名を変更', en: 'Rename group' },
+  'sidebar.deleteGroup': { ja: 'グループを削除', en: 'Delete group' },
+  'sidebar.deleteGroupMessage': {
+    ja: 'グループ「{name}」を削除しますか?\n中のリポジトリー ({n} 件) は「グループなし」へ移動します(Deck からは削除されません)。',
+    en: 'Delete the group "{name}"?\nIts {n} repositories move to "Ungrouped" (they are not removed from the Deck).',
+  },
+  'sidebar.groupActions': { ja: 'グループの操作', en: 'Group actions' },
+  'sidebar.groupEmpty': { ja: 'リポジトリーをここへドラッグ', en: 'Drag repositories here' },
+  'sidebar.moveToGroup': { ja: 'グループへ移動', en: 'Move to group' },
+  'sidebar.moveToNewGroup': { ja: '新しいグループへ移動…', en: 'Move to new group…' },
+  'sidebar.removeFromGroup': { ja: 'グループから外す', en: 'Remove from group' },
 
   // ---- デッキ (管制塔) ----
   'deck.emptyArchived': {

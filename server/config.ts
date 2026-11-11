@@ -1,7 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { applyFlags, normalizeRepoConfig, reconcileOrder } from './repoOrder.js';
+import { applyFlags, normalizeRepoConfig } from './repoOrder.js';
+import {
+  addGroup,
+  applyRepoMove,
+  dropDanglingGroups,
+  normalizeGroups,
+  reconcileGroupOrder,
+  removeGroup,
+  renameGroup as renameGroupIn,
+} from './repoGroups.js';
 
 export interface RepoConfig {
   id: string;
@@ -9,11 +19,22 @@ export interface RepoConfig {
   name: string;
   pinned?: boolean;
   archived?: boolean;
+  /** 所属グループの id。無ければ「グループなし」。存在しない id は loadConfig が落とす。 */
+  group?: string;
   [key: string]: unknown; // repoOrder.ts の normalizeRepoConfig が未知キーを spread で保持するため
+}
+
+/** サイドバーのグループ定義。配列順が表示順。純関数は server/repoGroups.ts。 */
+export interface RepoGroupConfig {
+  id: string;
+  name: string;
+  [key: string]: unknown;
 }
 
 interface DeckConfig {
   repos: RepoConfig[];
+  /** 空のときはキーごと省く (config.json の既存フォーマット「既定値は書かない」に合わせる)。 */
+  groups?: RepoGroupConfig[];
   /** 言語サーバー設定。検証は server/lsp/registry.ts の checkLspConfig (vnc と同じ扱い)。 */
   lsp?: unknown;
   /** デバッグアダプター設定。検証は server/debug/registry.ts の checkDebugConfig。 */
@@ -166,9 +187,26 @@ export function loadConfig(): DeckConfig {
   // spread する(null/文字列/配列を spread すると壊れる、または意図しない結果になるため)。
   if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
     const obj = parsed as Record<string, unknown>;
-    return { ...obj, repos: normalizeRepoConfig(obj.repos) };
+    const groups = normalizeGroups(obj.groups);
+    // 存在しないグループを指す repo は「グループなし」へ倒す (groups を手で消した等)。
+    return withLayout(obj, dropDanglingGroups(normalizeRepoConfig(obj.repos), groups), groups);
   }
   return { repos: normalizeRepoConfig(undefined) };
+}
+
+/**
+ * repos / groups を差し替えた config を作る。トップレベルの未知キーを落とさないよう base を
+ * spread し、groups は空ならキーごと省く (グループを使っていない人の config.json を変えない)。
+ */
+function withLayout(
+  base: Record<string, unknown>,
+  repos: RepoConfig[],
+  groups: RepoGroupConfig[],
+): DeckConfig {
+  const next: DeckConfig = { ...base, repos };
+  if (groups.length > 0) next.groups = groups;
+  else delete next.groups;
+  return next;
 }
 
 // 注意: loadConfig() から saveConfig() までの間に await を絶対に置かないこと。この関数群の
@@ -204,29 +242,83 @@ export function getRepo(id: string): RepoConfig | undefined {
   return loadConfig().repos.find((r) => r.id === id);
 }
 
+/**
+ * サイドバーの並び・所属を変える操作の結果。成功時は**変更後の repos と groups の両方**を返す
+ * (グループ削除のように両方が同時に変わる操作があるので、呼び出し側が場合分けせずに
+ * 済むよう常に揃える)。
+ */
+export type LayoutResult =
+  | { ok: true; repos: RepoConfig[]; groups: RepoGroupConfig[] }
+  | { ok: false; error: string };
+
 /** PATCH /api/repos/:id 用。検証・相互排他の強制は repoOrder.ts の applyFlags に委譲する。 */
 export function setRepoFlags(
   id: string,
   flags: { pinned?: unknown; archived?: unknown },
-): { ok: true; repos: RepoConfig[] } | { ok: false; error: string } {
+): LayoutResult {
   const config = loadConfig();
   const result = applyFlags(config.repos, id, flags);
   if (!result.ok) return result;
   // トップレベルの未知キーを落とさないよう config を spread する({ repos: ... } だけを
   // 新規に作ると loadConfig が保持したトップレベルキーがここで消える)。
   saveConfig({ ...config, repos: result.repos });
+  return { ok: true, repos: result.repos, groups: config.groups ?? [] };
+}
+
+/**
+ * PUT /api/repos/order 用。`move` があれば 1 件の所属グループ / ピン留めも同時に書き換える
+ * (repoGroups.ts の applyRepoMove)。突合ロジックは repoOrder.ts の reconcileOrder。
+ */
+export function reorderRepos(order: unknown, move?: unknown): LayoutResult {
+  const config = loadConfig();
+  const groups = config.groups ?? [];
+  const result = applyRepoMove(config.repos, groups, order, move);
+  if (!result.ok) return result;
+  saveConfig({ ...config, repos: result.repos });
+  return { ok: true, repos: result.repos, groups };
+}
+
+// ---- グループ ---------------------------------------------------------------
+// いずれも setRepoFlags と同じく load→変更→save の間に await を置かない。
+
+export function listGroups(): RepoGroupConfig[] {
+  return loadConfig().groups ?? [];
+}
+
+/** POST /api/repo-groups 用。id はここで採番する (repoGroups.ts を純関数に保つ)。 */
+export function createGroup(name: unknown): LayoutResult {
+  const config = loadConfig();
+  const result = addGroup(config.groups ?? [], name, randomUUID());
+  if (!result.ok) return result;
+  saveConfig(withLayout(config, config.repos, result.groups));
+  return { ok: true, repos: config.repos, groups: result.groups };
+}
+
+/** PATCH /api/repo-groups/:id 用。 */
+export function renameGroup(id: string, name: unknown): LayoutResult {
+  const config = loadConfig();
+  const result = renameGroupIn(config.groups ?? [], id, name);
+  if (!result.ok) return result;
+  saveConfig(withLayout(config, config.repos, result.groups));
+  return { ok: true, repos: config.repos, groups: result.groups };
+}
+
+/** DELETE /api/repo-groups/:id 用。所属していた repo は「グループなし」へ戻る。 */
+export function deleteGroup(id: string): LayoutResult {
+  const config = loadConfig();
+  const result = removeGroup(config.repos, config.groups ?? [], id);
+  if (!result.ok) return result;
+  saveConfig(withLayout(config, result.repos, result.groups));
   return result;
 }
 
-/** PUT /api/repos/order 用。突合ロジックは repoOrder.ts の reconcileOrder に委譲する。 */
-export function reorderRepos(
-  order: unknown,
-): { ok: true; repos: RepoConfig[] } | { ok: false; error: string } {
+/** PUT /api/repo-groups/order 用。 */
+export function reorderGroups(order: unknown): LayoutResult {
   const config = loadConfig();
-  const result = reconcileOrder(config.repos, order);
+  const result = reconcileGroupOrder(config.groups ?? [], order);
   if (!result.ok) return result;
-  saveConfig({ ...config, repos: result.repos });
-  return result;
+  saveConfig(withLayout(config, config.repos, result.groups));
+  return { ok: true, repos: config.repos, groups: result.groups };
 }
 
 // ---- worktree の既定配置 ---------------------------------------------------

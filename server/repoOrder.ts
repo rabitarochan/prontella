@@ -39,6 +39,9 @@ function sectionOf(repo: RepoConfig): Section {
  *   (config.json の既存フォーマット「false は省略」に合わせる。saveConfig はこの結果を
  *   そのまま書き込むため、正規化の時点で圧縮形にしておく)
  * - pinned && archived が両立するときは archived を優先し pinned を落とす
+ * - group (所属グループの id) は非空文字列のときだけ残す。グループ定義との突合
+ *   (存在しない id を指していないか) はここではしない — repos だけを見る関数なので、
+ *   loadConfig が repoGroups.ts の dropDanglingGroups で行う
  * - 未知キーは spread で保持する(現状の loadConfig は未知キーを往復させているため)
  */
 export function normalizeRepoConfig(raw: unknown): RepoConfig[] {
@@ -58,7 +61,10 @@ export function normalizeRepoConfig(raw: unknown): RepoConfig[] {
 }
 
 function normalizeOne(rec: Record<string, unknown>, pathValue: string): RepoConfig {
-  const { id: _id, path: _path, name: _name, pinned: _pinned, archived: _archived, ...rest } = rec;
+  const {
+    id: _id, path: _path, name: _name, pinned: _pinned, archived: _archived, group: _group,
+    ...rest
+  } = rec;
   const id = deriveId(pathValue);
   const name = typeof rec.name === 'string' && rec.name ? rec.name : path.basename(pathValue);
   let pinned = rec.pinned === true;
@@ -68,6 +74,7 @@ function normalizeOne(rec: Record<string, unknown>, pathValue: string): RepoConf
   const out: RepoConfig = { ...rest, id, path: pathValue, name };
   if (pinned) out.pinned = true;
   if (archived) out.archived = true;
+  if (typeof rec.group === 'string' && rec.group !== '') out.group = rec.group;
   return out;
 }
 
@@ -101,6 +108,20 @@ export function reconcileOrder(
   current: RepoConfig[],
   requested: unknown,
 ): { ok: true; repos: RepoConfig[] } | { ok: false; error: string } {
+  const result = reconcileById(current, requested);
+  if (!result.ok) return result;
+  return { ok: true, repos: sortBySection(result.items) };
+}
+
+/**
+ * reconcileOrder の突合部分 (id を持つ要素の並びを、要求された id 列に合わせる)。
+ * グループの並び替え (repoGroups.ts の reconcileGroupOrder) も同じ規則で突合するので共有する。
+ * 規則と不変条件は reconcileOrder のコメントのとおり — current の要素は 1 件も失われない。
+ */
+export function reconcileById<T extends { id: string }>(
+  current: T[],
+  requested: unknown,
+): { ok: true; items: T[] } | { ok: false; error: string } {
   if (!Array.isArray(requested)) {
     return { ok: false, error: 'order は配列である必要があります' };
   }
@@ -112,28 +133,28 @@ export function reconcileOrder(
     return { ok: false, error: `order が長すぎます(上限 ${limit} 件)` };
   }
 
-  const byId = new Map<string, RepoConfig>();
-  for (const repo of current) {
-    if (!byId.has(repo.id)) byId.set(repo.id, repo);
+  const byId = new Map<string, T>();
+  for (const item of current) {
+    if (!byId.has(item.id)) byId.set(item.id, item);
   }
 
   const used = new Set<string>();
-  const ordered: RepoConfig[] = [];
+  const ordered: T[] = [];
   for (const id of requested as string[]) {
     if (used.has(id)) continue; // リクエスト内重複は最初の 1 つ
-    const repo = byId.get(id);
-    if (!repo) continue; // config に無い id は落とす
+    const item = byId.get(id);
+    if (!item) continue; // config に無い id は落とす
     used.add(id);
-    ordered.push(repo);
+    ordered.push(item);
   }
-  for (const repo of current) {
-    if (!used.has(repo.id)) {
-      used.add(repo.id);
-      ordered.push(repo); // config にのみある id は現在の相対順を保って末尾に追加
+  for (const item of current) {
+    if (!used.has(item.id)) {
+      used.add(item.id);
+      ordered.push(item); // config にのみある id は現在の相対順を保って末尾に追加
     }
   }
 
-  return { ok: true, repos: sortBySection(ordered) };
+  return { ok: true, items: ordered };
 }
 
 /**

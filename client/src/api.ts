@@ -15,7 +15,9 @@ import type {
   RemoteInfo,
   Repo,
   Report,
-  RepoMeta,
+  RepoGroup,
+  RepoLayoutResponse,
+  RepoMove,
   ResetMode,
   SearchTextResponse,
   StashEntry,
@@ -81,9 +83,20 @@ export const api = {
   addRepo: (path: string) => post<{ id: string; path: string; name: string }>('/api/repos', { path }),
   removeRepo: (id: string) => request<void>(`/api/repos/${id}`, { method: 'DELETE' }),
   branches: (repoId: string) => request<BranchInfo[]>(`/api/repos/${repoId}/branches`),
-  reorderRepos: (order: string[]) => put<{ repos: RepoMeta[] }>('/api/repos/order', { order }),
+  // move を渡すと、その 1 件の所属グループ / ピン留めも同じ書き込みで変わる (undefined は
+  // JSON.stringify がキーごと落とすので、並び替えだけのときは従来と同じ body になる)。
+  reorderRepos: (order: string[], move?: RepoMove) =>
+    put<RepoLayoutResponse>('/api/repos/order', { order, move }),
   setRepoFlags: (id: string, flags: { pinned?: boolean } | { archived?: boolean }) =>
-    patch<{ repos: RepoMeta[] }>(`/api/repos/${id}`, flags),
+    patch<RepoLayoutResponse>(`/api/repos/${id}`, flags),
+
+  repoGroups: () => request<RepoGroup[]>('/api/repo-groups'),
+  createRepoGroup: (name: string) => post<RepoLayoutResponse>('/api/repo-groups', { name }),
+  renameRepoGroup: (id: string, name: string) =>
+    patch<RepoLayoutResponse>(`/api/repo-groups/${q(id)}`, { name }),
+  removeRepoGroup: (id: string) =>
+    request<RepoLayoutResponse>(`/api/repo-groups/${q(id)}`, { method: 'DELETE' }),
+  reorderRepoGroups: (order: string[]) => put<RepoLayoutResponse>('/api/repo-groups/order', { order }),
 
   settings: () => request<{ worktreeLayout: WorktreeLayout; homeDir: string }>('/api/settings'),
   saveSettings: (worktreeLayout: WorktreeLayout) =>

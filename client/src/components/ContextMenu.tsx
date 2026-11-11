@@ -2,7 +2,11 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
@@ -14,8 +18,48 @@ export type ContextMenuItem =
       danger?: boolean;
       onClick: () => void;
       separator?: undefined;
+      children?: undefined;
+    }
+  /** サブメニュー。label にカーソルを合わせると children が横に開く (例: 「グループへ移動 ▸」) */
+  | {
+      label: string;
+      icon?: string;
+      disabled?: boolean;
+      children: ContextMenuItem[];
+      separator?: undefined;
     }
   | { separator: true };
+
+function renderItems(items: ContextMenuItem[]) {
+  return items.map((item, i) => {
+    if (item.separator) return <DropdownMenuSeparator key={i} />;
+    if (item.children) {
+      return (
+        <DropdownMenuSub key={i}>
+          <DropdownMenuSubTrigger disabled={item.disabled}>
+            {item.icon && <span className={`codicon codicon-${item.icon}`} />}
+            {item.label}
+          </DropdownMenuSubTrigger>
+          {/* Portal へ出す: 親の Content は overflow を切るので、内側に置くと横に開けない */}
+          <DropdownMenuPortal>
+            <DropdownMenuSubContent>{renderItems(item.children)}</DropdownMenuSubContent>
+          </DropdownMenuPortal>
+        </DropdownMenuSub>
+      );
+    }
+    return (
+      <DropdownMenuItem
+        key={i}
+        disabled={item.disabled}
+        variant={item.danger ? 'destructive' : 'default'}
+        onSelect={() => item.onClick()}
+      >
+        {item.icon && <span className={`codicon codicon-${item.icon}`} />}
+        {item.label}
+      </DropdownMenuItem>
+    );
+  });
+}
 
 /**
  * 座標 (x, y) に開く右クリックメニュー。呼び出し側が座標と items を渡して
@@ -44,21 +88,7 @@ export default function ContextMenu({
         // 右クリック元 (ターミナル / ツリー) からフォーカスを奪い返さない
         onCloseAutoFocus={(e) => e.preventDefault()}
       >
-        {items.map((item, i) =>
-          item.separator ? (
-            <DropdownMenuSeparator key={i} />
-          ) : (
-            <DropdownMenuItem
-              key={i}
-              disabled={item.disabled}
-              variant={item.danger ? 'destructive' : 'default'}
-              onSelect={() => item.onClick()}
-            >
-              {item.icon && <span className={`codicon codicon-${item.icon}`} />}
-              {item.label}
-            </DropdownMenuItem>
-          ),
-        )}
+        {renderItems(items)}
       </DropdownMenuContent>
     </DropdownMenu>
   );

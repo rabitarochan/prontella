@@ -1,11 +1,27 @@
-import { useEffect, useState, type DragEvent, type MouseEvent } from 'react';
+import { useEffect, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { api } from '../api';
 import { agentStatusOf, loadPref, savePref, useAgentStatusResolver } from '../agentEvents';
 import { useT } from '../i18n';
 import { beginRepoMutation, useDeck } from '../store';
 import { removeWorktreeLocalState } from '../editorState';
-import { isActive, isArchived, moveByOffset, moveWithinSection, sectionize } from '../repoSections';
-import type { ActiveRepo, ArchivedRepo, Repo } from '../types';
+import {
+  ARCHIVED_SECTION,
+  PINNED_SECTION,
+  UNGROUPED_SECTION,
+  buildSections,
+  groupSectionKey,
+  isActive,
+  isArchived,
+  moveByOffset,
+  moveGroupByOffset,
+  nearestRect,
+  planGroupChange,
+  planGroupMove,
+  planRepoMove,
+  type RepoDropTarget,
+  type SectionKey,
+} from '../repoSections';
+import type { ActiveRepo, AgentStatus, ArchivedRepo, Repo, RepoGroup, RepoMove } from '../types';
 import StatusBadge from './StatusBadge';
 import AddWorktreeModal from './AddWorktreeModal';
 import { useConfirm } from './ConfirmDialog';
@@ -13,18 +29,65 @@ import ContextMenu, { type ContextMenuItem } from './ContextMenu';
 import { usePrompt } from './PromptDialog';
 
 const ARCHIVED_OPEN_KEY = 'prontella.sidebar.archivedOpen';
+/** 閉じているセクション (SectionKey = `group:<id>` / `ungrouped`) の JSON 配列。 */
+const COLLAPSED_KEY = 'prontella.sidebar.collapsedSections';
+
+/**
+ * dataTransfer に載せる型。text/plain にしない: テキストとして扱われると、エディターや
+ * ターミナルへ落としたときに id の文字列が入力されてしまう。値自体は使わないが、
+ * Firefox はデータが 0 個だとドラッグを開始しないので setData は必須。
+ */
+const DRAG_MIME = 'application/x-prontella-sidebar';
+
+type Dragging = { kind: 'repo' | 'group'; id: string };
 
 // モジュールスコープ: dragover 中は dataTransfer.getData() が空文字を返す (protected mode) ため、
-// ドラッグ中の repo id はここに持つ (React state だと dragover ハンドラーの外側からは読めるが、
+// ドラッグ中の対象はここに持つ (React state だと dragover ハンドラーの外側からは読めるが、
 // 同期性が保証しやすいモジュール変数の方を正とする)。アンマウント時に useEffect でリセットする。
-let draggingRepoId: string | null = null;
+let dragging: Dragging | null = null;
 
-type DropTarget = { id: string; position: 'before' | 'after' };
+/** 落とし先の表示。repo = カードの上下の線 / section = 見出しの強調 / group = グループの上下の線。 */
+type Indicator =
+  | { kind: 'repo'; id: string; position: 'before' | 'after' }
+  | { kind: 'section'; section: SectionKey }
+  | { kind: 'group'; id: string; position: 'before' | 'after' };
+
+function sameIndicator(a: Indicator | null, b: Indicator | null): boolean {
+  if (a === null || b === null) return a === b;
+  if (a.kind === 'section' || b.kind === 'section') {
+    return a.kind === 'section' && b.kind === 'section' && a.section === b.section;
+  }
+  return a.kind === b.kind && a.id === b.id && a.position === b.position;
+}
+
+type Resolved =
+  | { kind: 'repo'; order: string[]; move?: RepoMove; noop: boolean; indicator: Indicator }
+  | { kind: 'group'; order: string[]; noop: boolean; indicator: Indicator };
+
+type MenuTarget = { kind: 'repo'; id: string } | { kind: 'group'; id: string };
+
+function loadCollapsed(): Set<SectionKey> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]');
+    return new Set(Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveCollapsed(collapsed: ReadonlySet<SectionKey>): void {
+  try {
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed]));
+  } catch {
+    // private mode etc. — 開閉状態はメモリー上でのみ有効になる
+  }
+}
 
 export default function Sidebar() {
   const t = useT();
   const {
     repos,
+    groups,
     selected,
     select,
     refresh,
@@ -32,6 +95,10 @@ export default function Sidebar() {
     reorderRepos,
     setRepoPinned,
     setRepoArchived,
+    createGroup,
+    renameGroup,
+    deleteGroup,
+    reorderGroups,
   } = useDeck();
   const { confirm: confirmDialog, dialog } = useConfirm();
   const { prompt: promptDialog, dialog: promptDlg } = usePrompt();
@@ -39,65 +106,107 @@ export default function Sidebar() {
   const agentStatus = useAgentStatusResolver();
   const [worktreeTarget, setWorktreeTarget] = useState<ActiveRepo | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(() => loadPref(ARCHIVED_OPEN_KEY, false));
-  const [menu, setMenu] = useState<{ x: number; y: number; repo: Repo } | null>(null);
-  // .dragging / .drop-before / .drop-after の描画用 (draggingRepoId 自体はモジュール変数が正)
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const [collapsed, setCollapsed] = useState(loadCollapsed);
+  const [menu, setMenu] = useState<{ x: number; y: number; target: MenuTarget } | null>(null);
+  // .dragging / .drop-* の描画用 (ドラッグ中の対象そのものはモジュール変数 dragging が正)
+  const [dragState, setDragState] = useState<Dragging | null>(null);
+  const [indicator, setIndicator] = useState<Indicator | null>(null);
 
   useEffect(() => {
     return () => {
-      draggingRepoId = null;
+      dragging = null;
     };
   }, []);
 
-  const { pinned, normal, archived } = sectionize(repos);
+  const sections = buildSections(repos, groups);
 
-  const dropPositionFor = (e: DragEvent<HTMLDivElement>): 'before' | 'after' => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    return e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+  // ---- ドラッグ & ドロップ ----------------------------------------------------
+  //
+  // 落とし先の判定は「ポインターが乗っている要素」ではなく、一覧 (.sidebar-list) 全体で受けて
+  // **ポインターの y に最も近い候補**へ寄せる (repoSections.ts の nearestRect)。
+  // 以前は repo 名の行だけが落とし先で、worktree 行・カードの隙間・一覧の余白ではドロップ
+  // できず、線が出たまま離しても何も起きないことがあった。最近傍へ寄せる方式なら、
+  // 一覧の中で離す限り必ずどこかに落ちる (落とせないのはアーカイブの境界を跨ぐ場合だけ)。
+
+  const resolveDrop = (listEl: HTMLElement, y: number): Resolved | null => {
+    const current = dragging;
+    if (!current) return null;
+    if (current.kind === 'repo') {
+      // 候補 = repo カード (上半分 = 直前 / 下半分 = 直後) + 見出しと空グループ (そのセクションへ)
+      const els = Array.from(listEl.querySelectorAll<HTMLElement>('[data-drop]'));
+      const hit = nearestRect(els.map((el) => el.getBoundingClientRect()), y);
+      if (!hit) return null;
+      const el = els[hit.index];
+      const id = el.dataset.dropId ?? '';
+      const target: RepoDropTarget =
+        el.dataset.drop === 'repo'
+          ? { kind: 'repo', id, position: hit.position }
+          : { kind: 'section', section: id };
+      const plan = planRepoMove(repos, groups, current.id, target);
+      return plan ? { kind: 'repo', ...plan, indicator: target } : null;
+    }
+    // グループの並べ替え: 候補はグループのブロック全体 (見出し + 中身) だけ
+    const els = Array.from(listEl.querySelectorAll<HTMLElement>('[data-group-block]'));
+    const hit = nearestRect(els.map((el) => el.getBoundingClientRect()), y);
+    if (!hit) return null;
+    const targetId = els[hit.index].dataset.groupBlock ?? '';
+    const plan = planGroupMove(groups, current.id, targetId, hit.position);
+    return plan
+      ? { kind: 'group', ...plan, indicator: { kind: 'group', id: targetId, position: hit.position } }
+      : null;
   };
 
-  const handleDragStart = (e: DragEvent<HTMLDivElement>, repo: Repo) => {
-    draggingRepoId = repo.id;
-    setDraggingId(repo.id);
+  const startDrag = (e: DragEvent<HTMLElement>, item: Dragging) => {
+    dragging = item;
+    setDragState(item);
     e.dataTransfer.effectAllowed = 'move';
-    // Firefox はデータが 0 個だとドラッグを開始しない。値自体は dragover 中は読めない
-    // (protected mode) ので使わないが、setData 自体は必須。
-    e.dataTransfer.setData('text/plain', repo.id);
+    e.dataTransfer.setData(DRAG_MIME, item.id);
   };
 
-  // Esc キャンセル時も発火する。状態クリアは drop ではなくここに置く (drop 後も必ず呼ばれる)。
-  const handleDragEnd = () => {
-    draggingRepoId = null;
-    setDraggingId(null);
-    setDropTarget(null);
+  // dragend は Esc キャンセル時も、一覧の外で離したときも発火する。drop 側でも呼ぶのは、
+  // ドラッグ元の要素がドラッグ中に DOM から消えると dragend がどこにも届かないため。
+  const clearDrag = () => {
+    dragging = null;
+    setDragState(null);
+    setIndicator(null);
   };
 
-  // dragenter/dragover 共通ハンドラー。両方で e.preventDefault() を呼ばないと drop が発火しない。
-  // セクションを跨ぐ等 moveWithinSection が null を返す組み合わせでは preventDefault しない
-  // (= ブラウザーが「ドロップ不可」カーソルを出し、インジケーターも出さない・drop も発火しない)。
-  const handleDragOver = (e: DragEvent<HTMLDivElement>, repo: Repo) => {
-    if (!draggingRepoId || draggingRepoId === repo.id) return;
-    const position = dropPositionFor(e);
-    const order = moveWithinSection(repos, draggingRepoId, repo.id, position);
-    if (!order) {
-      setDropTarget((prev) => (prev === null ? prev : null));
+  // dragenter/dragover 共通。両方で e.preventDefault() を呼ばないと drop が発火しない。
+  // 落とせない組み合わせ (resolveDrop が null) では preventDefault しない
+  // (= ブラウザーが「ドロップ不可」カーソルを出し、drop も発火しない)。
+  const handleListDrag = (e: DragEvent<HTMLDivElement>) => {
+    if (!dragging) return; // このサイドバー発でないドラッグ (ファイル等) には関与しない
+    const resolved = resolveDrop(e.currentTarget, e.clientY);
+    if (!resolved) {
+      setIndicator((prev) => (prev === null ? prev : null));
       return;
     }
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    setDropTarget((prev) =>
-      prev && prev.id === repo.id && prev.position === position ? prev : { id: repo.id, position },
-    );
+    // 落としても変わらない位置 (自分自身の上など) は受けるが、線は出さない
+    const next = resolved.noop ? null : resolved.indicator;
+    setIndicator((prev) => (sameIndicator(prev, next) ? prev : next));
   };
 
-  const handleDrop = (e: DragEvent<HTMLDivElement>, repo: Repo) => {
-    e.preventDefault();
-    const draggedId = draggingRepoId;
-    if (!draggedId) return;
-    const order = moveWithinSection(repos, draggedId, repo.id, dropPositionFor(e));
-    if (order) void reorderRepos(order);
+  // 一覧の外へ出たら線を消す。dragleave は子要素間の移動でも発火するので、行き先が
+  // 一覧の中なら無視する。
+  const handleListLeave = (e: DragEvent<HTMLDivElement>) => {
+    const to = e.relatedTarget;
+    if (to instanceof Node && e.currentTarget.contains(to)) return;
+    setIndicator(null);
   };
+
+  const handleListDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!dragging) return;
+    e.preventDefault();
+    const resolved = resolveDrop(e.currentTarget, e.clientY);
+    clearDrag();
+    if (!resolved || resolved.noop) return;
+    if (resolved.kind === 'repo') void reorderRepos(resolved.order, resolved.move);
+    else void reorderGroups(resolved.order);
+  };
+
+  // ---- 開閉 -------------------------------------------------------------------
 
   const toggleArchivedOpen = () => {
     setArchivedOpen((prev) => {
@@ -106,6 +215,17 @@ export default function Sidebar() {
       return next;
     });
   };
+
+  const toggleSection = (key: SectionKey) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      saveCollapsed(next);
+      return next;
+    });
+  };
+
+  // ---- repo の操作 --------------------------------------------------------------
 
   const addRepo = async () => {
     const path = await promptDialog({
@@ -209,12 +329,68 @@ export default function Sidebar() {
     await setRepoArchived(repo.id, false);
   };
 
-  const openMenu = (e: MouseEvent, repo: Repo) => {
-    e.preventDefault();
-    setMenu({ x: e.clientX, y: e.clientY, repo });
+  // ---- グループの操作 -----------------------------------------------------------
+
+  const promptGroupName = (title: string, confirmLabel: string, defaultValue?: string) =>
+    promptDialog({
+      title,
+      message: t('sidebar.groupNameMessage'),
+      defaultValue,
+      placeholder: 'Work',
+      confirmLabel,
+    });
+
+  const addGroup = async (): Promise<RepoGroup | null> => {
+    const name = await promptGroupName(t('sidebar.newGroup'), t('sidebar.create'));
+    return name ? createGroup(name) : null;
   };
 
-  const menuItems = (repo: Repo): ContextMenuItem[] => {
+  const renameGroupFlow = async (group: RepoGroup) => {
+    const name = await promptGroupName(t('sidebar.renameGroup'), t('sidebar.rename'), group.name);
+    if (name && name !== group.name) await renameGroup(group.id, name);
+  };
+
+  const deleteGroupFlow = async (group: RepoGroup, memberCount: number) => {
+    const ok = await confirmDialog({
+      title: t('sidebar.deleteGroup'),
+      message: t('sidebar.deleteGroupMessage', { name: group.name, n: memberCount }),
+      confirmLabel: t('common.remove'),
+    });
+    if (!ok) return;
+    if (!(await deleteGroup(group.id))) return;
+    // 消えたグループの開閉状態を残さない (localStorage に id が溜まり続けるのを防ぐ)
+    setCollapsed((prev) => {
+      const key = groupSectionKey(group.id);
+      if (!prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.delete(key);
+      saveCollapsed(next);
+      return next;
+    });
+  };
+
+  // await をまたぐ呼び出し (新しいグループを作ってから移動) もあるので、クロージャーの
+  // repos/groups ではなくストアの現在値で計画を立てる。
+  const moveToGroup = (repoId: string, groupId: string | null) => {
+    const state = useDeck.getState();
+    const plan = planGroupChange(state.repos, state.groups, repoId, groupId);
+    if (plan) void reorderRepos(plan.order, plan.move);
+  };
+
+  const moveToNewGroup = async (repoId: string) => {
+    const group = await addGroup();
+    if (group) moveToGroup(repoId, group.id);
+  };
+
+  // ---- メニュー -----------------------------------------------------------------
+
+  const openMenu = (e: MouseEvent, target: MenuTarget) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({ x: e.clientX, y: e.clientY, target });
+  };
+
+  const repoMenuItems = (repo: Repo): ContextMenuItem[] => {
     const items: ContextMenuItem[] = [];
     // アーカイブ済み行では「ピン留め」を出さない。ArchivedRepo.pinned は常に false なので
     // ラベルは常に「ピン留め」になり、押すと applyFlags の相互排他で archived が落ちて
@@ -228,30 +404,72 @@ export default function Sidebar() {
         onClick: () => void setRepoPinned(repo.id, !repo.pinned),
       });
     }
+    items.push({
+      label: isArchived(repo) ? t('sidebar.unarchive') : t('sidebar.archive'),
+      icon: 'archive',
+      onClick: () => void (isArchived(repo) ? unarchiveRepo(repo) : archiveRepo(repo)),
+    });
+    // グループの付け替えも同じ理由でアクティブな repo にだけ出す (アーカイブ中は所属が見えない)。
+    if (isActive(repo)) {
+      const current = groups.some((g) => g.id === repo.group) ? repo.group : null;
+      items.push({ separator: true });
+      if (groups.length > 0) {
+        items.push({
+          label: t('sidebar.moveToGroup'),
+          icon: 'folder',
+          children: [
+            ...groups.map(
+              (g): ContextMenuItem => ({
+                label: g.name,
+                icon: g.id === current ? 'check' : 'blank',
+                disabled: g.id === current,
+                onClick: () => moveToGroup(repo.id, g.id),
+              }),
+            ),
+            { separator: true },
+            {
+              label: t('sidebar.moveToNewGroup'),
+              icon: 'new-folder',
+              onClick: () => void moveToNewGroup(repo.id),
+            },
+          ],
+        });
+        if (current) {
+          items.push({
+            label: t('sidebar.removeFromGroup'),
+            icon: 'close',
+            onClick: () => moveToGroup(repo.id, null),
+          });
+        }
+      } else {
+        items.push({
+          label: t('sidebar.moveToNewGroup'),
+          icon: 'new-folder',
+          onClick: () => void moveToNewGroup(repo.id),
+        });
+      }
+    }
     items.push(
-      {
-        label: isArchived(repo) ? t('sidebar.unarchive') : t('sidebar.archive'),
-        icon: 'archive',
-        onClick: () => void (isArchived(repo) ? unarchiveRepo(repo) : archiveRepo(repo)),
-      },
+      { separator: true },
       {
         label: t('sidebar.moveUp'),
         icon: 'arrow-up',
-        disabled: moveByOffset(repos, repo.id, -1) === null,
+        disabled: moveByOffset(repos, repo.id, -1, groups) === null,
         onClick: () => {
-          const order = moveByOffset(repos, repo.id, -1);
+          const order = moveByOffset(repos, repo.id, -1, groups);
           if (order) void reorderRepos(order);
         },
       },
       {
         label: t('sidebar.moveDown'),
         icon: 'arrow-down',
-        disabled: moveByOffset(repos, repo.id, 1) === null,
+        disabled: moveByOffset(repos, repo.id, 1, groups) === null,
         onClick: () => {
-          const order = moveByOffset(repos, repo.id, 1);
+          const order = moveByOffset(repos, repo.id, 1, groups);
           if (order) void reorderRepos(order);
         },
       },
+      { separator: true },
       {
         label: t('sidebar.removeFromDeck'),
         icon: 'trash',
@@ -262,25 +480,74 @@ export default function Sidebar() {
     return items;
   };
 
-  const groupClassName = (repo: Repo, base: string): string => {
+  const groupMenuItems = (group: RepoGroup): ContextMenuItem[] => {
+    const up = moveGroupByOffset(groups, group.id, -1);
+    const down = moveGroupByOffset(groups, group.id, 1);
+    const memberCount = sections.groups.find((s) => s.group.id === group.id)?.repos.length ?? 0;
+    return [
+      { label: t('sidebar.renameGroup'), icon: 'edit', onClick: () => void renameGroupFlow(group) },
+      {
+        label: t('sidebar.moveUp'),
+        icon: 'arrow-up',
+        disabled: up === null,
+        onClick: () => up && void reorderGroups(up),
+      },
+      {
+        label: t('sidebar.moveDown'),
+        icon: 'arrow-down',
+        disabled: down === null,
+        onClick: () => down && void reorderGroups(down),
+      },
+      { separator: true },
+      {
+        label: t('sidebar.deleteGroup'),
+        icon: 'trash',
+        danger: true,
+        onClick: () => void deleteGroupFlow(group, memberCount),
+      },
+    ];
+  };
+
+  // メニューは id で持ち、開いている間も最新の repos/groups から引き直す
+  // (ポーリングや他の操作で対象が消えたら、古い内容のまま残さず閉じた扱いにする)。
+  const menuItems = (target: MenuTarget): ContextMenuItem[] | null => {
+    if (target.kind === 'repo') {
+      const repo = repos.find((r) => r.id === target.id);
+      return repo ? repoMenuItems(repo) : null;
+    }
+    const group = groups.find((g) => g.id === target.id);
+    return group ? groupMenuItems(group) : null;
+  };
+  const openMenuItems = menu ? menuItems(menu.target) : null;
+
+  // ---- 描画 ---------------------------------------------------------------------
+  // 以下の render* は JSX を返すだけの関数呼び出しで、コンポーネントではない
+  // (内側でコンポーネントを定義すると再レンダーのたびに remount される)。
+
+  const cardClassName = (repo: Repo, base: string): string => {
     let cls = base;
-    if (draggingId === repo.id) cls += ' dragging';
-    if (dropTarget && dropTarget.id === repo.id) cls += ` drop-${dropTarget.position}`;
+    if (dragState?.kind === 'repo' && dragState.id === repo.id) cls += ' dragging';
+    if (indicator?.kind === 'repo' && indicator.id === repo.id) cls += ` drop-${indicator.position}`;
     return cls;
   };
 
-  const renderActiveRow = (repo: ActiveRepo) => (
-    <div key={repo.id} className={groupClassName(repo, 'repo-group')}>
-      <div
-        className="repo-row"
-        draggable
-        onDragStart={(e) => handleDragStart(e, repo)}
-        onDragEnd={handleDragEnd}
-        onDragEnter={(e) => handleDragOver(e, repo)}
-        onDragOver={(e) => handleDragOver(e, repo)}
-        onDrop={(e) => handleDrop(e, repo)}
-        onContextMenu={(e) => openMenu(e, repo)}
-      >
+  const dropIntoClass = (key: SectionKey): string =>
+    indicator?.kind === 'section' && indicator.section === key ? ' drop-into' : '';
+
+  // カード全体がドラッグの持ち手であり落とし先でもある (名前の行だけにしない)。
+  // worktree 行のクリック・ボタンはそのまま効く。
+  const renderActiveCard = (repo: ActiveRepo) => (
+    <div
+      key={repo.id}
+      className={cardClassName(repo, `repo-card${selected?.repoId === repo.id ? ' has-active' : ''}`)}
+      data-drop="repo"
+      data-drop-id={repo.id}
+      draggable
+      onDragStart={(e) => startDrag(e, { kind: 'repo', id: repo.id })}
+      onDragEnd={clearDrag}
+      onContextMenu={(e) => openMenu(e, { kind: 'repo', id: repo.id })}
+    >
+      <div className="repo-row">
         <span className="repo-name" title={repo.path}>
           {repo.name}
         </span>
@@ -289,7 +556,6 @@ export default function Sidebar() {
             <button
               className="icon-btn"
               title={t('sidebar.addWorktree')}
-              draggable={false}
               onClick={() => setWorktreeTarget(repo)}
             >
               ＋
@@ -298,7 +564,6 @@ export default function Sidebar() {
           <button
             className="icon-btn"
             title={t('sidebar.removeFromDeck')}
-            draggable={false}
             onClick={() => void removeRepo(repo)}
           >
             ✕
@@ -343,22 +608,20 @@ export default function Sidebar() {
     </div>
   );
 
-  // アーカイブ済み行: 名前のみ。StatusBadge/ブランチ名/変更数/＋/worktree 行は描画しない。
-  // 行クリックは no-op (onClick を持たせない)。DnD ハンドルは通常行と同じ .repo-row 上に持つ
-  // (右クリックメニューの「上へ移動/下へ移動」が既にこのセクションで動くため、DnD だけ無効に
-  // すると一貫性がない — moveWithinSection がセクション跨ぎを構造的に弾くので安全)。
-  const renderArchivedRow = (repo: ArchivedRepo) => (
-    <div key={repo.id} className={groupClassName(repo, 'repo-group')}>
-      <div
-        className="repo-row repo-row-archived"
-        draggable
-        onDragStart={(e) => handleDragStart(e, repo)}
-        onDragEnd={handleDragEnd}
-        onDragEnter={(e) => handleDragOver(e, repo)}
-        onDragOver={(e) => handleDragOver(e, repo)}
-        onDrop={(e) => handleDrop(e, repo)}
-        onContextMenu={(e) => openMenu(e, repo)}
-      >
+  // アーカイブ済み: 名前のみ。StatusBadge/ブランチ名/変更数/＋/worktree 行は描画しない。
+  // クリックは no-op。並べ替えはアーカイブ欄の中でだけできる (planRepoMove が境界を弾く)。
+  const renderArchivedCard = (repo: ArchivedRepo) => (
+    <div
+      key={repo.id}
+      className={cardClassName(repo, 'repo-card repo-card-archived')}
+      data-drop="repo"
+      data-drop-id={repo.id}
+      draggable
+      onDragStart={(e) => startDrag(e, { kind: 'repo', id: repo.id })}
+      onDragEnd={clearDrag}
+      onContextMenu={(e) => openMenu(e, { kind: 'repo', id: repo.id })}
+    >
+      <div className="repo-row">
         <span className="repo-name" title={repo.path}>
           {repo.name}
         </span>
@@ -366,7 +629,6 @@ export default function Sidebar() {
           <button
             className="icon-btn"
             title={t('sidebar.unarchive')}
-            draggable={false}
             onClick={() => void unarchiveRepo(repo)}
           >
             ↺
@@ -376,18 +638,126 @@ export default function Sidebar() {
     </div>
   );
 
+  // 閉じたグループの見出しに出す要約。中の worktree が見えなくなるので、入力待ち / 実行中の
+  // エージェントがいることだけは見出しで分かるようにする (入力待ちを優先)。
+  const summaryStatus = (members: ActiveRepo[]): AgentStatus | null => {
+    let busy = false;
+    for (const repo of members) {
+      for (const wt of repo.worktrees) {
+        const status = agentStatus(wt);
+        if (status === 'waiting') return 'waiting';
+        if (status === 'busy') busy = true;
+      }
+    }
+    return busy ? 'busy' : null;
+  };
+
+  const toggleOnKey = (e: KeyboardEvent<HTMLDivElement>, key: SectionKey) => {
+    if (e.target !== e.currentTarget) return; // 見出しの中のボタンで押された Enter/Space は奪わない
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    toggleSection(key);
+  };
+
+  /**
+   * 開閉できるセクション (グループ / グループなし)。group を渡したときだけ、見出しを
+   * ドラッグして並べ替えられ、右クリックと「…」でグループのメニューが開く。
+   * 見出しは <button> にしない: Firefox は button の上からドラッグを開始できない。
+   */
+  const renderSection = (
+    key: SectionKey,
+    name: string,
+    members: ActiveRepo[],
+    group: RepoGroup | null,
+  ) => {
+    const isCollapsed = collapsed.has(key);
+    const status = isCollapsed ? summaryStatus(members) : null;
+    const holdsSelection = isCollapsed && members.some((r) => r.id === selected?.repoId);
+    let blockClass = 'sidebar-section sidebar-group';
+    if (group) {
+      if (dragState?.kind === 'group' && dragState.id === group.id) blockClass += ' dragging';
+      if (indicator?.kind === 'group' && indicator.id === group.id) {
+        blockClass += ` drop-${indicator.position}`;
+      }
+    }
+    return (
+      <div key={key} className={blockClass} data-group-block={group?.id}>
+        <div
+          className={`sidebar-group-head${holdsSelection ? ' has-active' : ''}${dropIntoClass(key)}`}
+          role="button"
+          tabIndex={0}
+          aria-expanded={!isCollapsed}
+          data-drop="section"
+          data-drop-id={key}
+          draggable={group !== null}
+          onDragStart={group ? (e) => startDrag(e, { kind: 'group', id: group.id }) : undefined}
+          onDragEnd={group ? clearDrag : undefined}
+          onClick={() => toggleSection(key)}
+          onKeyDown={(e) => toggleOnKey(e, key)}
+          onContextMenu={group ? (e) => openMenu(e, { kind: 'group', id: group.id }) : undefined}
+        >
+          <span className={`codicon codicon-chevron-${isCollapsed ? 'right' : 'down'}`} />
+          <span className="sidebar-group-name" title={name}>
+            {name}
+          </span>
+          {status && <StatusBadge status={status} dot />}
+          <span className="sidebar-group-count">{members.length}</span>
+          {group && (
+            <button
+              className="icon-btn sidebar-group-menu"
+              title={t('sidebar.groupActions')}
+              onClick={(e) => {
+                e.stopPropagation();
+                const rect = e.currentTarget.getBoundingClientRect();
+                setMenu({ x: rect.left, y: rect.bottom, target: { kind: 'group', id: group.id } });
+              }}
+            >
+              <span className="codicon codicon-ellipsis" />
+            </button>
+          )}
+        </div>
+        {!isCollapsed && (
+          <div className="sidebar-group-body">
+            {members.length > 0 ? (
+              members.map(renderActiveCard)
+            ) : (
+              <div
+                className={`sidebar-group-empty${dropIntoClass(key)}`}
+                data-drop="section"
+                data-drop-id={key}
+              >
+                {t('sidebar.groupEmpty')}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   // ルートは <aside> ではなく <div>: P8-2 以降はランドマークとしての <aside> を
   // Rail が持ち、Sidebar はその中のリポジトリーナビ部分になった。
   return (
     <div className="sidebar">
       <div className="sidebar-head">
         <span>{t('sidebar.repositories')}</span>
-        <button className="icon-btn" onClick={() => void addRepo()} title={t('sidebar.addRepo')}>
-          ＋
-        </button>
+        <span className="sidebar-head-actions">
+          <button className="icon-btn" onClick={() => void addGroup()} title={t('sidebar.newGroup')}>
+            <span className="codicon codicon-new-folder" />
+          </button>
+          <button className="icon-btn" onClick={() => void addRepo()} title={t('sidebar.addRepo')}>
+            ＋
+          </button>
+        </span>
       </div>
-      <div className="sidebar-list">
-        {repos.length === 0 && (
+      <div
+        className="sidebar-list"
+        onDragEnter={handleListDrag}
+        onDragOver={handleListDrag}
+        onDragLeave={handleListLeave}
+        onDrop={handleListDrop}
+      >
+        {repos.length === 0 && groups.length === 0 && (
           <div className="sidebar-empty">
             {t('sidebar.empty')
               .split('\n')
@@ -399,32 +769,51 @@ export default function Sidebar() {
               ))}
           </div>
         )}
-        {pinned.length > 0 && (
-          <>
-            <div className="sidebar-section-head">{t('sidebar.pinned')}</div>
-            {pinned.map(renderActiveRow)}
-          </>
-        )}
-        {normal.length > 0 && (
-          <div className={`sidebar-section-normal${pinned.length > 0 ? ' divider' : ''}`}>
-            {normal.map(renderActiveRow)}
+        {sections.pinned.length > 0 && (
+          <div className="sidebar-section">
+            <div
+              className={`sidebar-section-head${dropIntoClass(PINNED_SECTION)}`}
+              data-drop="section"
+              data-drop-id={PINNED_SECTION}
+            >
+              {t('sidebar.pinned')}
+            </div>
+            {sections.pinned.map(renderActiveCard)}
           </div>
         )}
-        {archived.length > 0 && (
-          <div className="sidebar-section-archived">
-            <button className="sidebar-section-head sidebar-section-toggle" onClick={toggleArchivedOpen}>
+        {sections.groups.map(({ group, repos: members }) =>
+          renderSection(groupSectionKey(group.id), group.name, members, group),
+        )}
+        {/* グループが 1 つも無ければ従来どおり見出しなしで並べる。あれば「グループなし」として
+            他のグループと同じ形 (開閉可) にする。0 件のときは出さない — 外すのはメニューから */}
+        {sections.ungrouped.length > 0 &&
+          (groups.length > 0 ? (
+            renderSection(UNGROUPED_SECTION, t('sidebar.ungrouped'), sections.ungrouped, null)
+          ) : (
+            <div className={`sidebar-section${sections.pinned.length > 0 ? ' divider' : ''}`}>
+              {sections.ungrouped.map(renderActiveCard)}
+            </div>
+          ))}
+        {sections.archived.length > 0 && (
+          <div className="sidebar-section sidebar-section-archived">
+            <button
+              className={`sidebar-section-head sidebar-section-toggle${dropIntoClass(ARCHIVED_SECTION)}`}
+              data-drop="section"
+              data-drop-id={ARCHIVED_SECTION}
+              onClick={toggleArchivedOpen}
+            >
               <span className={`codicon codicon-chevron-${archivedOpen ? 'down' : 'right'}`} />
-              {t('sidebar.archived', { n: archived.length })}
+              {t('sidebar.archived', { n: sections.archived.length })}
             </button>
-            {archivedOpen && archived.map(renderArchivedRow)}
+            {archivedOpen && sections.archived.map(renderArchivedCard)}
           </div>
         )}
       </div>
       {worktreeTarget && (
         <AddWorktreeModal repo={worktreeTarget} onClose={() => setWorktreeTarget(null)} />
       )}
-      {menu && (
-        <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.repo)} onClose={() => setMenu(null)} />
+      {menu && openMenuItems && (
+        <ContextMenu x={menu.x} y={menu.y} items={openMenuItems} onClose={() => setMenu(null)} />
       )}
       {dialog}
       {promptDlg}

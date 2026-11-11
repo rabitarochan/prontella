@@ -63,7 +63,7 @@ interface PendingPermission {
 // (全ツール無確認実行は deck の許可ダイアログ前提と相性が悪く、誤操作リスクが大きい)
 const UI_MODES = new Set<PermissionMode>(['default', 'acceptEdits', 'plan', 'auto']);
 
-const MAX_EVENTS = 500; // transcript replay cap (PTY の MAX_SCROLLBACK に相当)
+export const MAX_EVENTS = 500; // transcript replay cap (PTY の MAX_SCROLLBACK に相当)
 const INPUT_JSON_MAX = 16_384; // tool_use input を構造のままクライアントへ渡す上限
 const RESULT_TEXT_MAX = 8_192; // tool_result テキストの上限
 const IMAGE_MAX_COUNT = 4;
@@ -124,7 +124,7 @@ function validImages(value: unknown): { mediaType: string; data: string }[] | un
 }
 
 /** tool input を構造のまま返す。巨大なら文字列プレビューへ落とす。 */
-function capInput(input: unknown): unknown {
+export function capInput(input: unknown): unknown {
   try {
     const json = JSON.stringify(input);
     if (json.length <= INPUT_JSON_MAX) return input;
@@ -134,7 +134,7 @@ function capInput(input: unknown): unknown {
   }
 }
 
-function capText(text: string): string {
+export function capText(text: string): string {
   return text.length <= RESULT_TEXT_MAX ? text : text.slice(0, RESULT_TEXT_MAX) + '\n… (truncated)';
 }
 
@@ -170,7 +170,7 @@ function subagentActivity(content: unknown): string {
 }
 
 /** tool_result の content (string | blocks) からテキストを取り出す。 */
-function resultText(content: unknown): string {
+export function resultText(content: unknown): string {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) {
     return content

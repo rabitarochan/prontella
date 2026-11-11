@@ -35,7 +35,7 @@ const MODES = ['default', 'acceptEdits', 'plan', 'auto'] as const;
 /** メトリクスのラベル語彙 (server/metrics/names.ts の CHAT_MESSAGE_TYPES と同じ)。語彙外は 'other'。 */
 const CHAT_MSG_TYPES: ReadonlySet<string> = new Set([
   'snapshot', 'event', 'delta', 'status', 'meta', 'commands', 'models', 'stats', 'subagents',
-  'permission_request', 'exit', 'error',
+  'permission_request', 'requests', 'exit', 'error',
 ]);
 type UiMode = (typeof MODES)[number];
 const MODE_LABEL_KEY: Record<UiMode, StringKey> = {
@@ -644,6 +644,10 @@ export default function ChatView({
               };
               setRequests((prev) => [...prev, req]);
             }
+            break;
+          case 'requests':
+            // CLI (PTY) セッション: 保留中の許可要求の全量 (端末側で答えられた分もこれで消える)
+            setRequests(msg.requests ?? []);
             break;
           case 'exit':
             setEnded(true);

@@ -37,8 +37,17 @@ export function eventsSocketCount(): number {
   return sockets.size;
 }
 
+type EventListener = (msg: { type?: string; session?: SessionInfo; id?: string }) => void;
+const listeners: EventListener[] = [];
+
+/** サーバー内の購読 (CLI パネルが PTY セッションの状態変化を自分のソケットへ中継する)。 */
+export function onSessionEvent(listener: EventListener): void {
+  listeners.push(listener);
+}
+
 export function broadcastEvent(msg: object): void {
   broadcasts.add();
+  for (const listener of listeners) listener(msg);
   if (sockets.size === 0) {
     // 購読者がいないのに JSON 化するのはムダ (集計の「ムダな処理」項目)
     noSubscribers.add();

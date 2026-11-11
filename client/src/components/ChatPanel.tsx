@@ -25,6 +25,7 @@ export default function ChatPanel({
   onActivate,
   onCloseTab,
   create,
+  cli = false,
 }: {
   sessions: TerminalSession[] | null;
   ownedIds: string[];
@@ -38,6 +39,8 @@ export default function ChatPanel({
   onActivate: (id: string) => void;
   onCloseTab: (id: string) => Promise<void>;
   create: (resume?: string) => Promise<void>;
+  /** CLI (PTY) の Claude セッションを見せる (再開候補は SDK の記録なので出さない)。 */
+  cli?: boolean;
 }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
@@ -47,7 +50,7 @@ export default function ChatPanel({
   // 空状態のときだけ再開候補を取りに行く (表示のたびに最新化)
   const empty = ownedIds.length === 0;
   useEffect(() => {
-    if (!visible || !empty) return;
+    if (!visible || !empty || cli) return;
     let cancelled = false;
     api
       .agentResumable(root)
@@ -60,7 +63,7 @@ export default function ChatPanel({
     return () => {
       cancelled = true;
     };
-  }, [visible, empty, root]);
+  }, [visible, empty, root, cli]);
   const liveMap = new Map((sessions ?? []).map((s) => [s.id, s]));
   // ツリー側の activeSession が別 kind でも描画は破綻させない
   const active = activeId && ownedIds.includes(activeId) ? activeId : (ownedIds[ownedIds.length - 1] ?? null);
@@ -98,7 +101,7 @@ export default function ChatPanel({
             onClick={() => onActivate(id)}
             {...middleClickClose(() => void closeTab(id))}
           >
-            <span className="codicon codicon-comment-discussion" />
+            <span className={`codicon ${cli ? 'codicon-terminal' : 'codicon-comment-discussion'}`} />
             <span className="editor-tab-name">{session?.title ?? t('chat.endedLabel')}</span>
             {session && <StatusBadge status={session.status} dot />}
             <span className="editor-tab-actions">

@@ -282,6 +282,7 @@ export const FILES_STRINGS = {
   'tile.viewGit': { ja: 'Git', en: 'Git' },
   'tile.viewTerm': { ja: 'ターミナル', en: 'Terminal' },
   'tile.viewChat': { ja: 'エージェント', en: 'Agent' },
+  'tile.viewCli': { ja: 'Claude Code (CLI)', en: 'Claude Code (CLI)' },
   'tile.viewDebug': { ja: 'デバッグ', en: 'Debug' },
 
   // ---- デバッグ (DebugTab) ----

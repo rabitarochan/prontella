@@ -66,7 +66,7 @@ export interface TileActions {
    * focused leaf, else the first term-view leaf. Switches the tile to the
    * terminal view and activates the new tab.
    */
-  openTerminal: (run?: string, leafId?: string) => Promise<void>;
+  openTerminal: (run?: string, leafId?: string, view?: 'term' | 'cli') => Promise<void>;
   /**
    * Create a chat (Agent SDK) session as a new tab. Target: explicit leaf,
    * else the focused leaf, else the first chat-view leaf. Switches the tile
@@ -211,12 +211,12 @@ export function useTileLayout(
   );
 
   const openTerminal = useCallback(
-    async (run?: string, leafId?: string) => {
+    async (run?: string, leafId?: string, view: 'term' | 'cli' = 'term') => {
       // Reserve the target leaf first so the terminal lands where the user expects.
       let root = layoutRef.current.root;
       let targetId: string;
       if (!root) {
-        const leaf = makeLeaf('term');
+        const leaf = makeLeaf(view);
         update(leaf);
         targetId = leaf.id;
       } else {
@@ -227,7 +227,7 @@ export function useTileLayout(
           all.find((l) => l.view === 'term') ??
           all[0];
         targetId = target.id;
-        update(updateLeaf(root, targetId, (leaf) => ({ ...leaf, view: 'term' })));
+        update(updateLeaf(root, targetId, (leaf) => ({ ...leaf, view })));
       }
       setFocusedLeafId(targetId);
       await createSession(run, (session) => {

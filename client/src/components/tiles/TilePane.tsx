@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bug, FileText, GitBranch, GripVertical, MessageSquare, Terminal } from 'lucide-react';
+import { Bot, Bug, FileText, GitBranch, GripVertical, MessageSquare, Terminal } from 'lucide-react';
 import { useT, type StringKey } from '../../i18n';
 import type { AgentStatus, TerminalSession } from '../../types';
 import { sessionKind } from '../../layout/sessionKinds';
@@ -16,6 +16,7 @@ const VIEWS: { view: TileView; labelKey: StringKey; Icon: typeof FileText }[] = 
   { view: 'git', labelKey: 'tile.viewGit', Icon: GitBranch },
   { view: 'term', labelKey: 'tile.viewTerm', Icon: Terminal },
   { view: 'chat', labelKey: 'tile.viewChat', Icon: MessageSquare },
+  { view: 'cli', labelKey: 'tile.viewCli', Icon: Bot },
   { view: 'debug', labelKey: 'tile.viewDebug', Icon: Bug },
 ];
 
@@ -128,7 +129,7 @@ export default function TilePane({
   // chat ビューではセッションタブ自体がバーに入る (ドット付き) ため、先頭ゾーンの
   // 集約カウント / ステータスドットは他ビュー表示中のみ出す。term ビューのタブは
   // グループごとに 1 段下がった (バーには使用量表示が入る) ので対象外。
-  const tabsInBar = leaf.view === 'chat';
+  const tabsInBar = leaf.view === 'chat' || leaf.view === 'cli';
   const current = VIEWS.find((v) => v.view === leaf.view) ?? VIEWS[0];
   const CurrentIcon = current.Icon;
 

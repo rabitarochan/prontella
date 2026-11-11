@@ -19,6 +19,7 @@ import { attachEvents, broadcastEvent, eventsSocketCount } from './sessionEvents
 import { TimesStore } from './times/store.js';
 import { pickTarget } from './times/instruct.js';
 import { PtyCapture, type TimesDeps } from './times/capture.js';
+import { PtyChat } from './ptyChat.js';
 import { createSnapshotCache, type SnapshotCache } from './reposSnapshot.js';
 import { getUsage } from './usage.js';
 import { initMetrics, metrics, metricsInfo, packageVersion, setMetricsTier, writeHeapSnapshot, writeRecord } from './metrics/index.js';
@@ -129,6 +130,7 @@ const times: TimesDeps = {
   onReport: (report) => broadcastEvent({ type: 'report', report }),
 };
 const ptyCapture = new PtyCapture(times, (term) => ptyManager.originOf(term));
+const ptyChat = new PtyChat(ptyManager);
 const agentManager = new AgentSessionManager(times);
 
 // 言語サーバー設定は接続/起動のたびに config.json を読む (vnc と同じ: 破損時は既定値で続行)。
@@ -1681,6 +1683,7 @@ app.post('/api/agent-events', asyncHandler(async (req, res) => {
   if (applied) {
     try {
       ptyCapture.onHook(term, body);
+      ptyChat.onHook(term, body);
     } catch (err) {
       console.warn('[prontella] times capture failed:', err);
     }
@@ -1966,7 +1969,8 @@ server.on('upgrade', (req, socket, head) => {
     wss.handleUpgrade(req, socket, head, (ws) => {
       instrumentSocket(metrics, ws, '/ws/agent');
       const id = url.searchParams.get('id') ?? '';
-      if (!agentManager.attach(id, ws)) {
+      // chat (SDK) でなければ CLI (PTY) セッションを同じプロトコルで見せる (ptyChat.ts)
+      if (!agentManager.attach(id, ws) && !ptyChat.attach(id, ws)) {
         ws.send(JSON.stringify({ type: 'error', message: 'セッションが見つかりません' }));
         ws.close();
         return;

@@ -135,7 +135,7 @@ export const ATTRIBUTIONS = ['window', 'iframe', 'unknown', 'xterm', 'monaco-edi
 export const SDK_MESSAGE_TYPES = ['system', 'stream_event', 'assistant', 'user', 'result', 'other'] as const;
 export const CHAT_MESSAGE_TYPES = [
   'snapshot', 'event', 'delta', 'status', 'meta', 'commands', 'models', 'stats', 'subagents',
-  'permission_request', 'exit', 'error', 'other',
+  'permission_request', 'requests', 'exit', 'error', 'other',
 ] as const;
 export const STORES = ['deck', 'agentEvents', 'pageActivity', 'tileLayout', 'termState', 'editorGroups', 'fileEntries', 'other'] as const;
 export const SIDES = ['server', 'client'] as const;

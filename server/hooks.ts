@@ -92,7 +92,8 @@ function buildHttpHook(port: number, route: string, timeout: number): Record<str
 /** 「✦ Claude 起動」で PTY に流すコマンドライン。 */
 export function claudeCommand(port: number): string {
   try {
-    return `claude --settings "${ensureHookAssets(port).settings}"`;
+    // 思考の要約をトランスクリプトに残す (既定は中身が空。CLI パネルの思考表示が読む)
+    return `claude --settings "${ensureHookAssets(port).settings}" --thinking-display summarized`;
   } catch {
     // 資材が書けない環境でも起動自体は諦めない (ヒューリスティック検知のみになる)
     return 'claude';

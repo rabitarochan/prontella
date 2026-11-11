@@ -307,29 +307,12 @@ function ThreadPosts({ thread, now }: { thread: Thread; now: number }) {
   );
 }
 
-const firstLine = (text: string) => text.trim().split('\n', 1)[0];
-
-/** 過去の指示は「指示 1 行 + 完了報告 1 行」に畳む。中身は開いたときだけ描画する (Markdown の描画が重い)。 */
-function PastThread({ thread, now }: { thread: Thread; now: number }) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  const done = thread.posts.find((r) => r.state === 'done') ?? thread.posts[0];
-  return (
-    <details className="times-thread" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>
-        <span className="times-thread-instruction">{thread.instruction ? firstLine(thread.instruction.done) : t('times.noInstruction')}</span>
-        {done && <span className="times-thread-done">{firstLine(done.done)}</span>}
-      </summary>
-      {open && <ThreadPosts thread={thread} now={now} />}
-    </details>
-  );
-}
 
 /**
  * 分報ビュー: TweetDeck 風に worktree ごとのカラムを横に並べ、各カラムに「人の指示 →
  * エージェントがツールの合間に書いた本文 → ターン最後の報告」を新しい順で流す
  * (収集は server/times/capture.ts。エージェントに投稿はさせない)。
- * いまの指示のまとまりだけ開き、過去の指示は 2 行に畳む。終わったレーンは片付けられる。
+ * 過去の指示も畳まずにそのまま並べる。終わったレーンは片付けられる。
  */
 export default function TimesView() {
   const t = useT();
@@ -391,16 +374,6 @@ export default function TimesView() {
   };
 
   const renderColumn = ({ g, key, sdk, pty, status, waiting }: (typeof columns)[number]) => {
-    // 開いて見せるのは、いちばん新しい指示と、まだ動いているセッションそれぞれの最新の指示。
-    // (同じ worktree で複数セッションを並走させると、新しい指示が古いほうの進行中を畳んでしまうため)
-    const active = new Set(Object.values(sessions).filter((s) => normPath(s.cwd) === key && (s.status === 'busy' || s.status === 'waiting')).map((s) => s.id));
-    const seen = new Set<string>();
-    const threads = splitThreads(g.history).map((thread, i) => {
-      const term = (thread.instruction ?? thread.posts[0]).term;
-      const open = i === 0 || (!seen.has(term) && active.has(term));
-      seen.add(term);
-      return { thread, open };
-    });
     return (
       <section key={g.cwd} className="times-column">
         <div className="times-column-head">
@@ -423,10 +396,9 @@ export default function TimesView() {
           </div>
         )}
         <div className="times-timeline">
-          {threads.map(({ thread, open }) => {
-            const id = (thread.instruction ?? thread.posts[0]).id;
-            return open ? <ThreadPosts key={id} thread={thread} now={now} /> : <PastThread key={id} thread={thread} now={now} />;
-          })}
+          {splitThreads(g.history).map((thread) => (
+            <ThreadPosts key={(thread.instruction ?? thread.posts[0]).id} thread={thread} now={now} />
+          ))}
         </div>
       </section>
     );

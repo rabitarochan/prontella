@@ -91,3 +91,13 @@
 - result: 単体プローブで自分の指示が sameUuid=true / isReplay:true で戻ること、resume で user が
   0 件であることを確認。稼働中の 3711 で指示 1 通 → user イベント 1 件 (二重表示なし)。
   typecheck 通過、1141 テスト通過。リモート発の指示が表示されるかはユーザーの実機確認待ち。
+
+## 005: 思考の要約を受け取る (thinking-display) を §6 に追加
+
+- context: 2026-11-11。pj-agent-status-detect の harvest 010 と同じ調査。SDK チャットの記録でも
+  思考ブロックがほぼ空だった。
+- change: §6 に 1 項目追加。Why = 型定義には display があるが、既定が「省略」であることは叩くまで
+  分からなかった。thinking の種別を固定しないよう extraArgs で渡す (モデルごとの既定を変えないため)。
+- supersedes: —
+- result: 単体プローブで既定 0 字 / 要約指定 79 字・219 字。稼働中の 3711 で SDK チャットの thinking
+  イベントが 525 字 / 226 字。thinking の off → on 切替後も要約が続くかは未測定。

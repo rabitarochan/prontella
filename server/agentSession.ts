@@ -16,7 +16,7 @@ import { CONFIG_DIR, writeJsonAtomic } from './config.js';
 import { metrics } from './metrics/index.js';
 import { normalizePath, type AgentStatus, type SessionInfo } from './pty.js';
 import { broadcastEvent, registerSnapshotProvider } from './sessionEvents.js';
-import { markDone, post, type TimesDeps } from './times/capture.js';
+import { post, TurnReporter, type TimesDeps } from './times/capture.js';
 import type { ReportOrigin } from './times/store.js';
 
 /**
@@ -226,8 +226,8 @@ interface AgentSession {
   live: { text: string; thinking: string };
   /** 自分が送った指示の uuid。--replay-user-messages の戻りを、リモート発の指示と区別する */
   sentUuids: Set<string>;
-  /** 分報: このターンで最後に流した本文の id。result で done に格上げする */
-  lastReport: number | null;
+  /** 分報: このターンの思考・本文の選別 (server/times/capture.ts) */
+  reporter: TurnReporter;
   /** system/init から得たセッションメタ (snapshot と 'meta' で配布) */
   meta: {
     model: string | null;
@@ -314,7 +314,8 @@ export class AgentSessionManager {
         // settingSources は未指定 = CLI と同じ (user/project/local を読む)。
         ...(resume ? { resume: resume.sdkSessionId } : {}),
         // VS Code 拡張と同じ。リモートコントロールで届いた指示を user メッセージとして受け取るため
-        extraArgs: { 'replay-user-messages': null },
+        // 実測 (2026-11-11): 既定では思考ブロックの中身が空で届く。要約を指定すると入る
+        extraArgs: { 'replay-user-messages': null, 'thinking-display': 'summarized' },
         canUseTool: (toolName, toolInput, options) => this.requestPermission(id, toolName, toolInput, options),
       },
     });
@@ -331,7 +332,7 @@ export class AgentSessionManager {
       events: resume ? [...resume.events] : [],
       live: { text: '', thinking: '' },
       sentUuids: new Set(),
-      lastReport: null,
+      reporter: new TurnReporter(this.times),
       meta: { model: null, permissionMode: null, effort: null, thinking: true, remoteUrl: null },
       stats: { contextTokens: null, contextWindow: null },
       subagents: new Map(),
@@ -646,7 +647,7 @@ export class AgentSessionManager {
   /** thinking の on/off (off = maxThinkingTokens 0、on = 既定に戻す)。 */
   private setThinking(session: AgentSession, enabled: boolean): void {
     session.q
-      .setMaxThinkingTokens(enabled ? null : 0)
+      .setMaxThinkingTokens(enabled ? null : 0, enabled ? 'summarized' : undefined)
       .then(() => {
         session.meta = { ...session.meta, thinking: enabled };
         this.broadcast(session, { type: 'meta', meta: session.meta });
@@ -742,7 +743,7 @@ export class AgentSessionManager {
     });
     // 分報: 指示と、以後の本文 (handleMessage) を機械的に流す (server/times/capture.ts)
     if (text.trim()) post(this.times, session.id, this.origin(session), 'instruction', text.trim());
-    session.lastReport = null;
+    session.reporter.reset();
     this.setStatus(session, 'busy');
     session.turnStartedAt = Date.now();
     session.firstDeltaSeen = false;
@@ -995,8 +996,9 @@ export class AgentSessionManager {
         for (const block of msg.message.content) {
           if (block.type === 'text') {
             this.pushEvent(session, { kind: 'assistant', text: block.text, ts: Date.now() });
-            if (block.text.trim()) session.lastReport = post(this.times, session.id, this.origin(session), 'working', block.text.trim()).id;
+            session.reporter.block(session.id, this.origin(session), { type: 'text', text: block.text });
           } else if (block.type === 'thinking') {
+            session.reporter.block(session.id, this.origin(session), { type: 'thinking', text: block.thinking });
             this.pushEvent(session, { kind: 'thinking', text: capText(block.thinking), ts: Date.now() });
           } else if (block.type === 'tool_use') {
             this.pushEvent(session, {
@@ -1082,8 +1084,8 @@ export class AgentSessionManager {
           ts: Date.now(),
         });
         session.live = { text: '', thinking: '' };
-        if (session.lastReport !== null) markDone(this.times, session.lastReport);
-        session.lastReport = null;
+        session.reporter.end(session.id, this.origin(session));
+
         // ターン終了 = サブエージェントも全員終了している (tool_result 取りこぼしの保険)
         if (session.subagents.size > 0) {
           session.subagents.clear();

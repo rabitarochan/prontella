@@ -4368,37 +4368,6 @@ button.statusbar-item:hover:not(:disabled) {
   color: var(--primary);
   border-color: currentColor;
 }
-/* 過去の指示: 指示 1 行 + 完了報告 1 行に畳む */
-.times-thread {
-  border-bottom: 1px solid var(--border);
-  font-size: 12px;
-}
-.times-thread > summary {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 12px;
-  cursor: pointer;
-  list-style: none;
-}
-.times-thread > summary:hover {
-  background: color-mix(in srgb, var(--fg) 5%, transparent);
-}
-.times-thread[open] > summary {
-  border-bottom: 1px solid var(--border);
-}
-.times-thread-instruction,
-.times-thread-done {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.times-thread-instruction {
-  font-weight: 600;
-}
-.times-thread-done {
-  color: var(--fg-dim);
-}
 .times-instruct {
   display: flex;
   flex-wrap: wrap;

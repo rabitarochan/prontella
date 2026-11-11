@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import type { Report, ReportOrigin, ReportState, TimesStore } from './store.js';
 
 /**
- * 分報の機械収集。エージェントに投稿させず、ツールの合間に書いた本文をそのまま拾う。
+ * 分報の機械収集。エージェントに投稿させず、思考の要約と本文を拾う。
+ * 出すのは 3 種類: 人の指示 / 各思考ブロックの最初の 1 文 (思考が無ければ本文) / ターン最後の報告。
  *
  * Why (2026-11-10 実測): post_report の自発投稿は 120 ツールのターンでも途中経過 1.4 件、
  * 3 割強のターンで 0 件だった。一方、本文のテキスト片は同じターンに 7 件あり、
@@ -31,20 +32,85 @@ export function markDone(deps: TimesDeps, id: number): void {
   if (report) deps.onReport(report);
 }
 
+export interface Block {
+  type: 'thinking' | 'text';
+  text: string;
+}
+
+/** 思考の要約の最初の 1 文 (最初の段落の文末まで。文末が無ければ段落ごと)。 */
+export function firstSentence(thinking: string): string {
+  const para = thinking.trim().split('\n', 1)[0] ?? '';
+  // 半角の文末は後ろが空白か行末のときだけ切る (calc.js の . で切らない)。全角はそのまま切る
+  const m = /^.+?(?:[.!?](?=\s|$)|[。！？])/.exec(para);
+  return (m ? m[0] : para).slice(0, 300);
+}
+
 /**
- * トランスクリプト (JSONL) の offset 以降から、リードの本文テキスト片を取り出す。
- * 書きかけの最終行は読まず、次回に回す。since より前の行 (resume で複製された履歴) は捨てる。
+ * ターン 1 回ぶんの分報の出し手。SDK チャットと PtyCapture が同じ選別を通す。
+ *
+ * Why (2026-11-11 実測): 思考ブロックは「考えている単位」ごとに 1 つ出て、冒頭が観測か結論になっている。
+ * 思考の後に続く本文は同じ内容の実況なので出さず、ターン最後の 1 つだけ報告として出す。
+ * 思考が無い (要約が空 / 思考しなかった) ときは従来どおり本文を途中経過として出す。
  */
-export function readNewTexts(file: string, offset: number, since: number): { texts: string[]; offset: number } {
-  const { rows, offset: next } = readNewRows(file, offset, since);
-  const texts: string[] = [];
-  for (const entry of rows) {
-    if (entry.type !== 'assistant' || !Array.isArray(entry.message?.content)) continue;
-    for (const block of entry.message.content as { type?: unknown; text?: unknown }[]) {
-      if (block?.type === 'text' && typeof block.text === 'string' && block.text.trim()) texts.push(block.text.trim());
+export class TurnReporter {
+  /** 直前の本文より後に思考を出したか */
+  private thought = false;
+  /** 思考の後に来た本文。ターンがここで終われば報告、続きがあれば捨てる */
+  private held: string | null = null;
+  /** 途中経過として出した最後の本文。ターンが終わったら done に格上げする */
+  private last: number | null = null;
+
+  constructor(private readonly deps: TimesDeps) {}
+
+  block(term: string, origin: ReportOrigin, block: Block): void {
+    if (block.type === 'thinking') {
+      const line = firstSentence(block.text);
+      if (!line) return;
+      this.thought = true;
+      this.held = null;
+      post(this.deps, term, origin, 'working', line);
+      return;
+    }
+    const text = block.text.trim();
+    if (!text) return;
+    this.held = null;
+    if (this.thought) {
+      this.held = text;
+      this.thought = false;
+    } else {
+      this.last = post(this.deps, term, origin, 'working', text).id;
     }
   }
-  return { texts, offset: next };
+
+  end(term: string, origin: ReportOrigin): void {
+    if (this.held !== null) post(this.deps, term, origin, 'done', this.held);
+    else if (this.last !== null) markDone(this.deps, this.last);
+    this.reset();
+  }
+
+  /** 新しい指示が来た (前のターンの持ち越しを捨てる) */
+  reset(): void {
+    this.thought = false;
+    this.held = null;
+    this.last = null;
+  }
+}
+
+/**
+ * トランスクリプト (JSONL) の offset 以降から、リードの思考 (中身があるもの) と本文を順に取り出す。
+ * 書きかけの最終行は読まず、次回に回す。since より前の行 (resume で複製された履歴) は捨てる。
+ */
+export function readNewBlocks(file: string, offset: number, since: number): { blocks: Block[]; offset: number } {
+  const { rows, offset: next } = readNewRows(file, offset, since);
+  const blocks: Block[] = [];
+  for (const entry of rows) {
+    if (entry.type !== 'assistant' || !Array.isArray(entry.message?.content)) continue;
+    for (const block of entry.message.content as { type?: unknown; text?: unknown; thinking?: unknown }[]) {
+      if (block?.type === 'text' && typeof block.text === 'string' && block.text.trim()) blocks.push({ type: 'text', text: block.text });
+      else if (block?.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim()) blocks.push({ type: 'thinking', text: block.thinking });
+    }
+  }
+  return { blocks, offset: next };
 }
 
 export interface TranscriptRow {
@@ -95,8 +161,7 @@ interface Tail {
   offset: number;
   since: number;
   timer: NodeJS.Timeout | null;
-  /** このターンで最後に入れた途中経過。idle になったら done に格上げする */
-  last: number | null;
+  reporter: TurnReporter;
 }
 
 /** PTY セッションの分報収集。hook を受けるたびに onHook を呼ぶ。 */
@@ -124,7 +189,7 @@ export class PtyCapture {
       } catch {
         // 新規セッションはまだファイルが無い
       }
-      tail = { file, offset, since: Date.now(), timer: null, last: null };
+      tail = { file, offset, since: Date.now(), timer: null, reporter: new TurnReporter(this.deps) };
       this.tails.set(term, tail);
     }
     const event = payload.hook_event_name;
@@ -135,7 +200,7 @@ export class PtyCapture {
         this.drain(term); // 前のターンの残りを指示より先に並べる
         const origin = this.session(term);
         if (origin) post(this.deps, term, origin, 'instruction', prompt);
-        tail.last = null;
+        tail.reporter.reset();
       }
     }
     // Stop の最終本文は発火後に書かれるので、Stop では必ず待ち直す
@@ -162,12 +227,9 @@ export class PtyCapture {
       this.tails.delete(term);
       return;
     }
-    const { texts, offset } = readNewTexts(tail.file, tail.offset, tail.since);
+    const { blocks, offset } = readNewBlocks(tail.file, tail.offset, tail.since);
     tail.offset = offset;
-    for (const text of texts) tail.last = post(this.deps, term, origin, 'working', text).id;
-    if (origin.idle && tail.last !== null) {
-      markDone(this.deps, tail.last);
-      tail.last = null;
-    }
+    for (const block of blocks) tail.reporter.block(term, origin, block);
+    if (origin.idle) tail.reporter.end(term, origin);
   }
 }

@@ -134,6 +134,11 @@ prontella が Claude から情報を得る経路は 2 つあり、**設計上の
   `setStatus('busy')` が `/ws/events` に session を流すので配線は増えない。回答は別経路
   (`POST /api/agents/permission`) から来ても、WS と同じ `resolvePermission` に流す。
   実測の遷移: idle → busy → waiting(+requests) → busy → idle
+- **思考ブロックは既定では中身が空で届く** (2026-11-11 実測: 保存済み 3 セッションの 81 件中 80 件が空)。
+  `thinking: { type: 'adaptive', display: 'summarized' }` か `extraArgs: {'thinking-display': 'summarized'}`
+  で要約 (英語) が入り、`thinking_delta` でも流れる。費用はほぼ同じ (同一課題で $0.453 → $0.445)。
+  `agentSession.ts` は thinking の種別を変えない extraArgs 側を使い、`setMaxThinkingTokens` で
+  on に戻すときも第 2 引数で `'summarized'` を渡す
 
 ## 7. リモートコントロールは非公開の control request で入る (VS Code 拡張と同じ)
 

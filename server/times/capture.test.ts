@@ -2,12 +2,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PtyCapture, readNewTexts } from './capture.js';
+import { firstSentence, PtyCapture, readNewBlocks } from './capture.js';
 import { TimesStore, type Report } from './store.js';
 
 // トランスクリプトの 1 行。形は 2026-11-10 に claude 2.1.322 の実ファイルで確認した
 const line = (over: Record<string, unknown>) => JSON.stringify({ type: 'assistant', timestamp: new Date(2000).toISOString(), ...over }) + '\n';
 const text = (t: string, over: Record<string, unknown> = {}) => line({ message: { content: [{ type: 'text', text: t }] }, ...over });
+// 実測 (2026-11-11): --thinking-display summarized で起動すると thinking に要約が入る (既定は空文字)
+const thinking = (t: string) => line({ message: { content: [{ type: 'thinking', thinking: t }] } });
+const texts = (r: { blocks: { type: string; text: string }[] }) => r.blocks.map((b) => `${b.type}:${b.text}`);
 
 let dir: string;
 let file: string;
@@ -20,29 +23,38 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe('readNewTexts', () => {
-  it('リードの本文だけを拾い、書きかけの行は次回に回す', () => {
-    expect(readNewTexts(file, 0, 0)).toEqual({ texts: [], offset: 0 }); // まだ無い
+describe('readNewBlocks', () => {
+  it('リードの思考と本文だけを拾い、書きかけの行は次回に回す', () => {
+    expect(readNewBlocks(file, 0, 0)).toEqual({ blocks: [], offset: 0 }); // まだ無い
     fs.writeFileSync(
       file,
-      text(' 調べます ') +
-        line({ message: { content: [{ type: 'thinking', thinking: 'x' }, { type: 'tool_use', name: 'Read' }, { type: 'text', text: '  ' }] } }) +
+      text('調べます') +
+        line({ message: { content: [{ type: 'thinking', thinking: '' }, { type: 'thinking', thinking: 'x' }, { type: 'tool_use', name: 'Read' }, { type: 'text', text: '  ' }] } }) +
         text('子の本文', { isSidechain: true }) +
         line({ type: 'user', message: { content: [{ type: 'text', text: '指示' }] } }) +
         'not json\n' +
         text('途中').slice(0, -5),
     );
-    const first = readNewTexts(file, 0, 0);
-    expect(first.texts).toEqual(['調べます']);
+    const first = readNewBlocks(file, 0, 0);
+    expect(texts(first)).toEqual(['text:調べます', 'thinking:x']);
     // offset はバイト位置 (文字数ではない)
     fs.writeFileSync(file, Buffer.concat([fs.readFileSync(file).subarray(0, first.offset), Buffer.from(text('途中') + text('終わり'))]));
-    expect(readNewTexts(file, first.offset, 0).texts).toEqual(['途中', '終わり']);
+    expect(texts(readNewBlocks(file, first.offset, 0))).toEqual(['text:途中', 'text:終わり']);
   });
 
   it('since より前の行 (resume で複製された履歴) は捨て、切り詰められたら頭から読む', () => {
     fs.writeFileSync(file, text('古い', { timestamp: new Date(1000).toISOString() }) + text('新しい'));
-    expect(readNewTexts(file, 0, 2000).texts).toEqual(['新しい']);
-    expect(readNewTexts(file, 99_999, 2000).texts).toEqual(['新しい']);
+    expect(texts(readNewBlocks(file, 0, 2000))).toEqual(['text:新しい']);
+    expect(texts(readNewBlocks(file, 99_999, 2000))).toEqual(['text:新しい']);
+  });
+});
+
+describe('firstSentence', () => {
+  it('最初の段落の最初の 1 文を返す (ファイル名の . では切らない)', () => {
+    expect(firstSentence("I need to open calc.js first, so I'm looking for it. Then I will read it.\n\nNext")).toBe("I need to open calc.js first, so I'm looking for it.");
+    expect(firstSentence('まず stats.js を読んでみよう。次に直す。')).toBe('まず stats.js を読んでみよう。');
+    expect(firstSentence('no terminator here\nsecond line')).toBe('no terminator here');
+    expect(firstSentence('  \n')).toBe('');
   });
 });
 
@@ -80,6 +92,21 @@ describe('PtyCapture', () => {
     fs.appendFileSync(file, text('両方読みました'));
     vi.advanceTimersByTime(100);
     expect(posts()).toEqual(['instruction:a と b を読んで', 'working:まず a を読みます', 'working:a は 42 でした。次に b を読みます', 'done:両方読みました']);
+  });
+
+  it('思考があれば最初の 1 文を出し、思考の後の本文はターン最後のものだけ報告にする', () => {
+    const { session, hook, posts } = setup();
+    hook('UserPromptSubmit', { prompt: '直して' });
+    fs.writeFileSync(file, thinking('Sort compares as strings, so the median is wrong. I will fix it.') + text('修正を入れたので確認します') + thinking('The fix works. Now reporting.'));
+    hook('PostToolUse');
+    vi.advanceTimersByTime(1000);
+    // 思考の後の本文「修正を入れたので確認します」は、次の思考が来たので出さない
+    expect(posts()).toEqual(['instruction:直して', 'working:Sort compares as strings, so the median is wrong.', 'working:The fix works.']);
+    fs.appendFileSync(file, text('直しました'));
+    session.idle = true;
+    hook('Stop');
+    vi.advanceTimersByTime(1000);
+    expect(posts()).toEqual(['instruction:直して', 'working:Sort compares as strings, so the median is wrong.', 'working:The fix works.', 'done:直しました']);
   });
 
   it('子が走っている間のリードの Stop は done にせず、完了通知は指示として載せない', () => {

@@ -191,7 +191,6 @@ const CORE_STRINGS = {
   'times.activeOnly': { ja: '実行中・判断待ちのレーンだけ表示', en: 'Show only running or waiting lanes' },
   'times.more': { ja: '続きを読む', en: 'Show more' },
   'times.less': { ja: '畳む', en: 'Show less' },
-  'times.noInstruction': { ja: '(指示の記録なし)', en: '(no recorded instruction)' },
   'times.pending': { ja: '判断待ち', en: 'Decision' },
   'times.state.working': { ja: '途中経過', en: 'Progress' },
   'times.state.done': { ja: '完了報告', en: 'Final report' },

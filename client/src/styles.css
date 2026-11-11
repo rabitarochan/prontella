@@ -2726,7 +2726,7 @@ button.statusbar-item:hover:not(:disabled) {
 .chat-view .md-preview-body h3 {
   font-size: 1.05em;
 }
-/* 思考: 折りたたみ (確定分) / ストリーミング中 (live) */
+/* 思考: 既定は閉じて 1 行目だけ見せる (思考中 = .live も同じ)。開くと 1 行目を折り返し、残りを下に出す */
 .chat-thinking summary,
 .chat-thinking-mark {
   color: var(--fg-dim);
@@ -2734,6 +2734,32 @@ button.statusbar-item:hover:not(:disabled) {
   font-style: italic;
   cursor: pointer;
   user-select: none;
+}
+.chat-thinking summary {
+  display: flex;
+  gap: 6px;
+  list-style: none;
+  min-width: 0;
+}
+.chat-thinking summary::-webkit-details-marker {
+  display: none;
+}
+.chat-thinking-mark {
+  flex: none;
+}
+.chat-thinking.live .chat-thinking-mark {
+  animation: chat-pulse 1.2s ease-in-out infinite;
+}
+.chat-thinking-first {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-thinking[open] .chat-thinking-first {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .chat-thinking-text {
   color: var(--fg-dim);

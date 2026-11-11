@@ -122,11 +122,21 @@ function UserBlock({ text, images }: { text: string; images?: number }) {
   );
 }
 
-function ThinkingBlock({ text, label }: { text: string; label: string }) {
+/**
+ * 思考。既定は閉じていて 1 行目だけ見せる (思考中 = live も同じ)。開くと 1 行目を折り返し、残りを下に出す。
+ * 中身が空 (要約なしの古い記録) のときはラベルだけ。
+ */
+function ThinkingBlock({ text, label, live }: { text: string; label: string; live?: boolean }) {
+  const body = text.trim();
+  const first = body.split('\n', 1)[0];
+  const rest = body.slice(first.length).trim();
   return (
-    <details className="chat-thinking">
-      <summary>✻ {label}</summary>
-      <div className="chat-thinking-text">{text}</div>
+    <details className={`chat-thinking${live ? ' live' : ''}`}>
+      <summary>
+        <span className="chat-thinking-mark">✻</span>
+        <span className="chat-thinking-first">{first || label}</span>
+      </summary>
+      {rest && <div className="chat-thinking-text">{rest}</div>}
     </details>
   );
 }
@@ -853,7 +863,8 @@ export default function ChatView({
         {events.length === 0 && !live.text && !live.thinking && (
           <div className="chat-hint">{t('chat.startHint')}</div>
         )}
-        {events.map((event, i) => {
+        {[
+          ...events.map((event, i) => {
           switch (event.kind) {
             case 'user':
               return <UserBlock key={i} text={event.text} images={event.images} />;
@@ -905,13 +916,11 @@ export default function ChatView({
             default:
               return null;
           }
-        })}
-        {live.thinking && (
-          <div className="chat-thinking-live">
-            <span className="chat-thinking-mark">✻ {t('chat.thinking')}…</span>
-            <div className="chat-thinking-text">{live.thinking}</div>
-          </div>
-        )}
+          }),
+          // 思考中のブロック。完了時に届く thinking イベントは同じ位置 (key) に入るので、
+          // 同じ <details> が使い回され、思考中に開いた状態がそのまま残る
+          live.thinking && <ThinkingBlock key={events.length} text={live.thinking} label={t('chat.thinking')} live />,
+        ]}
         {live.text && <div className="chat-live">{live.text}</div>}
         {status === 'busy' && !live.text && !live.thinking && (
           <div className="chat-working">✻ {t('chat.working')}</div>

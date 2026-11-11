@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { TimesStore, type ReportInput } from './store.js';
 
 function input(over: Partial<ReportInput> = {}): ReportInput {
-  return { term: 't1', cwd: 'C:\\w\\a', kind: 'pty', title: 'Claude Code', state: 'working', done: 'x', next: '', decision: '', blocker: '', ...over };
+  return { term: 't1', cwd: 'C:\\w\\a', kind: 'pty', title: 'Claude Code', state: 'working', done: 'x', ...over };
 }
 
 describe('TimesStore', () => {
@@ -22,9 +22,10 @@ describe('TimesStore', () => {
     legacy.close();
     const store = new TimesStore(file);
     store.insert(input({ done: 'new', kind: 'sdk', title: 'Claude Agent' }), 2);
-    expect(store.list().map((r) => [r.done, r.kind, r.title, r.resolvedAt])).toEqual([
-      ['new', 'sdk', 'Claude Agent', 0],
-      ['legacy', '', '', 0],
+    // 旧列 (next / decision / blocker) は読み出さない
+    expect(store.list()).toEqual([
+      { id: 2, term: 't1', cwd: 'C:\\w\\a', kind: 'sdk', title: 'Claude Agent', ts: 2, state: 'working', done: 'new' },
+      { id: 1, term: 'old', cwd: 'C:\\w\\a', kind: '', title: '', ts: 1, state: 'working', done: 'legacy' },
     ]);
     store.close();
     // 2 回目のオープンでも ADD COLUMN が重複しない
@@ -56,16 +57,15 @@ describe('TimesStore', () => {
     store.close();
   });
 
-  it('resolve は 1 回目だけ changed、未知の id は null', () => {
+  it('markDone は working だけを done にし、それ以外と未知の id は null', () => {
     const store = new TimesStore(':memory:');
-    const r = store.insert(input({ decision: 'A か B か' }), 1);
-    expect(r.resolvedAt).toBe(0);
-    const first = store.resolve(r.id, 5);
-    expect(first).toMatchObject({ changed: true, report: { id: r.id, resolvedAt: 5, decision: 'A か B か' } });
-    const second = store.resolve(r.id, 9);
-    expect(second).toMatchObject({ changed: false, report: { resolvedAt: 5 } });
-    expect(store.resolve(999)).toBeNull();
-    expect(store.list()[0].resolvedAt).toBe(5);
+    const w = store.insert(input(), 1);
+    const i = store.insert(input({ state: 'instruction' }), 2);
+    expect(store.markDone(w.id)).toMatchObject({ id: w.id, state: 'done', done: 'x' });
+    expect(store.markDone(w.id)).toBeNull();
+    expect(store.markDone(i.id)).toBeNull();
+    expect(store.markDone(999)).toBeNull();
+    expect(store.list().map((r) => r.state)).toEqual(['instruction', 'done']);
     store.close();
   });
 

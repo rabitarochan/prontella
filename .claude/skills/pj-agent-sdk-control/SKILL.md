@@ -118,17 +118,17 @@ prontella が Claude から情報を得る経路は 2 つあり、**設計上の
 - **`options.hooks` の SessionStart は SDK セッションでは発火しない** (2026-11-03、2 回測定)。
   **UserPromptSubmit の `additionalContext` は届く**し、`systemPrompt: { type: 'preset',
   preset: 'claude_code', append }` も届く。打ち手: セッション単位のルール注入は
-  「最初の UserPromptSubmit で全文、以後は 1 行のリマインド」にする (`server/times/rules.ts` の
-  `sdkHooks()`)。systemPrompt は既定のチャット挙動を変えるので使わない。
+  「最初の UserPromptSubmit で全文、以後は 1 行のリマインド」にする (分報が機械収集に変わったため
+  現在この実装は無い。[[pj-agent-status-detect]] §9)。systemPrompt は既定のチャット挙動を変えるので使わない。
   PTY の HTTP hook では SessionStart が出る ([[pj-agent-status-detect]] §5) — **同じ hook 名でも
   経路で発火条件が違う**ので、片方で測った結果をもう片方に持ち込まない
 - **`allowedTools` にツール名を書くと、SDK が毎セッション `CLAUDE_SDK_CAN_USE_TOOL_SHADOWED`
   警告を出す** (canUseTool を渡している場合)。打ち手: 無条件許可したいツールは `canUseTool` の
   入口で `{ behavior: 'allow', updatedInput }` を返す。警告なしで同じ効果
 - **in-process MCP (`createSdkMcpServer`) は `alwaysLoad: true` を付ける**。ツール定義
-  (zod shape と説明文) は HTTP MCP 側と 1 箇所で共有し、ハンドラーだけ term / cwd を閉じ込める
-  (`server/times/mcp.ts`)。SDK は `zod` ^4 と MCP SDK ^1.29 を peer に持つので、
-  HTTP 側と同じ zod インスタンスでよい
+  (zod shape と説明文) は HTTP MCP 側と 1 箇所で共有し、ハンドラーだけ term / cwd を閉じ込める。
+  SDK は `zod` ^4 と MCP SDK ^1.29 を peer に持つので、HTTP 側と同じ zod インスタンスでよい
+  (実装例だった `server/times/mcp.ts` は分報の機械収集化で削除済み)
 - **`canUseTool` で止まっている要求をグローバルに見せる**には、`pending` を `toInfo()` で
   `SessionInfo.requests` に写すだけでよい — 要求が入るとき `setStatus('waiting')` が、解消するとき
   `setStatus('busy')` が `/ws/events` に session を流すので配線は増えない。回答は別経路

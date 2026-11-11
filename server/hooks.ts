@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CONFIG_DIR } from './config.js';
-import { REPORT_TOOL } from './times/rules.js';
+import { DECISION_TIMEOUT_SEC } from './ptyDecisions.js';
 
 // Claude Code の hooks でステータスを検知するための仕組み。
 // 「✦ Claude 起動」時に `claude --settings <hook-settings.json>` を注入し、
@@ -23,10 +23,8 @@ import { REPORT_TOOL } from './times/rules.js';
 // 旧名からの移行を 1 箇所に閉じ込めるため、ディレクトリーは config.ts の解決結果を使う。
 const ASSET_DIR = CONFIG_DIR;
 const SETTINGS_PATH = path.join(ASSET_DIR, 'hook-settings.json');
-/** 分報投稿用 MCP サーバー (server/times/mcp.ts) の接続情報。`--mcp-config` で渡す。 */
-const MCP_CONFIG_PATH = path.join(ASSET_DIR, 'mcp-config.json');
-/** 旧実装の転送スクリプト。HTTP hook 化で不要になったので起動時に掃除する。 */
-const LEGACY_SCRIPT_PATH = path.join(ASSET_DIR, 'deck-hook.mjs');
+/** 旧実装の資材 (転送スクリプト / 分報 post_report 用の MCP 設定)。もう誰も読まないので起動時に掃除する。 */
+const LEGACY_PATHS = [path.join(ASSET_DIR, 'deck-hook.mjs'), path.join(ASSET_DIR, 'mcp-config.json')];
 
 /** hook が deck の応答を待つ上限 (秒)。ローカル往復なので短くてよい。 */
 const HOOK_TIMEOUT_SEC = 3;
@@ -51,39 +49,28 @@ export const HOOK_EVENTS = [
   'SessionEnd', //          ◎
 ] as const;
 
-let cached: { port: number; settings: string; mcp: string } | null = null;
+let cached: { port: number; settings: string } | null = null;
 
-/** フック設定 JSON と MCP 設定 JSON を ~/.prontella に書き出し、そのパスを返す。 */
-export function ensureHookAssets(port: number): { settings: string; mcp: string } {
+/** フック設定 JSON を ~/.prontella に書き出し、そのパスを返す。 */
+export function ensureHookAssets(port: number): { settings: string } {
   if (cached && cached.port === port) return cached;
   fs.mkdirSync(ASSET_DIR, { recursive: true });
-  try {
-    fs.rmSync(LEGACY_SCRIPT_PATH, { force: true });
-  } catch {
-    // 消せなくても実害はない (もう誰も呼ばない)
+  for (const legacy of LEGACY_PATHS) {
+    try {
+      fs.rmSync(legacy, { force: true });
+    } catch {
+      // 消せなくても実害はない (もう誰も呼ばない)
+    }
   }
   // matcher を省略した 1 エントリー = 全ツール/全イベントにマッチ。
-  const entry = [{ hooks: [buildHttpHook(port)] }];
-  const settings = {
-    hooks: Object.fromEntries(HOOK_EVENTS.map((event) => [event, entry])),
-    // 分報ツールは毎回の許可ダイアログなしで呼べるようにする (--settings の
-    // permissions.allow が効くことは 2026-11-03 に claude -p で実測)。
-    permissions: { allow: [REPORT_TOOL] },
-  };
+  const entry = [{ hooks: [buildHttpHook(port, '/api/agent-events', HOOK_TIMEOUT_SEC)] }];
+  const hooks: Record<string, object[]> = Object.fromEntries(HOOK_EVENTS.map((event) => [event, entry]));
+  // 許可要求 (質問・プラン承認を含む全ツール) は、別の受け口で保留して GUI から答える (ptyDecisions.ts)。
+  // 上の全イベント用エントリーとは URL が違うので両方発火し、ステータス検知はそのまま動く
+  hooks.PermissionRequest = [...entry, { hooks: [buildHttpHook(port, '/api/agent-decisions', DECISION_TIMEOUT_SEC)] }];
+  const settings = { hooks };
   fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2), 'utf8');
-  // headers の ${PRONTELLA_TERM} は claude が自分の env から展開する (実測済み)。
-  // hook と同じヘッダー名なので、受け側 (server/times/mcp.ts) も同じ引き当てで済む。
-  const mcp = {
-    mcpServers: {
-      prontella: {
-        type: 'http',
-        url: `http://127.0.0.1:${port}/api/times/mcp`,
-        headers: { 'X-Deck-Term': '${PRONTELLA_TERM}' },
-      },
-    },
-  };
-  fs.writeFileSync(MCP_CONFIG_PATH, JSON.stringify(mcp, null, 2), 'utf8');
-  cached = { port, settings: SETTINGS_PATH, mcp: MCP_CONFIG_PATH };
+  cached = { port, settings: SETTINGS_PATH };
   return cached;
 }
 
@@ -92,11 +79,11 @@ export function ensureHookAssets(port: number): { settings: string; mcp: string 
  * `${PRONTELLA_TERM}` の補間には allowedEnvVars への明示列挙が必要
  * (未列挙の $VAR は空文字に潰される)。`${VAR}` `$VAR` どちらの書式も実測で通る。
  */
-function buildHttpHook(port: number): Record<string, unknown> {
+function buildHttpHook(port: number, route: string, timeout: number): Record<string, unknown> {
   return {
     type: 'http',
-    url: `http://127.0.0.1:${port}/api/agent-events`,
-    timeout: HOOK_TIMEOUT_SEC,
+    url: `http://127.0.0.1:${port}${route}`,
+    timeout,
     headers: { 'X-Deck-Term': '${PRONTELLA_TERM}' },
     allowedEnvVars: ['PRONTELLA_TERM'],
   };
@@ -105,9 +92,7 @@ function buildHttpHook(port: number): Record<string, unknown> {
 /** 「✦ Claude 起動」で PTY に流すコマンドライン。 */
 export function claudeCommand(port: number): string {
   try {
-    const assets = ensureHookAssets(port);
-    // --strict-mcp-config は付けない: ユーザー自身の MCP サーバーはそのまま使えるようにする
-    return `claude --settings "${assets.settings}" --mcp-config "${assets.mcp}"`;
+    return `claude --settings "${ensureHookAssets(port).settings}"`;
   } catch {
     // 資材が書けない環境でも起動自体は諦めない (ヒューリスティック検知のみになる)
     return 'claude';
@@ -134,10 +119,17 @@ export function warnIfHooksBlocked(port: number, warn: (message: string) => void
     return;
   }
   const urls = config.allowedHttpHookUrls;
-  if (Array.isArray(urls) && !urls.some((p) => typeof p === 'string' && matchesUrlPattern(p, port))) {
+  const allowed = (route: string) => !Array.isArray(urls) || urls.some((p) => typeof p === 'string' && matchesUrlPattern(p, port, route));
+  if (!allowed('/api/agent-events')) {
     warn(
       `~/.claude/settings.json の allowedHttpHookUrls が http://127.0.0.1:${port}/api/agent-events を許可していません。` +
         'エージェントのステータス検知は TUI ヒューリスティックのみになります。',
+    );
+  }
+  else if (!allowed('/api/agent-decisions')) {
+    warn(
+      `~/.claude/settings.json の allowedHttpHookUrls が http://127.0.0.1:${port}/api/agent-decisions を許可していません。` +
+        'CLI セッションの質問・プラン承認は分報から答えられず、ターミナルでの回答になります。',
     );
   }
   const envVars = config.allowedEnvVars;
@@ -150,8 +142,8 @@ export function warnIfHooksBlocked(port: number, warn: (message: string) => void
 }
 
 /** allowedHttpHookUrls のパターン (`*` のみワイルドカード) が deck の URL に当たるか。 */
-export function matchesUrlPattern(pattern: string, port: number): boolean {
-  const target = `http://127.0.0.1:${port}/api/agent-events`;
+export function matchesUrlPattern(pattern: string, port: number, route = '/api/agent-events'): boolean {
+  const target = `http://127.0.0.1:${port}${route}`;
   // `*` で分割してから各片を正規表現エスケープし、`.*` で繋ぎ直す。
   // 置換で一時プレースホルダーを挟むと、その文字自体がパターンに含まれたときに壊れる。
   const source = pattern

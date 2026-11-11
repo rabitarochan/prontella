@@ -161,6 +161,7 @@ export const ROUTES = [
   'static',
   'unmatched',
   '/api/agent-events',
+  '/api/agent-decisions',
   '/api/agents',
   '/api/agents/permission',
   '/api/agents/resumable',
@@ -243,9 +244,7 @@ export const ROUTES = [
   '/api/terminals',
   '/api/terminals/:id/kill',
   '/api/times/instruct',
-  '/api/times/mcp',
   '/api/times/reports',
-  '/api/times/reports/:id/resolve',
   '/api/usage',
   '/api/vnc/status',
 ] as const;

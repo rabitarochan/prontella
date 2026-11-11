@@ -280,12 +280,12 @@ export interface TerminalSession {
   lastOutputAt: number;
   statusSince: number;
   activity: AgentActivity | null;
-  /** SDK セッションが回答待ちにしている許可要求 / AskUserQuestion (分報カードから答える) */
+  /** 分報カードから答えられる要求。SDK は全ての許可要求、PTY は AskUserQuestion / プラン承認だけ */
   requests?: AgentPermissionRequest[];
 }
 
 // 分報。server/times/store.ts の Report と手動同期 (共有型機構がないため)。
-/** 'instruction' は人間が分報カラムから送った指示 */
+/** instruction = 人の指示 / working = 途中経過 / done = ターン最後の報告 / blocked = 旧データのみ */
 export type ReportState = 'working' | 'done' | 'blocked' | 'instruction';
 export interface Report {
   id: number;
@@ -295,13 +295,9 @@ export interface Report {
   /** 投稿時点のセッション種別とタイトル。列追加前の行は '' */
   kind: 'pty' | 'sdk' | '';
   title: string;
-  /** decision を人が「済」にした時刻。0 = 未処理 */
-  resolvedAt: number;
   state: ReportState;
+  /** 本文 */
   done: string;
-  next: string;
-  decision: string;
-  blocker: string;
 }
 
 // Claude のプラン使用量。server/usage.ts の UsageSnapshot と手動同期

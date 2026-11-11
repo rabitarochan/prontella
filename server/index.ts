@@ -18,8 +18,7 @@ import { AgentSessionManager, validAnswers } from './agentSession.js';
 import { attachEvents, broadcastEvent, eventsSocketCount } from './sessionEvents.js';
 import { TimesStore } from './times/store.js';
 import { pickTarget } from './times/instruct.js';
-import { timesMcpHandler, type TimesDeps } from './times/mcp.js';
-import { hookResponse } from './times/rules.js';
+import { PtyCapture, type TimesDeps } from './times/capture.js';
 import { createSnapshotCache, type SnapshotCache } from './reposSnapshot.js';
 import { getUsage } from './usage.js';
 import { initMetrics, metrics, metricsInfo, packageVersion, setMetricsTier, writeHeapSnapshot, writeRecord } from './metrics/index.js';
@@ -85,8 +84,8 @@ const reposSnapshot: SnapshotCache<ReposSkeleton> = createSnapshotCache({ ttlMs:
 //   (2) agent フィールドはキャッシュに載せず withAgentStatus が毎レスポンス合成する。
 // **(2) と対で成立する除外**なので、agent をキャッシュに載せる変更をするなら
 // この除外も同時に外すこと (computeReposSkeleton のコメント参照)。
-// /api/times/mcp も同じ理由で除外する: 分報の投稿は DB に 1 行足すだけで git 状態を変えない。
-const EPOCH_EXEMPT = new Set(['/api/agent-events', '/api/times/mcp']);
+// /api/agent-decisions は同じ hook 受け口の保留版 (人が答えるまで応答しない。git 状態は変えない)。
+const EPOCH_EXEMPT = new Set(['/api/agent-events', '/api/agent-decisions']);
 
 app.use((req, res, next) => {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
@@ -124,11 +123,12 @@ warmTerminalEnv();
 
 const ptyManager = new PtyManager(PORT);
 const timesStore = new TimesStore(path.join(config.CONFIG_DIR, 'times.db'));
-// 分報の保存と配信。PTY (HTTP MCP) と SDK チャット (in-process MCP) の両経路が共有する
+// 分報の保存と配信。PTY (トランスクリプトの tail) と SDK チャット (メッセージ直取り) が共有する
 const times: TimesDeps = {
   store: timesStore,
   onReport: (report) => broadcastEvent({ type: 'report', report }),
 };
+const ptyCapture = new PtyCapture(times, (term) => ptyManager.originOf(term));
 const agentManager = new AgentSessionManager(times);
 
 // 言語サーバー設定は接続/起動のたびに config.json を読む (vnc と同じ: 破損時は既定値で続行)。
@@ -1636,7 +1636,11 @@ app.post('/api/agents/permission', asyncHandler(async (req, res) => {
   // message は拒否時にモデルへ返す文 (プランへの追加指示)。信頼できない入力なので長さを切る
   const postMode = mode === 'acceptEdits' || mode === 'auto' ? mode : undefined;
   const denyMessage = typeof message === 'string' && message.trim() ? message.trim().slice(0, 4000) : undefined;
-  const ok = agentManager.resolveById(session, requestId, decision, validAnswers(req.body.answers), postMode, denyMessage);
+  const answers = validAnswers(req.body.answers);
+  // chat (SDK) の要求でなければ、CLI (PTY) の保留中の hook (下の /api/agent-decisions)
+  const ok =
+    agentManager.resolveById(session, requestId, decision, answers, postMode, denyMessage) ||
+    ptyManager.resolveDecision(session, requestId, decision, answers, postMode, denyMessage);
   if (!ok) {
     res.status(404).json({ error: 'この要求は既に処理済みです' });
     return;
@@ -1672,21 +1676,33 @@ app.post('/api/agent-events', asyncHandler(async (req, res) => {
   });
   const applied = term ? ptyManager.applyHookEvent(term, body) : false;
   if (!applied) metrics.count('hook.unknownTerm');
-  // Prontella 管理下のセッションにだけ分報ルールを注入する (server/times/rules.ts)
-  res.json(hookResponse(hookName, applied));
+  // 分報: Prontella 管理下のセッションの指示と本文を拾う (server/times/capture.ts)。
+  // 分報の都合で hook を失敗させない
+  if (applied) {
+    try {
+      ptyCapture.onHook(term, body);
+    } catch (err) {
+      console.warn('[prontella] times capture failed:', err);
+    }
+  }
+  res.json({});
 }));
 
-// ---- times (分報) ------------------------------------------------------------
+// CLI (PTY) の AskUserQuestion / ExitPlanMode を分報カードから答えるための受け口。
+// PermissionRequest hook を**応答せずに保留**し、/api/agents/permission の回答で決着させる
+// (server/ptyDecisions.ts)。保留中も端末のダイアログは出ているので、端末で答えてもよい。
+// 対象外・未知の term は即座に空で返す (= 端末のダイアログだけになる)。
+app.post('/api/agent-decisions', (req, res) => {
+  const cancel = ptyManager.holdDecision(req.get('X-Deck-Term') ?? '', (req.body ?? {}) as Record<string, unknown>, (body) => res.json(body));
+  if (!cancel) {
+    res.json({});
+    return;
+  }
+  // 端末側で Esc すると Claude が接続を切る。応答済みなら何もしない
+  res.on('close', cancel);
+});
 
-// エージェントが分報を投稿する MCP エンドポイント (Streamable HTTP)。投稿元は
-// hook と同じ X-Deck-Term ヘッダーで引き当て、未知の id はツールエラーで返す。
-// Streamable HTTP は POST (JSON-RPC) / GET (通知ストリーム。ステートレスなので 405) /
-// DELETE (セッション終了) を同じ URL で受ける。メソッド別に登録するのはメトリクスの
-// ルート集計 (metrics/names.ts) が app.<method> だけを拾うため。
-const timesMcp = timesMcpHandler({ ...times, originOf: (term) => ptyManager.originOf(term) });
-app.post('/api/times/mcp', timesMcp);
-app.get('/api/times/mcp', timesMcp);
-app.delete('/api/times/mcp', timesMcp);
+// ---- times (分報) ------------------------------------------------------------
 
 app.get('/api/times/reports', (req, res) => {
   const cwd = typeof req.query.cwd === 'string' ? req.query.cwd : undefined;
@@ -1694,21 +1710,9 @@ app.get('/api/times/reports', (req, res) => {
   res.json(timesStore.list({ cwd, limit: Number.isFinite(limit) ? limit : undefined }));
 });
 
-// 判断待ち (decision 付きの分報) を人が「済」にする。冪等: 既に済なら再配信せず 200
-app.post('/api/times/reports/:id/resolve', (req, res) => {
-  const id = Number(pathParam(req, 'id'));
-  const hit = Number.isInteger(id) ? timesStore.resolve(id) : null;
-  if (!hit) {
-    res.status(404).json({ error: '分報が見つかりません' });
-    return;
-  }
-  if (hit.changed) times.onReport(hit.report);
-  res.json(hit.report);
-});
-
 // 分報カードからの「次の指示」。その worktree の idle セッション (session 指定があればそれ) に
 // 送り、生きたセッションが無ければ chat (SDK) を起こして送る。生きているが全部実行中なら 409
-// (キューは持たない。積むのは設計 §7 のディスパッチャー)。
+// (キューは持たない)。送った指示は、受けたセッション側の収集がタイムラインに載せる。
 app.post('/api/times/instruct', asyncHandler(async (req, res) => {
   const cwd = String(req.body.cwd ?? '');
   const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
@@ -1724,18 +1728,12 @@ app.post('/api/times/instruct', asyncHandler(async (req, res) => {
     res.status(404).json({ error: 'セッションが見つかりません' });
     return;
   }
-  // 送れた指示はタイムラインにも載せる (入力欄から消えた文面がすぐ下に現れる)
-  const record = (session: SessionInfo) =>
-    times.onReport(
-      timesStore.insert({ term: session.id, cwd: session.cwd, kind: session.kind, title: session.title, state: 'instruction', done: text, next: '', decision: '', blocker: '' }),
-    );
   if (target) {
     const sent = target.kind === 'pty' ? ptyManager.prompt(target.id, text) : agentManager.promptById(target.id, text);
     if (!sent) {
       res.status(409).json({ error: 'セッションが実行中のため送れません' });
       return;
     }
-    record(target);
     res.json({ session: target, created: false });
     return;
   }
@@ -1745,7 +1743,6 @@ app.post('/api/times/instruct', asyncHandler(async (req, res) => {
   }
   const session = agentManager.create(cwd);
   agentManager.promptById(session.id, text);
-  record(session);
   res.json({ session, created: true });
 }));
 
@@ -1753,7 +1750,7 @@ app.post('/api/times/instruct', asyncHandler(async (req, res) => {
 // 正常なレスポンスを返す。ここでエラーを返すと、deck の都合で Claude Code の hook が
 // 失敗扱いになる。ステータス表示が 1 イベント欠けるだけで済ませる。
 // パス限定のエラーハンドラーなので、他のルートは従来どおり共通ハンドラーへ流れる。
-app.use('/api/agent-events', ((
+app.use(['/api/agent-events', '/api/agent-decisions'], ((
   err: unknown,
   _req: express.Request,
   res: express.Response,

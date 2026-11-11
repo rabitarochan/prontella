@@ -23,7 +23,7 @@ export const useTimes = create<TimesState>((set) => ({
     const reports = await api.timesReports();
     set({ reports, loaded: true });
   },
-  // 同じ id が来たら差し替え (resolve 後の再配信)。新規なら先頭に積む
+  // 同じ id が来たら差し替え (途中経過 → 完了報告への格上げの再配信)。新規なら先頭に積む
   add: (report) =>
     set((s) => {
       if (s.reports.some((r) => r.id === report.id)) return { reports: s.reports.map((r) => (r.id === report.id ? report : r)) };
@@ -39,6 +39,34 @@ export interface WorktreeTimes {
   history: Report[];
   /** カラムの並び順の鍵: 最初の投稿、無ければセッション開始 */
   since: number;
+}
+
+export interface Thread {
+  /** null = 指示の記録が無い投稿のまとまり (ターミナルで直接打った旧データなど) */
+  instruction: Report | null;
+  /** その指示への投稿。新しい順 */
+  posts: Report[];
+}
+
+/**
+ * 新しい順の history を、指示ごとのまとまりに切る (指示が新しい順)。
+ * 投稿は**同じセッションの**直近の指示に付ける — 同じ worktree で複数のセッションが並走しても、
+ * 片方の報告がもう片方の指示の下に混ざらない。
+ */
+export function splitThreads(history: Report[]): Thread[] {
+  const threads: Thread[] = [];
+  const latest = new Map<string, Thread>();
+  for (let i = history.length - 1; i >= 0; i--) {
+    const report = history[i];
+    let thread = report.state === 'instruction' ? undefined : latest.get(report.term);
+    if (!thread) {
+      thread = { instruction: report.state === 'instruction' ? report : null, posts: [] };
+      threads.push(thread);
+      latest.set(report.term, thread);
+    }
+    if (report.state !== 'instruction') thread.posts.unshift(report);
+  }
+  return threads.reverse();
 }
 
 /**

@@ -4208,6 +4208,8 @@ button.statusbar-item:hover:not(:disabled) {
 }
 .times-column {
   flex: 0 0 440px;
+  /* 既定の min-width: auto だと、幅広の中身 (コードブロック・表・長い URL) がレーンを押し広げる */
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -4330,50 +4332,72 @@ button.statusbar-item:hover:not(:disabled) {
   overflow-wrap: anywhere;
   line-height: 1.5;
 }
-.times-field-decision {
-  padding: 8px 10px;
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--yellow) 14%, transparent);
-  border-left: 3px solid var(--yellow);
+/* エージェントの本文 (Markdown)。長いものは畳んで「続きを読む」で開く */
+.times-md {
+  /* 幅広のコードブロックや表は本文の中で横スクロールさせる */
+  overflow-x: auto;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
 }
-.times-field-decision .times-field-label {
-  color: var(--yellow);
-  display: flex;
-  align-items: center;
-  gap: 8px;
+/* 表のセルまで anywhere で折ると、列が単語の途中で 3 文字ずつに割れる。表は自前で横スクロールする */
+.times-md table {
+  overflow-wrap: normal;
 }
-.times-field-resolved {
-  opacity: 0.6;
-  border-left-style: dashed;
+/* チャット用の余白 (16px 28px) はカラム幅には広すぎる */
+.times-md .md-preview-body {
+  padding: 0;
 }
-.times-resolve-btn {
-  margin-left: auto;
+.times-clamp {
+  max-height: 12em;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+.times-more,
+.times-restore {
+  align-self: flex-start;
   font-size: 11px;
   padding: 1px 8px;
   border-radius: 999px;
-  border: 1px solid currentColor;
+  border: 1px solid var(--border);
   background: transparent;
-  color: inherit;
+  color: var(--fg-dim);
   cursor: pointer;
 }
-.times-resolve-btn:hover {
-  background: color-mix(in srgb, var(--yellow) 18%, transparent);
+.times-more:hover,
+.times-restore:hover {
+  color: var(--primary);
+  border-color: currentColor;
 }
-.times-resolved-chip {
-  margin-left: auto;
-  font-size: 11px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid currentColor;
+/* 過去の指示: 指示 1 行 + 完了報告 1 行に畳む */
+.times-thread {
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
 }
-.times-field-blocker {
-  padding: 8px 10px;
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--red) 10%, transparent);
-  border-left: 3px solid var(--red);
+.times-thread > summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  cursor: pointer;
+  list-style: none;
 }
-.times-field-blocker .times-field-label {
-  color: var(--red);
+.times-thread > summary:hover {
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+.times-thread[open] > summary {
+  border-bottom: 1px solid var(--border);
+}
+.times-thread-instruction,
+.times-thread-done {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.times-thread-instruction {
+  font-weight: 600;
+}
+.times-thread-done {
+  color: var(--fg-dim);
 }
 .times-instruct {
   display: flex;

@@ -16,8 +16,8 @@ import { CONFIG_DIR, writeJsonAtomic } from './config.js';
 import { metrics } from './metrics/index.js';
 import { normalizePath, type AgentStatus, type SessionInfo } from './pty.js';
 import { broadcastEvent, registerSnapshotProvider } from './sessionEvents.js';
-import { timesSdkMcpServer, type TimesDeps } from './times/mcp.js';
-import { REPORT_TOOL, sdkHooks } from './times/rules.js';
+import { markDone, post, type TimesDeps } from './times/capture.js';
+import type { ReportOrigin } from './times/store.js';
 
 /**
  * Agent SDK ベースのセッション ('chat' タイルビューのバックエンド)。
@@ -224,6 +224,8 @@ interface AgentSession {
   events: AgentChatEvent[];
   /** 進行中ターンの途中経過 (attach 時の snapshot 用)。assistant 確定 / result で消える */
   live: { text: string; thinking: string };
+  /** 分報: このターンで最後に流した本文の id。result で done に格上げする */
+  lastReport: number | null;
   /** system/init から得たセッションメタ (snapshot と 'meta' で配布) */
   meta: {
     model: string | null;
@@ -307,22 +309,7 @@ export class AgentSessionManager {
         env: terminalEnv(),
         // settingSources は未指定 = CLI と同じ (user/project/local を読む)。
         ...(resume ? { resume: resume.sdkSessionId } : {}),
-        // 分報: PTY セッションと同じ post_report ツールを in-process で載せ、ルールは
-        // UserPromptSubmit フックで注入する (server/times)。
-        mcpServers: {
-          prontella: timesSdkMcpServer(this.times, id, () => ({
-            cwd: path.resolve(cwd),
-            kind: 'sdk',
-            title: this.sessions.get(id)?.title ?? 'Claude Agent',
-          })),
-        },
-        hooks: sdkHooks(),
-        // post_report は許可ダイアログを出さない。allowedTools に書く手もあるが、SDK が
-        // 「canUseTool が影になる」警告を毎セッション出すのでここで許可する。
-        canUseTool: (toolName, toolInput, options) =>
-          toolName === REPORT_TOOL
-            ? Promise.resolve({ behavior: 'allow' as const, updatedInput: toolInput })
-            : this.requestPermission(id, toolName, toolInput, options),
+        canUseTool: (toolName, toolInput, options) => this.requestPermission(id, toolName, toolInput, options),
       },
     });
     const session: AgentSession = {
@@ -337,6 +324,7 @@ export class AgentSessionManager {
       // resume 時は保存済みトランスクリプトを引き継いで表示を復元する
       events: resume ? [...resume.events] : [],
       live: { text: '', thinking: '' },
+      lastReport: null,
       meta: { model: null, permissionMode: null, effort: null, thinking: true },
       stats: { contextTokens: null, contextWindow: null },
       subagents: new Map(),
@@ -690,6 +678,9 @@ export class AgentSessionManager {
       ...(images && images.length > 0 ? { images: images.length } : {}),
       ts: Date.now(),
     });
+    // 分報: 指示と、以後の本文 (handleMessage) を機械的に流す (server/times/capture.ts)
+    if (text.trim()) post(this.times, session.id, this.origin(session), 'instruction', text.trim());
+    session.lastReport = null;
     this.setStatus(session, 'busy');
     session.turnStartedAt = Date.now();
     session.firstDeltaSeen = false;
@@ -710,6 +701,7 @@ export class AgentSessionManager {
       parent_tool_use_id: null,
     } as SDKUserMessage);
   }
+
 
   private requestPayload(p: PendingPermission) {
     return {
@@ -950,6 +942,7 @@ export class AgentSessionManager {
         for (const block of msg.message.content) {
           if (block.type === 'text') {
             this.pushEvent(session, { kind: 'assistant', text: block.text, ts: Date.now() });
+            if (block.text.trim()) session.lastReport = post(this.times, session.id, this.origin(session), 'working', block.text.trim()).id;
           } else if (block.type === 'thinking') {
             this.pushEvent(session, { kind: 'thinking', text: capText(block.thinking), ts: Date.now() });
           } else if (block.type === 'tool_use') {
@@ -1027,6 +1020,8 @@ export class AgentSessionManager {
           ts: Date.now(),
         });
         session.live = { text: '', thinking: '' };
+        if (session.lastReport !== null) markDone(this.times, session.lastReport);
+        session.lastReport = null;
         // ターン終了 = サブエージェントも全員終了している (tool_result 取りこぼしの保険)
         if (session.subagents.size > 0) {
           session.subagents.clear();
@@ -1038,6 +1033,10 @@ export class AgentSessionManager {
       default:
         break;
     }
+  }
+
+  private origin(session: AgentSession): ReportOrigin {
+    return { cwd: session.cwd, kind: 'sdk', title: session.title };
   }
 
   private pushEvent(session: AgentSession, event: AgentChatEvent): void {

@@ -321,8 +321,6 @@ export const api = {
   // 分報カードから次の指示を送る。idle のセッションが無ければ chat セッションを起こす (409 = 実行中)
   instruct: (cwd: string, text: string) =>
     post<{ session: TerminalSession; created: boolean }>('/api/times/instruct', { cwd, text }),
-  // 判断待ちの分報を「済」にする (冪等)。更新後の分報は /ws/events でも届く
-  resolveReport: (id: number) => post<Report>(`/api/times/reports/${id}/resolve`, {}),
   // 分報カードから chat セッションの許可要求 / AskUserQuestion に答える (404 = 処理済み)
   answerRequest: (
     session: string,

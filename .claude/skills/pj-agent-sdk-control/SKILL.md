@@ -134,3 +134,23 @@ prontella が Claude から情報を得る経路は 2 つあり、**設計上の
   `setStatus('busy')` が `/ws/events` に session を流すので配線は増えない。回答は別経路
   (`POST /api/agents/permission`) から来ても、WS と同じ `resolvePermission` に流す。
   実測の遷移: idle → busy → waiting(+requests) → busy → idle
+
+## 7. リモートコントロールは非公開の control request で入る (VS Code 拡張と同じ)
+
+- **機構 (2026-11-11、SDK 0.3.261 と 0.3.322 で実測)**: `sdk.d.ts` に無い
+  `q.enableRemoteControl(enabled, name?)` が実行時に存在し、`{subtype:'remote_control'}` を送る。
+  **プロンプト無しで呼べ**、`{ session_url, connect_url, bridge_session_id, bridge_epoch }` が返る。
+  ストリームには `system`/`bridge_state` が `ready` → `connected` で流れる。off の戻り値は undefined。
+  VS Code 拡張 (2.1.322) は同梱 SDK でこれを呼び、`bridge_state` の `failed` / `policy_disabled` で
+  切断表示にしている — 接続を張るのは CLI プロセス自身で、TUI は関係ない
+- **打ち手**: §2 の縮退規律をそのまま当てる — `typeof q.enableRemoteControl !== 'function'` と例外を
+  同じ「使えない」に畳む (`agentSession.ts` の `setRemote`)。URL は `meta.remoteUrl` で配る
+- **リモート発の指示は既定ではストリームに流れない** (2026-11-11、ユーザーの実機報告: 回答だけ
+  表示され指示が出ない)。拡張は `extraArgs: {'replay-user-messages': null}` を渡している。
+  付けると**自分が送った指示も同じ uuid・`isReplay: true`・content は string で戻る** (実測) ので、
+  送信時に uuid を付けて控え、戻りを捨てる (`sentUuids`)。tool_result の user には `isReplay` が無い。
+  resume では過去の指示は流れ直さない (実測)
+  この指定でスマホ発の指示が画面に出ることはユーザーの実機で確認済み (2026-11-11)
+- **未測定**: リモート発の指示の実ペイロード (`origin` / `isReplay` の有無。いまは「uuid が自分のもの
+  でない本文つき user」を指示として扱い、`<` 始まりを捨てている)、リモート側の許可回答と
+  `canUseTool` の優先関係

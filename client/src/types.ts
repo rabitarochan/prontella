@@ -353,6 +353,8 @@ export interface AgentSessionMeta {
   permissionMode: string | null;
   effort: string | null;
   thinking: boolean;
+  /** リモートコントロール接続中の claude.ai セッション URL (SDK チャットのみ) */
+  remoteUrl?: string | null;
 }
 
 /** コンテキスト使用量 (server/agentSession.ts stats と手動同期) */

@@ -224,6 +224,8 @@ interface AgentSession {
   events: AgentChatEvent[];
   /** 進行中ターンの途中経過 (attach 時の snapshot 用)。assistant 確定 / result で消える */
   live: { text: string; thinking: string };
+  /** 自分が送った指示の uuid。--replay-user-messages の戻りを、リモート発の指示と区別する */
+  sentUuids: Set<string>;
   /** 分報: このターンで最後に流した本文の id。result で done に格上げする */
   lastReport: number | null;
   /** system/init から得たセッションメタ (snapshot と 'meta' で配布) */
@@ -232,6 +234,8 @@ interface AgentSession {
     permissionMode: string | null;
     effort: string | null;
     thinking: boolean;
+    /** リモートコントロール接続中なら claude.ai のセッション URL */
+    remoteUrl: string | null;
   };
   /** コンテキスト使用量 (assistant メッセージの usage から実測) */
   stats: { contextTokens: number | null; contextWindow: number | null };
@@ -309,6 +313,8 @@ export class AgentSessionManager {
         env: terminalEnv(),
         // settingSources は未指定 = CLI と同じ (user/project/local を読む)。
         ...(resume ? { resume: resume.sdkSessionId } : {}),
+        // VS Code 拡張と同じ。リモートコントロールで届いた指示を user メッセージとして受け取るため
+        extraArgs: { 'replay-user-messages': null },
         canUseTool: (toolName, toolInput, options) => this.requestPermission(id, toolName, toolInput, options),
       },
     });
@@ -324,8 +330,9 @@ export class AgentSessionManager {
       // resume 時は保存済みトランスクリプトを引き継いで表示を復元する
       events: resume ? [...resume.events] : [],
       live: { text: '', thinking: '' },
+      sentUuids: new Set(),
       lastReport: null,
-      meta: { model: null, permissionMode: null, effort: null, thinking: true },
+      meta: { model: null, permissionMode: null, effort: null, thinking: true, remoteUrl: null },
       stats: { contextTokens: null, contextWindow: null },
       subagents: new Map(),
       commands: [],
@@ -424,6 +431,8 @@ export class AgentSessionManager {
         this.setEffort(session, msg.effort);
       } else if (msg.type === 'setThinking' && typeof msg.enabled === 'boolean') {
         this.setThinking(session, msg.enabled);
+      } else if (msg.type === 'setRemote' && typeof msg.enabled === 'boolean') {
+        this.setRemote(session, msg.enabled);
       } else if (msg.type === 'interrupt') {
         session.q.interrupt().catch(() => {
           // interrupt はターン未実行時などに失敗しうる。無視してよい
@@ -648,6 +657,35 @@ export class AgentSessionManager {
       });
   }
 
+  /**
+   * リモートコントロールの on/off (VS Code 拡張と同じ remote_control 制御リクエスト)。
+   * 実測 (2026-11-11、SDK 0.3.261 / 0.3.322): プロンプト無しで呼べ、{ session_url, ... } が返る。
+   * sdk.d.ts に無い非公開 API なので、無ければ「使えない」に倒す ([[pj-agent-sdk-control]] §2)。
+   */
+  private setRemote(session: AgentSession, enabled: boolean): void {
+    const q = session.q as unknown as {
+      enableRemoteControl?: (enabled: boolean, name?: string) => Promise<{ session_url?: unknown } | undefined>;
+    };
+    const fail = (err: unknown) => {
+      console.warn('[prontella] enableRemoteControl failed:', err);
+      this.pushEvent(session, {
+        kind: 'command_output',
+        text: `Remote Control: ${err instanceof Error ? err.message : String(err)}`,
+        ts: Date.now(),
+      });
+      this.broadcast(session, { type: 'meta', meta: session.meta });
+    };
+    if (typeof q.enableRemoteControl !== 'function') return fail(new Error('not supported by this SDK version'));
+    q.enableRemoteControl(enabled)
+      .then((res) => {
+        const url = enabled && typeof res?.session_url === 'string' ? res.session_url : null;
+        if (enabled && !url) return fail(new Error('no session URL returned'));
+        session.meta = { ...session.meta, remoteUrl: url };
+        this.broadcast(session, { type: 'meta', meta: session.meta });
+      })
+      .catch(fail);
+  }
+
   private broadcastSubagents(session: AgentSession): void {
     this.broadcast(session, { type: 'subagents', subagents: [...session.subagents.values()] });
   }
@@ -672,18 +710,9 @@ export class AgentSessionManager {
     text: string,
     images?: { mediaType: string; data: string }[],
   ): void {
-    this.pushEvent(session, {
-      kind: 'user',
-      text,
-      ...(images && images.length > 0 ? { images: images.length } : {}),
-      ts: Date.now(),
-    });
-    // 分報: 指示と、以後の本文 (handleMessage) を機械的に流す (server/times/capture.ts)
-    if (text.trim()) post(this.times, session.id, this.origin(session), 'instruction', text.trim());
-    session.lastReport = null;
-    this.setStatus(session, 'busy');
-    session.turnStartedAt = Date.now();
-    session.firstDeltaSeen = false;
+    this.beginTurn(session, text, images?.length);
+    const uuid = randomUUID();
+    session.sentUuids.add(uuid);
     // 画像は base64 の image content block として本文の前に並べる
     const content =
       images && images.length > 0
@@ -697,9 +726,26 @@ export class AgentSessionManager {
         : text;
     session.input.push({
       type: 'user',
+      uuid,
       message: { role: 'user', content },
       parent_tool_use_id: null,
     } as SDKUserMessage);
+  }
+
+  /** 指示 1 件の表示と状態更新。自分の送信 (prompt) とリモート発の指示 (handleMessage) の両方が通る。 */
+  private beginTurn(session: AgentSession, text: string, images?: number): void {
+    this.pushEvent(session, {
+      kind: 'user',
+      text,
+      ...(images ? { images } : {}),
+      ts: Date.now(),
+    });
+    // 分報: 指示と、以後の本文 (handleMessage) を機械的に流す (server/times/capture.ts)
+    if (text.trim()) post(this.times, session.id, this.origin(session), 'instruction', text.trim());
+    session.lastReport = null;
+    this.setStatus(session, 'busy');
+    session.turnStartedAt = Date.now();
+    session.firstDeltaSeen = false;
   }
 
 
@@ -882,6 +928,13 @@ export class AgentSessionManager {
           void this.loadCommands(session);
         } else if (msg.subtype === 'commands_changed') {
           this.setCommands(session, msg.commands);
+        } else if ((msg.subtype as string) === 'bridge_state') {
+          // 実測: ready → connected。拡張と同じく failed / policy_disabled で切断扱いにする
+          const state = (msg as { state?: unknown }).state;
+          if ((state === 'failed' || state === 'policy_disabled') && session.meta.remoteUrl) {
+            session.meta = { ...session.meta, remoteUrl: null };
+            this.broadcast(session, { type: 'meta', meta: session.meta });
+          }
         } else if (msg.subtype === 'local_command_output') {
           // /usage 等のローカルコマンド出力はトランスクリプトへそのまま流す
           this.pushEvent(session, {
@@ -975,6 +1028,15 @@ export class AgentSessionManager {
       case 'user': {
         // 自前で 'user' イベントは prompt() が積むので、ここでは tool_result だけ拾う
         const content = (msg.message as { content?: unknown }).content;
+        // 実測 (2026-11-11、--replay-user-messages): 自分の指示は同じ uuid・isReplay:true で戻る。
+        // それ以外の本文つき user メッセージは外から届いた指示 (リモートコントロール) として表示する
+        if (typeof msg.uuid === 'string' && session.sentUuids.delete(msg.uuid)) break;
+        const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
+        const typed = blocks.every((b) => (b as { type?: unknown })?.type !== 'tool_result')
+          ? blocks.map((b) => ((b as { type?: unknown; text?: unknown })?.type === 'text' ? String((b as { text?: unknown }).text ?? '') : '')).join('').trim()
+          : '';
+        // shortcut: '<' 始まり (task-notification 等の注入文) は捨てる。リモート発の実ペイロードを測ったら origin で判定する
+        if (typed && !msg.isSynthetic && !typed.startsWith('<')) this.beginTurn(session, typed);
         if (!Array.isArray(content)) break;
         for (const block of content) {
           if (!block || typeof block !== 'object') continue;

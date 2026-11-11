@@ -65,3 +65,29 @@
   AskUserQuestion の要求が `/ws/events` の session ペイロードに `requests` として載り
   (遷移 idle→busy→waiting+req→busy→idle)、`resolveById` の回答で「選択: B」が返り、
   kill 後の `agent-sessions` に残骸なし。
+
+## 003: リモートコントロール (非公開 control request) を §7 に追加
+
+- context: 2026-11-11。VS Code 拡張 (2.1.322) の extension.js を読み、拡張が PTY ではなく同梱の
+  Agent SDK (stream-json) で CLI を動かし、リモートコントロールを `remote_control` 制御リクエストで
+  入れていると分かった。ユーザーの指示で SDK チャットに同じ切替を実装し、SDK を 0.3.322 に上げた。
+- change: §7 を追加。`enableRemoteControl` は型定義に無いので §2 の縮退規律 (メソッド不在と例外を
+  同じ「使えない」に畳む) で扱う。Why = 型に無い API を直接呼ぶ判断は §3「型が正」と衝突するので、
+  例外として明記し、未測定の範囲 (リモート発の指示の表示、許可回答の優先) を残す。
+- supersedes: —
+- result: 単体プローブ (プロンプト無し) で 0.3.261 / 0.3.322 とも session_url が返り bridge_state が
+  ready→connected。稼働中の 3711 で SDK チャットのモデルメニューから on → リンク表示 → off → 消える
+  ことを確認。typecheck 通過、1141 テスト通過。
+
+## 004: リモート発の指示を表示するため --replay-user-messages を入れる (§7 追記)
+
+- context: 2026-11-11。003 の実装をユーザーが実機で試し、スマホから送った指示が SDK チャットに
+  出ず、回答だけ出ると報告した。拡張のコードを見直すと `replay-user-messages` を extraArgs で渡していた。
+- change: §7 に「既定では流れない / 付けると自分の指示も同じ uuid で戻る / resume では流れ直さない」を
+  追記し、未測定の一覧を更新。判別は「自分が付けた uuid か」で行う。Why = 自分の分岐は実測できたが
+  リモート発の分岐は手元で再現できないため、`isReplay` や `origin` に頼らず、測れた側 (自分の uuid) の
+  否定で組んだ。`<` 始まりを捨てるのは注入文への保険で、実ペイロードを測ったら置き換える。
+- supersedes: 003 の「未測定: リモートから届いた指示が SDK ストリームにどの形で流れるか」
+- result: 単体プローブで自分の指示が sameUuid=true / isReplay:true で戻ること、resume で user が
+  0 件であることを確認。稼働中の 3711 で指示 1 通 → user イベント 1 件 (二重表示なし)。
+  typecheck 通過、1141 テスト通過。リモート発の指示が表示されるかはユーザーの実機確認待ち。

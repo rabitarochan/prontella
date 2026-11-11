@@ -1063,10 +1063,19 @@ export default function ChatView({
                 {t('chat.modelMenuThinking')}
                 {meta.thinking && <Check className="ml-auto text-primary" />}
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => send({ type: 'setRemote', enabled: !meta.remoteUrl })}>
+                {t('chat.modelMenuRemote')}
+                {meta.remoteUrl && <Check className="ml-auto text-primary" />}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         ) : (
           modelLabel && <span className="chat-statusbar-model">{modelLabel}</span>
+        )}
+        {meta.remoteUrl && (
+          <a className="chat-statusbar-model" href={meta.remoteUrl} target="_blank" rel="noreferrer">
+            {t('chat.remoteOpen')}
+          </a>
         )}
         {stats.contextTokens !== null && (
           <span

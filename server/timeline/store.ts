@@ -3,11 +3,11 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 /**
- * 分報 (times) の永続ストア。SQLite (Node 組み込みの node:sqlite、依存追加なし)。
- * ファイルは ~/.prontella/times.db。テストは ':memory:' で開く。
+ * タイムライン (timeline) の永続ストア。SQLite (Node 組み込みの node:sqlite、依存追加なし)。
+ * ファイルは ~/.prontella/timeline.db。テストは ':memory:' で開く。
  *
  * 1 行 = 人の指示 1 件、またはエージェントがツールの合間に書いた本文 1 片
- * (server/times/capture.ts が機械的に拾う。エージェントに投稿はさせない)。
+ * (server/timeline/capture.ts が機械的に拾う。エージェントに投稿はさせない)。
  */
 
 /** instruction = 人の指示 / working = 途中経過 / done = ターン最後の報告 / blocked = 旧データのみ */
@@ -40,11 +40,11 @@ const COLUMNS = 'id, term, cwd, kind, title, ts, state, done';
 const DEFAULT_LIMIT = 200;
 const MAX_LIMIT = 1000;
 
-export class TimesStore {
+export class TimelineStore {
   private opened: DatabaseSync | null = null;
 
   /** 遅延オープン: 生成しただけではファイルを作らない (index.ts を import するテストが
-   *  実 ~/.prontella に times.db を作らないように)。 */
+   *  実 ~/.prontella に timeline.db を作らないように)。 */
   constructor(private readonly file: string) {}
 
   private get db(): DatabaseSync {
@@ -92,7 +92,7 @@ export class TimesStore {
     return this.db.prepare(`SELECT ${COLUMNS} FROM reports WHERE id = ?`).get(id) as unknown as Report;
   }
 
-  /** 新しい順。cwd を渡すとその worktree の分報だけ。 */
+  /** 新しい順。cwd を渡すとその worktree のタイムラインだけ。 */
   list(opts: { cwd?: string; limit?: number } = {}): Report[] {
     const limit = Math.min(Math.max(1, Math.floor(opts.limit ?? DEFAULT_LIMIT)), MAX_LIMIT);
     const rows = opts.cwd
@@ -105,4 +105,19 @@ export class TimesStore {
     this.opened?.close();
     this.opened = null;
   }
+}
+
+/**
+ * DB ファイルの場所。旧称 (times.db) のファイルが残っていれば timeline.db へ改名して引き継ぐ。
+ * WAL の付随ファイル (-wal / -shm) も同じ名前で動かす (片方だけ残すと未反映の書き込みを失う)。
+ */
+export function timelineDbPath(configDir: string): string {
+  const file = path.join(configDir, 'timeline.db');
+  const legacy = path.join(configDir, 'times.db');
+  if (!fs.existsSync(file) && fs.existsSync(legacy)) {
+    for (const ext of ['-wal', '-shm', '']) {
+      if (fs.existsSync(legacy + ext)) fs.renameSync(legacy + ext, file + ext);
+    }
+  }
+  return file;
 }

@@ -12,12 +12,12 @@ import QuickOpenModal from './components/QuickOpenModal';
 import Rail from './components/Rail';
 import ScratchTermModal from './components/ScratchTermModal';
 import TerminalMonitorView from './components/TerminalMonitorView';
-import TimesView from './components/TimesView';
+import TimelineView from './components/TimelineView';
 import VncView from './components/VncView';
 import WorktreeView from './components/WorktreeView';
 import { useMonitorView } from './layout/monitorViewStore';
 import { useScratchTerm } from './layout/scratchTermStore';
-import { useTimesView } from './layout/timesViewStore';
+import { useTimelineView } from './layout/timelineViewStore';
 import { useVncView } from './layout/vncViewStore';
 import { usePageActivity, wirePageActivity } from './lib/pageActivity';
 import { createPollLoop } from './lib/pollLoop';
@@ -48,8 +48,8 @@ export default function App() {
   const setVncActive = useVncView((s) => s.setActive);
   const monitorActive = useMonitorView((s) => s.active);
   const setMonitorActive = useMonitorView((s) => s.setActive);
-  const timesActive = useTimesView((s) => s.active);
-  const setTimesActive = useTimesView((s) => s.setActive);
+  const timelineActive = useTimelineView((s) => s.active);
+  const setTimelineActive = useTimelineView((s) => s.setActive);
   const scratchVisited = useScratchTerm((s) => s.visited);
   const scratchHome = useScratchTerm((s) => s.homeDir);
   const toggleScratch = useScratchTerm((s) => s.toggle);
@@ -146,10 +146,10 @@ export default function App() {
     if (monitorActive && (current || vncActive)) setMonitorActive(false);
   }, [current, vncActive, monitorActive, setMonitorActive]);
 
-  // 分報ビューも同じ規則。優先順位は VNC > モニター > 分報。
+  // タイムラインビューも同じ規則。優先順位は VNC > モニター > タイムライン。
   useEffect(() => {
-    if (timesActive && (current || vncActive || monitorActive)) setTimesActive(false);
-  }, [current, vncActive, monitorActive, timesActive, setTimesActive]);
+    if (timelineActive && (current || vncActive || monitorActive)) setTimelineActive(false);
+  }, [current, vncActive, monitorActive, timelineActive, setTimelineActive]);
 
   const vncVisible = loaded && vncActive && !current;
 
@@ -168,8 +168,8 @@ export default function App() {
           <WorktreeView key={current.worktree.path} repo={current.repo} worktree={current.worktree} />
         ) : vncActive ? null : monitorActive ? (
           <TerminalMonitorView />
-        ) : timesActive ? (
-          <TimesView />
+        ) : timelineActive ? (
+          <TimelineView />
         ) : (
           <DeckView />
         )}

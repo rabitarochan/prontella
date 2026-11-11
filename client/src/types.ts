@@ -280,11 +280,11 @@ export interface TerminalSession {
   lastOutputAt: number;
   statusSince: number;
   activity: AgentActivity | null;
-  /** 分報カードから答えられる要求。SDK は全ての許可要求、PTY は AskUserQuestion / プラン承認だけ */
+  /** タイムラインカードから答えられる要求。SDK は全ての許可要求、PTY は AskUserQuestion / プラン承認だけ */
   requests?: AgentPermissionRequest[];
 }
 
-// 分報。server/times/store.ts の Report と手動同期 (共有型機構がないため)。
+// タイムライン。server/timeline/store.ts の Report と手動同期 (共有型機構がないため)。
 /** instruction = 人の指示 / working = 途中経過 / done = ターン最後の報告 / blocked = 旧データのみ */
 export type ReportState = 'working' | 'done' | 'blocked' | 'instruction';
 export interface Report {

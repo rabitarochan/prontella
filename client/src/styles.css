@@ -4195,9 +4195,9 @@ button.statusbar-item:hover:not(:disabled) {
   color: var(--primary);
 }
 
-/* ---- 分報ビュー (main 全体: TweetDeck 風に worktree ごとのタイムラインを横に並べる) ---- */
+/* ---- タイムラインビュー (main 全体: TweetDeck 風に worktree ごとのタイムラインを横に並べる) ---- */
 
-.times-deck {
+.timeline-deck {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -4206,7 +4206,7 @@ button.statusbar-item:hover:not(:disabled) {
   overflow-x: auto;
   overflow-y: hidden;
 }
-.times-column {
+.timeline-column {
   flex: 0 0 440px;
   /* 既定の min-width: auto だと、幅広の中身 (コードブロック・表・長い URL) がレーンを押し広げる */
   min-width: 0;
@@ -4218,14 +4218,14 @@ button.statusbar-item:hover:not(:disabled) {
   border-radius: calc(var(--radius) + 4px);
   box-shadow: var(--card-shadow);
 }
-.times-column-head {
+.timeline-column-head {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
 }
-.times-column-label {
+.timeline-column-label {
   flex: 1;
   font-weight: 600;
   min-width: 0;
@@ -4239,11 +4239,11 @@ button.statusbar-item:hover:not(:disabled) {
   cursor: pointer;
   text-align: left;
 }
-.times-column-label:hover {
+.timeline-column-label:hover {
   color: var(--primary);
   text-decoration: underline;
 }
-.times-column-pending {
+.timeline-column-pending {
   font-size: 11px;
   font-weight: 600;
   padding: 1px 7px;
@@ -4252,14 +4252,14 @@ button.statusbar-item:hover:not(:disabled) {
   border: 1px solid currentColor;
   white-space: nowrap;
 }
-.times-timeline {
+.timeline-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
 }
-.times-post {
+.timeline-post {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -4268,42 +4268,42 @@ button.statusbar-item:hover:not(:disabled) {
   font-size: 12px;
 }
 /* 完了サマリーは途中の投稿より目立たせる */
-.times-post-done {
+.timeline-post-done {
   font-size: 13px;
   padding: 14px 12px;
   background: color-mix(in srgb, var(--status-blue) 9%, transparent);
   border-left: 3px solid var(--status-blue);
 }
-.times-post-blocked {
+.timeline-post-blocked {
   background: color-mix(in srgb, var(--red) 6%, transparent);
 }
-.times-post-head {
+.timeline-post-head {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.times-state {
+.timeline-state {
   font-size: 11px;
   font-weight: 600;
   padding: 1px 7px;
   border-radius: 999px;
   border: 1px solid currentColor;
 }
-.times-state-working {
+.timeline-state-working {
   color: var(--green);
 }
-.times-state-done {
+.timeline-state-done {
   color: var(--status-blue);
   background: color-mix(in srgb, var(--status-blue) 18%, transparent);
 }
-.times-state-blocked {
+.timeline-state-blocked {
   color: var(--red);
 }
-.times-time {
+.timeline-time {
   color: var(--fg-dim);
   font-size: 11px;
 }
-.times-post-author {
+.timeline-post-author {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -4315,11 +4315,11 @@ button.statusbar-item:hover:not(:disabled) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.times-post-author .codicon {
+.timeline-post-author .codicon {
   font-size: 12px;
   flex: none;
 }
-.times-field-label {
+.timeline-field-label {
   display: block;
   font-size: 10px;
   text-transform: uppercase;
@@ -4327,33 +4327,33 @@ button.statusbar-item:hover:not(:disabled) {
   color: var(--fg-dim);
   margin-bottom: 2px;
 }
-.times-field-text {
+.timeline-field-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.5;
 }
 /* エージェントの本文 (Markdown)。長いものは畳んで「続きを読む」で開く */
-.times-md {
+.timeline-md {
   /* 幅広のコードブロックや表は本文の中で横スクロールさせる */
   overflow-x: auto;
   overflow-wrap: anywhere;
   line-height: 1.5;
 }
 /* 表のセルまで anywhere で折ると、列が単語の途中で 3 文字ずつに割れる。表は自前で横スクロールする */
-.times-md table {
+.timeline-md table {
   overflow-wrap: normal;
 }
 /* チャット用の余白 (16px 28px) はカラム幅には広すぎる */
-.times-md .md-preview-body {
+.timeline-md .md-preview-body {
   padding: 0;
 }
-.times-clamp {
+.timeline-clamp {
   max-height: 12em;
   overflow: hidden;
   mask-image: linear-gradient(to bottom, #000 70%, transparent);
 }
-.times-more,
-.times-restore {
+.timeline-more,
+.timeline-restore {
   align-self: flex-start;
   font-size: 11px;
   padding: 1px 8px;
@@ -4363,12 +4363,12 @@ button.statusbar-item:hover:not(:disabled) {
   color: var(--fg-dim);
   cursor: pointer;
 }
-.times-more:hover,
-.times-restore:hover {
+.timeline-more:hover,
+.timeline-restore:hover {
   color: var(--primary);
   border-color: currentColor;
 }
-.times-instruct {
+.timeline-instruct {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -4376,24 +4376,24 @@ button.statusbar-item:hover:not(:disabled) {
   padding: 8px 10px;
   border-bottom: 1px solid var(--border);
 }
-.times-instruct .chat-input {
+.timeline-instruct .chat-input {
   font-size: 12px;
   min-width: 0;
 }
 /* キーボード (送信キー) と送信を縦に並べ、入力欄の高さに添わせる */
-.times-instruct-actions {
+.timeline-instruct-actions {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   align-self: stretch;
 }
-.times-instruct-error {
+.timeline-instruct-error {
   flex-basis: 100%;
   font-size: 11px;
   color: var(--red);
 }
 /* 入力欄の直下の実行中インジケーター (右上のバッジと同じ色) */
-.times-running {
+.timeline-running {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -4403,50 +4403,50 @@ button.statusbar-item:hover:not(:disabled) {
   color: var(--status-green);
   background: color-mix(in srgb, var(--status-green) 8%, transparent);
 }
-.times-running-waiting {
+.timeline-running-waiting {
   color: var(--status-yellow);
   background: color-mix(in srgb, var(--status-yellow) 10%, transparent);
 }
 /* 判断待ちカード (チャットの許可カード chat-perm-* をそのまま使い、カラム幅に収める) */
-.times-decision {
+.timeline-decision {
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 8px 10px;
   border-bottom: 1px solid var(--border);
 }
-.times-decision .chat-perm-card {
+.timeline-decision .chat-perm-card {
   margin: 0;
   max-width: none;
 }
-.times-decision .chat-perm-body {
+.timeline-decision .chat-perm-body {
   max-height: 160px;
   overflow: auto;
 }
 /* スクロールは chat-perm-body の 1 本だけ (中の pre にも max-height があると二重になる) */
-.times-decision .chat-perm-body .chat-tool-pre {
+.timeline-decision .chat-perm-body .chat-tool-pre {
   max-height: none;
   overflow: visible;
 }
-.times-plan-expand {
+.timeline-plan-expand {
   margin-left: auto;
 }
-.times-plan-preview {
+.timeline-plan-preview {
   font-size: 12px;
   cursor: zoom-in;
 }
 /* プランの拡大ダイアログ: 画面中央に大きく。本文だけスクロール */
-.times-plan-dialog {
+.timeline-plan-dialog {
   max-width: min(960px, calc(100% - 2rem)) !important;
   max-height: 90vh;
   display: flex !important;
   flex-direction: column;
   gap: 12px;
 }
-.times-plan-dialog .chat-perm-title {
+.timeline-plan-dialog .chat-perm-title {
   font-size: 14px;
 }
-.times-plan-body {
+.timeline-plan-body {
   flex: 1;
   min-height: 0;
   max-height: 60vh;
@@ -4457,11 +4457,11 @@ button.statusbar-item:hover:not(:disabled) {
   background: var(--card);
 }
 /* 人間の指示: 送った文面が入力欄から消えて、ここに移る */
-.times-post-instruction {
+.timeline-post-instruction {
   background: color-mix(in srgb, var(--primary) 7%, transparent);
   border-left: 3px solid var(--primary);
 }
-.times-state-instruction {
+.timeline-state-instruction {
   color: var(--primary);
 }
 

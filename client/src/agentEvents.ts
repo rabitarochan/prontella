@@ -7,7 +7,7 @@ import { resolveAgentStatus } from './agentStatus';
 import { useScratchTerm } from './layout/scratchTermStore';
 import { locateSession, normPath } from './sessionLocate';
 import { useDeck } from './store';
-import { useTimes } from './times/timesStore';
+import { useTimeline } from './timeline/timelineStore';
 import type { ActiveRepo, AgentStatus, Report, TerminalSession, Worktree } from './types';
 
 // /ws/events を購読して全セッションのステータスを保持し、
@@ -238,7 +238,7 @@ export function connectAgentEvents(): void {
       } else if (msg.type === 'removed' && typeof msg.id === 'string') {
         handleRemoved(msg.id);
       } else if (msg.type === 'report' && msg.report && typeof msg.report.id === 'number') {
-        useTimes.getState().add(msg.report);
+        useTimeline.getState().add(msg.report);
       }
     },
   });

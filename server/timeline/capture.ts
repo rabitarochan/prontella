@@ -1,8 +1,8 @@
 import fs from 'node:fs';
-import type { Report, ReportOrigin, ReportState, TimesStore } from './store.js';
+import type { Report, ReportOrigin, ReportState, TimelineStore } from './store.js';
 
 /**
- * 分報の機械収集。エージェントに投稿させず、思考の要約と本文を拾う。
+ * タイムラインの機械収集。エージェントに投稿させず、思考の要約と本文を拾う。
  * 出すのは 3 種類: 人の指示 / 各思考ブロックの最初の 1 文 (思考が無ければ本文) / ターン最後の報告。
  *
  * Why (2026-11-10 実測): post_report の自発投稿は 120 ツールのターンでも途中経過 1.4 件、
@@ -13,21 +13,21 @@ import type { Report, ReportOrigin, ReportState, TimesStore } from './store.js';
  *  - PTY: hook ペイロードの transcript_path を tail する (PtyCapture)
  */
 
-export interface TimesDeps {
-  store: TimesStore;
+export interface TimelineDeps {
+  store: TimelineStore;
   onReport: (report: Report) => void;
 }
 
 const TEXT_MAX = 8_000;
 
-export function post(deps: TimesDeps, term: string, origin: ReportOrigin, state: ReportState, text: string): Report {
+export function post(deps: TimelineDeps, term: string, origin: ReportOrigin, state: ReportState, text: string): Report {
   const report = deps.store.insert({ term, ...origin, state, done: text.slice(0, TEXT_MAX) });
   deps.onReport(report);
   return report;
 }
 
 /** ターンが終わったら、最後の途中経過を完了報告に格上げして再配信する。 */
-export function markDone(deps: TimesDeps, id: number): void {
+export function markDone(deps: TimelineDeps, id: number): void {
   const report = deps.store.markDone(id);
   if (report) deps.onReport(report);
 }
@@ -46,7 +46,7 @@ export function firstSentence(thinking: string): string {
 }
 
 /**
- * ターン 1 回ぶんの分報の出し手。SDK チャットと PtyCapture が同じ選別を通す。
+ * ターン 1 回ぶんのタイムラインの出し手。SDK チャットと PtyCapture が同じ選別を通す。
  *
  * Why (2026-11-11 実測): 思考ブロックは「考えている単位」ごとに 1 つ出て、冒頭が観測か結論になっている。
  * 思考の後に続く本文は同じ内容の実況なので出さず、ターン最後の 1 つだけ報告として出す。
@@ -60,7 +60,7 @@ export class TurnReporter {
   /** 途中経過として出した最後の本文。ターンが終わったら done に格上げする */
   private last: number | null = null;
 
-  constructor(private readonly deps: TimesDeps) {}
+  constructor(private readonly deps: TimelineDeps) {}
 
   block(term: string, origin: ReportOrigin, block: Block): void {
     if (block.type === 'thinking') {
@@ -164,12 +164,12 @@ interface Tail {
   reporter: TurnReporter;
 }
 
-/** PTY セッションの分報収集。hook を受けるたびに onHook を呼ぶ。 */
+/** PTY セッションのタイムライン収集。hook を受けるたびに onHook を呼ぶ。 */
 export class PtyCapture {
   private tails = new Map<string, Tail>();
 
   constructor(
-    private readonly deps: TimesDeps,
+    private readonly deps: TimelineDeps,
     /** PTY セッション id → 投稿元と「ターンが終わったか」。消えたセッションは null */
     private readonly session: (term: string) => (ReportOrigin & { idle: boolean }) | null,
     private readonly delayMs = DRAIN_DELAY_MS,

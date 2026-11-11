@@ -3,12 +3,12 @@ import { api } from '../api';
 import { normPath } from '../sessionLocate';
 import type { Report } from '../types';
 
-// 分報ストア。初回は GET /api/times/reports で取り、以後は /ws/events の
+// タイムラインストア。初回は GET /api/timeline/reports で取り、以後は /ws/events の
 // 'report' プッシュ (agentEvents.ts が add を呼ぶ) で先頭に積む。
 
 const MAX_REPORTS = 500;
 
-interface TimesState {
+interface TimelineState {
   /** 新しい順 */
   reports: Report[];
   loaded: boolean;
@@ -16,11 +16,11 @@ interface TimesState {
   add: (report: Report) => void;
 }
 
-export const useTimes = create<TimesState>((set) => ({
+export const useTimeline = create<TimelineState>((set) => ({
   reports: [],
   loaded: false,
   load: async () => {
-    const reports = await api.timesReports();
+    const reports = await api.timelineReports();
     set({ reports, loaded: true });
   },
   // 同じ id が来たら差し替え (途中経過 → 完了報告への格上げの再配信)。新規なら先頭に積む
@@ -31,7 +31,7 @@ export const useTimes = create<TimesState>((set) => ({
     }),
 }));
 
-export interface WorktreeTimes {
+export interface WorktreeTimeline {
   cwd: string;
   /** null = 投稿はまだ無い (生きたセッションだけでできたカラム) */
   latest: Report | null;
@@ -75,8 +75,8 @@ export function splitThreads(history: Report[]): Thread[] {
  * カラムの並びは最初の投稿 / セッション開始が古い順で固定
  * (TweetDeck のように、投稿が来てもカラムが動き回らない)。
  */
-export function groupByWorktree(reports: Report[], live: { cwd: string; since: number }[] = []): WorktreeTimes[] {
-  const groups = new Map<string, WorktreeTimes>();
+export function groupByWorktree(reports: Report[], live: { cwd: string; since: number }[] = []): WorktreeTimeline[] {
+  const groups = new Map<string, WorktreeTimeline>();
   for (const report of reports) {
     const key = normPath(report.cwd);
     const group = groups.get(key);

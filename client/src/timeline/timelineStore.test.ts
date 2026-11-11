@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { Report } from '../types';
-import { groupByWorktree, splitThreads, useTimes } from './timesStore';
+import { groupByWorktree, splitThreads, useTimeline } from './timelineStore';
 
 function report(over: Partial<Report>): Report {
   return { id: 0, term: 't', cwd: 'C:\\w\\a', kind: 'pty', title: 't', ts: 0, state: 'working', done: '', ...over };
 }
 
-describe('useTimes.add', () => {
+describe('useTimeline.add', () => {
   it('新規は先頭に積み、同じ id は差し替える (順は保つ)', () => {
-    useTimes.setState({ reports: [report({ id: 2, ts: 20 }), report({ id: 1, ts: 10 })], loaded: true });
-    useTimes.getState().add(report({ id: 3, ts: 30 }));
-    useTimes.getState().add(report({ id: 1, ts: 10, state: 'done' })); // 途中経過 → 完了報告の格上げ
-    expect(useTimes.getState().reports.map((r) => [r.id, r.state])).toEqual([
+    useTimeline.setState({ reports: [report({ id: 2, ts: 20 }), report({ id: 1, ts: 10 })], loaded: true });
+    useTimeline.getState().add(report({ id: 3, ts: 30 }));
+    useTimeline.getState().add(report({ id: 1, ts: 10, state: 'done' })); // 途中経過 → 完了報告の格上げ
+    expect(useTimeline.getState().reports.map((r) => [r.id, r.state])).toEqual([
       [3, 'working'],
       [2, 'working'],
       [1, 'done'],

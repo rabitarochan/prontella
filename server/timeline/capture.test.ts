@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { firstSentence, PtyCapture, readNewBlocks } from './capture.js';
-import { TimesStore, type Report } from './store.js';
+import { TimelineStore, type Report } from './store.js';
 
 // トランスクリプトの 1 行。形は 2026-11-10 に claude 2.1.322 の実ファイルで確認した
 const line = (over: Record<string, unknown>) => JSON.stringify({ type: 'assistant', timestamp: new Date(2000).toISOString(), ...over }) + '\n';
@@ -62,7 +62,7 @@ describe('PtyCapture', () => {
   const setup = () => {
     vi.useFakeTimers();
     vi.setSystemTime(1000);
-    const store = new TimesStore(':memory:');
+    const store = new TimelineStore(':memory:');
     const session = { cwd: 'C:\\w\\a', kind: 'pty' as const, title: 'Claude', idle: false };
     let alive = true;
     const capture = new PtyCapture({ store, onReport: () => {} }, () => (alive ? session : null), 1000);

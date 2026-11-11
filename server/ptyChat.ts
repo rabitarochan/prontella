@@ -3,7 +3,7 @@ import type { WebSocket } from 'ws';
 import { MAX_EVENTS, capInput, capText, resultText, validAnswers, type AgentChatEvent } from './agentSession.js';
 import type { PtyManager } from './pty.js';
 import { onSessionEvent } from './sessionEvents.js';
-import { readNewRows, type TranscriptRow } from './times/capture.js';
+import { readNewRows, type TranscriptRow } from './timeline/capture.js';
 
 /**
  * CLI パネル: PTY で動く Claude Code (TUI) を、chat (SDK) と同じ /ws/agent のプロトコルで見せる。

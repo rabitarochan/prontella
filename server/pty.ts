@@ -20,8 +20,8 @@ import { broadcastEvent, registerSnapshotProvider } from './sessionEvents.js';
 import { ScreenMirror } from './screenMirror.js';
 import { parseResizeMessage } from './termProtocol.js';
 import { closedByInterrupt, decisionResponse, settlesDecision } from './ptyDecisions.js';
-import { promptBytes } from './times/instruct.js';
-import type { ReportOrigin } from './times/store.js';
+import { promptBytes } from './timeline/instruct.js';
+import type { ReportOrigin } from './timeline/store.js';
 
 export type AgentStatus = 'busy' | 'waiting' | 'idle' | 'shell';
 
@@ -105,7 +105,7 @@ export interface AgentActivity {
   backgroundTask: boolean;
 }
 
-/** SDK セッションが回答待ちにしている許可要求 / AskUserQuestion (分報カードから答えるために /ws/events にも載せる)。 */
+/** SDK セッションが回答待ちにしている許可要求 / AskUserQuestion (タイムラインカードから答えるために /ws/events にも載せる)。 */
 export interface SessionRequest {
   requestId: string;
   tool: string;
@@ -173,7 +173,7 @@ interface Session {
   /** hook を 1 度でも受けたら生える。非 null = このセッションは hook が権威。 */
   hook: ClaudeHookState | null;
   activityTimer: NodeJS.Timeout | null;
-  /** 保留中の PermissionRequest hook。GUI のカード (分報 / CLI パネル) から答える */
+  /** 保留中の PermissionRequest hook。GUI のカード (タイムライン / CLI パネル) から答える */
   decisions: Map<string, { tool: string; input: unknown; suggestions: unknown; respond: (body: object) => void }>;
 }
 
@@ -555,7 +555,7 @@ export class PtyManager {
   }
 
   /**
-   * AskUserQuestion / ExitPlanMode の PermissionRequest hook を保留し、分報カードに出す。
+   * AskUserQuestion / ExitPlanMode の PermissionRequest hook を保留し、タイムラインカードに出す。
    * 保留しない (対象外・未知の term) なら null — 呼び出し側は空の応答を返す。
    * 戻り値は「接続が切れた (端末側で Esc)」ときに呼ぶ取り消し関数。
    */
@@ -594,7 +594,7 @@ export class PtyManager {
     return true;
   }
 
-  /** 分報カードからの回答。保留中の hook に応答して決着させる。未知の要求は false。 */
+  /** タイムラインカードからの回答。保留中の hook に応答して決着させる。未知の要求は false。 */
   resolveDecision(
     id: string,
     requestId: string,
@@ -678,7 +678,7 @@ export class PtyManager {
     return session && !session.exited ? this.toInfo(session) : null;
   }
 
-  /** 分報の収集 (times/capture.ts) 用: 投稿元と「ターンが終わったか」。未知の id は null。
+  /** タイムラインの収集 (timeline/capture.ts) 用: 投稿元と「ターンが終わったか」。未知の id は null。
    *  最後の本文の直後に Claude が終了した (shell に戻った) 場合も、ターンは終わっている。 */
   originOf(id: string): (ReportOrigin & { idle: boolean }) | null {
     const session = this.sessions.get(id);

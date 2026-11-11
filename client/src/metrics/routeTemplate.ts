@@ -8,7 +8,7 @@
  */
 
 /** 可変セグメントを持つプレフィックス。この直後の 1 セグメントを :id にする。 */
-const ID_AFTER = ['/api/repos', '/api/terminals', '/api/agents/resumable', '/api/times/reports'] as const;
+const ID_AFTER = ['/api/repos', '/api/terminals', '/api/agents/resumable', '/api/timeline/reports'] as const;
 /** `/api/repos/order` のように、可変に見えて固定のセグメント。 */
 const FIXED_AFTER_REPOS = new Set(['order']);
 

@@ -23,7 +23,7 @@ import { DECISION_TIMEOUT_SEC } from './ptyDecisions.js';
 // 旧名からの移行を 1 箇所に閉じ込めるため、ディレクトリーは config.ts の解決結果を使う。
 const ASSET_DIR = CONFIG_DIR;
 const SETTINGS_PATH = path.join(ASSET_DIR, 'hook-settings.json');
-/** 旧実装の資材 (転送スクリプト / 分報 post_report 用の MCP 設定)。もう誰も読まないので起動時に掃除する。 */
+/** 旧実装の資材 (転送スクリプト / タイムライン post_report 用の MCP 設定)。もう誰も読まないので起動時に掃除する。 */
 const LEGACY_PATHS = [path.join(ASSET_DIR, 'deck-hook.mjs'), path.join(ASSET_DIR, 'mcp-config.json')];
 
 /** hook が deck の応答を待つ上限 (秒)。ローカル往復なので短くてよい。 */
@@ -130,7 +130,7 @@ export function warnIfHooksBlocked(port: number, warn: (message: string) => void
   else if (!allowed('/api/agent-decisions')) {
     warn(
       `~/.claude/settings.json の allowedHttpHookUrls が http://127.0.0.1:${port}/api/agent-decisions を許可していません。` +
-        'CLI セッションの質問・プラン承認は分報から答えられず、ターミナルでの回答になります。',
+        'CLI セッションの質問・プラン承認はタイムラインから答えられず、ターミナルでの回答になります。',
     );
   }
   const envVars = config.allowedEnvVars;

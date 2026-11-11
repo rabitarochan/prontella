@@ -1,8 +1,8 @@
 import { useLang, useT } from '../i18n';
-import { enterMonitor, enterTimes, enterVnc, exitMonitor, exitTimes, exitVnc } from '../layout/mainMode';
+import { enterMonitor, enterTimeline, enterVnc, exitMonitor, exitTimeline, exitVnc } from '../layout/mainMode';
 import { useMonitorView } from '../layout/monitorViewStore';
 import { useScratchTerm } from '../layout/scratchTermStore';
-import { useTimesView } from '../layout/timesViewStore';
+import { useTimelineView } from '../layout/timelineViewStore';
 import { useVncView } from '../layout/vncViewStore';
 import { useMetricsConfig } from '../metrics';
 import { useDeck } from '../store';
@@ -22,7 +22,7 @@ export default function Rail({ onOpenPalette }: { onOpenPalette: () => void }) {
   const setLang = useLang((s) => s.setLang);
   const vncActive = useVncView((s) => s.active);
   const monitorActive = useMonitorView((s) => s.active);
-  const timesActive = useTimesView((s) => s.active);
+  const timelineActive = useTimelineView((s) => s.active);
   const scratchOpen = useScratchTerm((s) => s.open);
   const toggleScratch = useScratchTerm((s) => s.toggle);
   const metricsTier = useMetricsConfig((s) => s.tier);
@@ -49,9 +49,9 @@ export default function Rail({ onOpenPalette }: { onOpenPalette: () => void }) {
             <span className="codicon codicon-multiple-windows" />
           </button>
           <button
-            className={`icon-btn${timesActive ? ' monitor-btn-active' : ''}`}
-            title={t('times.railTooltip')}
-            onClick={() => (timesActive ? exitTimes() : enterTimes())}
+            className={`icon-btn${timelineActive ? ' monitor-btn-active' : ''}`}
+            title={t('timeline.railTooltip')}
+            onClick={() => (timelineActive ? exitTimeline() : enterTimeline())}
           >
             <span className="codicon codicon-comment-discussion" />
           </button>

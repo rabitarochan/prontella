@@ -16,8 +16,8 @@ import { CONFIG_DIR, writeJsonAtomic } from './config.js';
 import { metrics } from './metrics/index.js';
 import { normalizePath, type AgentStatus, type SessionInfo } from './pty.js';
 import { broadcastEvent, registerSnapshotProvider } from './sessionEvents.js';
-import { post, TurnReporter, type TimesDeps } from './times/capture.js';
-import type { ReportOrigin } from './times/store.js';
+import { post, TurnReporter, type TimelineDeps } from './timeline/capture.js';
+import type { ReportOrigin } from './timeline/store.js';
 
 /**
  * Agent SDK ベースのセッション ('chat' タイルビューのバックエンド)。
@@ -226,7 +226,7 @@ interface AgentSession {
   live: { text: string; thinking: string };
   /** 自分が送った指示の uuid。--replay-user-messages の戻りを、リモート発の指示と区別する */
   sentUuids: Set<string>;
-  /** 分報: このターンの思考・本文の選別 (server/times/capture.ts) */
+  /** タイムライン: このターンの思考・本文の選別 (server/timeline/capture.ts) */
   reporter: TurnReporter;
   /** system/init から得たセッションメタ (snapshot と 'meta' で配布) */
   meta: {
@@ -287,7 +287,7 @@ function countSdkMessage(type: string): void {
 export class AgentSessionManager {
   private sessions = new Map<string, AgentSession>();
 
-  constructor(private readonly times: TimesDeps) {
+  constructor(private readonly timeline: TimelineDeps) {
     registerSnapshotProvider(() => this.list());
     // 判定は実際に SDK へ渡す env (terminalEnv) で行う。process.env を見ると
     // deck の起動元にだけ設定された鍵を誤検知/見落としする。
@@ -332,7 +332,7 @@ export class AgentSessionManager {
       events: resume ? [...resume.events] : [],
       live: { text: '', thinking: '' },
       sentUuids: new Set(),
-      reporter: new TurnReporter(this.times),
+      reporter: new TurnReporter(this.timeline),
       meta: { model: null, permissionMode: null, effort: null, thinking: true, remoteUrl: null },
       stats: { contextTokens: null, contextWindow: null },
       subagents: new Map(),
@@ -466,7 +466,7 @@ export class AgentSessionManager {
     return all.filter((s) => normalizePath(s.cwd) === target);
   }
 
-  /** 分報カードからの回答。/ws/agent と同じ resolvePermission に流す (mode はプラン承認時の後続モード)。未知の要求は false。 */
+  /** タイムラインカードからの回答。/ws/agent と同じ resolvePermission に流す (mode はプラン承認時の後続モード)。未知の要求は false。 */
   resolveById(
     id: string,
     requestId: string,
@@ -481,7 +481,7 @@ export class AgentSessionManager {
     return true;
   }
 
-  /** 分報カードからの指示。idle のときだけ受け付ける (ターン中は false)。 */
+  /** タイムラインカードからの指示。idle のときだけ受け付ける (ターン中は false)。 */
   promptById(id: string, text: string): boolean {
     const session = this.sessions.get(id);
     if (!session || session.exited || session.status !== 'idle') return false;
@@ -741,8 +741,8 @@ export class AgentSessionManager {
       ...(images ? { images } : {}),
       ts: Date.now(),
     });
-    // 分報: 指示と、以後の本文 (handleMessage) を機械的に流す (server/times/capture.ts)
-    if (text.trim()) post(this.times, session.id, this.origin(session), 'instruction', text.trim());
+    // タイムライン: 指示と、以後の本文 (handleMessage) を機械的に流す (server/timeline/capture.ts)
+    if (text.trim()) post(this.timeline, session.id, this.origin(session), 'instruction', text.trim());
     session.reporter.reset();
     this.setStatus(session, 'busy');
     session.turnStartedAt = Date.now();

@@ -1,14 +1,27 @@
 import { create } from 'zustand';
 import { loadPref, savePref } from '../agentEvents';
 
-// 分報ビュー (全 worktree の分報カードを main 全体に並べる) のモード管理。
+// タイムラインビュー (全 worktree のタイムラインカードを main 全体に並べる) のモード管理。
 // monitorViewStore と同じ流儀: visited は持たず、永続化は sessionStorage (ウィンドウ単位)。
 // 片付けたレーンと絞り込みは localStorage (ウィンドウをまたいで残す)。
 // shortcut: ブラウザーごとの保存で端末間は同期しない。複数端末で使い始めたらサーバーへ移す
 
-const ACTIVE_KEY = 'prontella.timesActive';
-const DISMISSED_KEY = 'prontella.times.dismissed';
-const ACTIVE_ONLY_KEY = 'prontella.times.activeOnly';
+const ACTIVE_KEY = 'prontella.timelineActive';
+const DISMISSED_KEY = 'prontella.timeline.dismissed';
+const ACTIVE_ONLY_KEY = 'prontella.timeline.activeOnly';
+
+// 旧称 (times) のキーで保存された設定を引き継ぐ (片付けたレーンが改名で全部戻らないように)
+try {
+  for (const key of [DISMISSED_KEY, ACTIVE_ONLY_KEY]) {
+    const legacy = key.replace('.timeline.', '.times.');
+    const value = localStorage.getItem(legacy);
+    if (value === null) continue;
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+    localStorage.removeItem(legacy);
+  }
+} catch {
+  // private mode etc.
+}
 
 function detectActive(): boolean {
   try {
@@ -36,7 +49,7 @@ function saveDismissed(dismissed: Record<string, number>): Record<string, number
   return dismissed;
 }
 
-interface TimesViewState {
+interface TimelineViewState {
   active: boolean;
   setActive: (active: boolean) => void;
   /** 片付けたレーン: 正規化した cwd → 片付けた時刻。それより新しい投稿が来たら再び出す */
@@ -48,7 +61,7 @@ interface TimesViewState {
   setActiveOnly: (activeOnly: boolean) => void;
 }
 
-export const useTimesView = create<TimesViewState>((set) => ({
+export const useTimelineView = create<TimelineViewState>((set) => ({
   active: detectActive(),
   setActive: (active) => {
     try {

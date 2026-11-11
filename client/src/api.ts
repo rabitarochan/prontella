@@ -316,12 +316,12 @@ export const api = {
   discardAgentRecord: (deckId: string) =>
     post<{ ok: boolean }>(`/api/agents/resumable/${deckId}/discard`, {}),
   killTerminal: (id: string) => post<{ ok: boolean }>(`/api/terminals/${id}/kill`, {}),
-  // 分報 (新しい順)。以後の追加は /ws/events の 'report' で届く
-  timesReports: (limit = 500) => request<Report[]>(`/api/times/reports?limit=${limit}`),
-  // 分報カードから次の指示を送る。idle のセッションが無ければ chat セッションを起こす (409 = 実行中)
+  // タイムライン (新しい順)。以後の追加は /ws/events の 'report' で届く
+  timelineReports: (limit = 500) => request<Report[]>(`/api/timeline/reports?limit=${limit}`),
+  // タイムラインカードから次の指示を送る。idle のセッションが無ければ chat セッションを起こす (409 = 実行中)
   instruct: (cwd: string, text: string) =>
-    post<{ session: TerminalSession; created: boolean }>('/api/times/instruct', { cwd, text }),
-  // 分報カードから chat セッションの許可要求 / AskUserQuestion に答える (404 = 処理済み)
+    post<{ session: TerminalSession; created: boolean }>('/api/timeline/instruct', { cwd, text }),
+  // タイムラインカードから chat セッションの許可要求 / AskUserQuestion に答える (404 = 処理済み)
   answerRequest: (
     session: string,
     requestId: string,

@@ -16,9 +16,9 @@ import { PtyManager, aggregateStatus, conptyMode, homeDir, normalizePath, type S
 import { ensureHookAssets, warnIfHooksBlocked } from './hooks.js';
 import { AgentSessionManager, validAnswers } from './agentSession.js';
 import { attachEvents, broadcastEvent, eventsSocketCount } from './sessionEvents.js';
-import { TimesStore } from './times/store.js';
-import { pickTarget } from './times/instruct.js';
-import { PtyCapture, type TimesDeps } from './times/capture.js';
+import { TimelineStore, timelineDbPath } from './timeline/store.js';
+import { pickTarget } from './timeline/instruct.js';
+import { PtyCapture, type TimelineDeps } from './timeline/capture.js';
 import { PtyChat } from './ptyChat.js';
 import { createSnapshotCache, type SnapshotCache } from './reposSnapshot.js';
 import { getUsage } from './usage.js';
@@ -123,15 +123,15 @@ app.use((req, res, next) => {
 warmTerminalEnv();
 
 const ptyManager = new PtyManager(PORT);
-const timesStore = new TimesStore(path.join(config.CONFIG_DIR, 'times.db'));
-// 分報の保存と配信。PTY (トランスクリプトの tail) と SDK チャット (メッセージ直取り) が共有する
-const times: TimesDeps = {
-  store: timesStore,
+const timelineStore = new TimelineStore(timelineDbPath(config.CONFIG_DIR));
+// タイムラインの保存と配信。PTY (トランスクリプトの tail) と SDK チャット (メッセージ直取り) が共有する
+const timeline: TimelineDeps = {
+  store: timelineStore,
   onReport: (report) => broadcastEvent({ type: 'report', report }),
 };
-const ptyCapture = new PtyCapture(times, (term) => ptyManager.originOf(term));
+const ptyCapture = new PtyCapture(timeline, (term) => ptyManager.originOf(term));
 const ptyChat = new PtyChat(ptyManager);
-const agentManager = new AgentSessionManager(times);
+const agentManager = new AgentSessionManager(timeline);
 
 // 言語サーバー設定は接続/起動のたびに config.json を読む (vnc と同じ: 破損時は既定値で続行)。
 let warnedLspConfig = false;
@@ -1626,7 +1626,7 @@ app.post('/api/agents', asyncHandler(async (req, res) => {
   res.json(agentManager.create(cwd));
 }));
 
-// 分報カードからの許可要求 / AskUserQuestion への回答 (/ws/agent の 'permission' と同じ経路)。
+// タイムラインカードからの許可要求 / AskUserQuestion への回答 (/ws/agent の 'permission' と同じ経路)。
 // 既に答えられた・セッションが消えた要求は 404 (カード側はそれで消えるだけ)
 app.post('/api/agents/permission', asyncHandler(async (req, res) => {
   const { session, requestId, decision, mode, message } = req.body as Record<string, unknown>;
@@ -1678,20 +1678,20 @@ app.post('/api/agent-events', asyncHandler(async (req, res) => {
   });
   const applied = term ? ptyManager.applyHookEvent(term, body) : false;
   if (!applied) metrics.count('hook.unknownTerm');
-  // 分報: Prontella 管理下のセッションの指示と本文を拾う (server/times/capture.ts)。
-  // 分報の都合で hook を失敗させない
+  // タイムライン: Prontella 管理下のセッションの指示と本文を拾う (server/timeline/capture.ts)。
+  // タイムラインの都合で hook を失敗させない
   if (applied) {
     try {
       ptyCapture.onHook(term, body);
       ptyChat.onHook(term, body);
     } catch (err) {
-      console.warn('[prontella] times capture failed:', err);
+      console.warn('[prontella] timeline capture failed:', err);
     }
   }
   res.json({});
 }));
 
-// CLI (PTY) の AskUserQuestion / ExitPlanMode を分報カードから答えるための受け口。
+// CLI (PTY) の AskUserQuestion / ExitPlanMode をタイムラインカードから答えるための受け口。
 // PermissionRequest hook を**応答せずに保留**し、/api/agents/permission の回答で決着させる
 // (server/ptyDecisions.ts)。保留中も端末のダイアログは出ているので、端末で答えてもよい。
 // 対象外・未知の term は即座に空で返す (= 端末のダイアログだけになる)。
@@ -1705,18 +1705,18 @@ app.post('/api/agent-decisions', (req, res) => {
   res.on('close', cancel);
 });
 
-// ---- times (分報) ------------------------------------------------------------
+// ---- timeline (タイムライン) ------------------------------------------------------------
 
-app.get('/api/times/reports', (req, res) => {
+app.get('/api/timeline/reports', (req, res) => {
   const cwd = typeof req.query.cwd === 'string' ? req.query.cwd : undefined;
   const limit = Number(req.query.limit);
-  res.json(timesStore.list({ cwd, limit: Number.isFinite(limit) ? limit : undefined }));
+  res.json(timelineStore.list({ cwd, limit: Number.isFinite(limit) ? limit : undefined }));
 });
 
-// 分報カードからの「次の指示」。その worktree の idle セッション (session 指定があればそれ) に
+// タイムラインカードからの「次の指示」。その worktree の idle セッション (session 指定があればそれ) に
 // 送り、生きたセッションが無ければ chat (SDK) を起こして送る。生きているが全部実行中なら 409
 // (キューは持たない)。送った指示は、受けたセッション側の収集がタイムラインに載せる。
-app.post('/api/times/instruct', asyncHandler(async (req, res) => {
+app.post('/api/timeline/instruct', asyncHandler(async (req, res) => {
   const cwd = String(req.body.cwd ?? '');
   const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
   if (!text) {

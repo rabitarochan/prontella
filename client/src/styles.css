@@ -732,9 +732,10 @@ textarea:focus {
 .card:hover {
   border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
 }
-/* 作業中 = 青 / 待機中 (終わった) = 緑。StatusBadge と同じ対応 */
+/* 作業中と確認待ち = 黄 / 待機中 (終わった) = 緑。StatusBadge と同じ対応。
+   黄色の 2 つはカード内のバッジ (回る輪 / 点滅する点) で見分ける */
 .card-busy {
-  border-left: 3px solid var(--blue);
+  border-left: 3px solid var(--yellow);
 }
 .card-waiting {
   border-left: 3px solid var(--yellow);
@@ -4489,7 +4490,7 @@ button.statusbar-item:hover:not(:disabled) {
   border: 1px solid currentColor;
 }
 .timeline-state-working {
-  color: var(--status-blue);
+  color: var(--status-yellow);
 }
 .timeline-state-done {
   color: var(--status-green);
@@ -4596,7 +4597,8 @@ button.statusbar-item:hover:not(:disabled) {
   font-size: 11px;
   color: var(--red);
 }
-/* 入力欄の直下の実行中インジケーター (右上のバッジと同じ色) */
+/* 入力欄の直下の実行中インジケーター (右上のバッジと同じ色)。
+   作業中も確認待ちも黄色で、作業中は回るアイコン、確認待ちはベルで見分ける */
 .timeline-running {
   display: flex;
   align-items: center;
@@ -4604,10 +4606,6 @@ button.statusbar-item:hover:not(:disabled) {
   padding: 6px 12px;
   font-size: 12px;
   border-bottom: 1px solid var(--border);
-  color: var(--status-blue);
-  background: color-mix(in srgb, var(--status-blue) 8%, transparent);
-}
-.timeline-running-waiting {
   color: var(--status-yellow);
   background: color-mix(in srgb, var(--status-yellow) 10%, transparent);
 }

@@ -732,14 +732,15 @@ textarea:focus {
 .card:hover {
   border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
 }
+/* 作業中 = 青 / 待機中 (終わった) = 緑。StatusBadge と同じ対応 */
 .card-busy {
-  border-left: 3px solid var(--green);
+  border-left: 3px solid var(--blue);
 }
 .card-waiting {
   border-left: 3px solid var(--yellow);
 }
 .card-idle {
-  border-left: 3px solid var(--blue);
+  border-left: 3px solid var(--green);
 }
 .card-head {
   display: flex;
@@ -3842,7 +3843,7 @@ button.statusbar-item:hover:not(:disabled) {
   animation: pulse 0.6s ease-in-out infinite;
 }
 .bell-dot-idle {
-  background: var(--blue);
+  background: var(--green);
 }
 .bell-item-label {
   flex: 1;
@@ -4469,8 +4470,8 @@ button.statusbar-item:hover:not(:disabled) {
 .timeline-post-done {
   font-size: 13px;
   padding: 14px 12px;
-  background: color-mix(in srgb, var(--status-blue) 9%, transparent);
-  border-left: 3px solid var(--status-blue);
+  background: color-mix(in srgb, var(--status-green) 9%, transparent);
+  border-left: 3px solid var(--status-green);
 }
 .timeline-post-blocked {
   background: color-mix(in srgb, var(--red) 6%, transparent);
@@ -4488,11 +4489,11 @@ button.statusbar-item:hover:not(:disabled) {
   border: 1px solid currentColor;
 }
 .timeline-state-working {
-  color: var(--green);
+  color: var(--status-blue);
 }
 .timeline-state-done {
-  color: var(--status-blue);
-  background: color-mix(in srgb, var(--status-blue) 18%, transparent);
+  color: var(--status-green);
+  background: color-mix(in srgb, var(--status-green) 18%, transparent);
 }
 .timeline-state-blocked {
   color: var(--red);
@@ -4603,8 +4604,8 @@ button.statusbar-item:hover:not(:disabled) {
   padding: 6px 12px;
   font-size: 12px;
   border-bottom: 1px solid var(--border);
-  color: var(--status-green);
-  background: color-mix(in srgb, var(--status-green) 8%, transparent);
+  color: var(--status-blue);
+  background: color-mix(in srgb, var(--status-blue) 8%, transparent);
 }
 .timeline-running-waiting {
   color: var(--status-yellow);

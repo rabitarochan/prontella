@@ -3,12 +3,14 @@ import { cn } from '@/lib/utils';
 import { useT, type StringKey } from '../i18n';
 import type { AgentStatus } from '../types';
 
-// 色はステータストークン (--status-*)。busy/waiting のドット点滅は Tailwind の
-// animate-pulse に duration 上書き (旧 CSS: busy 1.2s / waiting 0.6s) で再現する。
+// 色はステータストークン (--status-*)。作業中 (busy) = 青 / 終わって待機中 (idle) = 緑。
+// 同じ対応をデッキのカード・ベル・タイムラインも使う (styles.css の .card-* / .bell-dot-* / .timeline-*)。
+// busy/waiting のドット点滅は Tailwind の animate-pulse に duration 上書き
+// (旧 CSS: busy 1.2s / waiting 0.6s) で再現する。
 const LABELS: Record<AgentStatus, { key: StringKey; className: string; dotClassName?: string }> = {
   busy: {
     key: 'status.busy',
-    className: 'border-[var(--status-green)] text-[var(--status-green)]',
+    className: 'border-[var(--status-blue)] text-[var(--status-blue)]',
     dotClassName: 'animate-pulse [animation-duration:1.2s]',
   },
   waiting: {
@@ -18,7 +20,7 @@ const LABELS: Record<AgentStatus, { key: StringKey; className: string; dotClassN
   },
   // idle の枠線色は明示する (既定 border-color が --border になったため。
   // busy/waiting と同じく「枠もステータス色」の従来の見た目を維持)
-  idle: { key: 'status.idle', className: 'border-[var(--status-blue)] text-[var(--status-blue)]' },
+  idle: { key: 'status.idle', className: 'border-[var(--status-green)] text-[var(--status-green)]' },
   shell: { key: 'status.shell', className: 'text-muted-foreground' },
   none: { key: 'status.none', className: 'text-muted-foreground opacity-60' },
 };

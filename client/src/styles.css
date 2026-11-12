@@ -4545,9 +4545,14 @@ button.statusbar-item:hover:not(:disabled) {
 .timeline-md .md-preview-body {
   padding: 0;
 }
-.timeline-clamp {
+/* 畳んだ高さ。人の指示は実寸で長さを測るので、はみ出すと分かる前から高さだけ抑える (-probe)。
+   下端のぼかしは、畳むと決まったものにだけ掛ける */
+.timeline-clamp,
+.timeline-clamp-probe {
   max-height: 12em;
   overflow: hidden;
+}
+.timeline-clamp {
   mask-image: linear-gradient(to bottom, #000 70%, transparent);
 }
 .timeline-more,

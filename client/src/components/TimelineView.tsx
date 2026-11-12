@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, Keyboard } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -252,11 +252,48 @@ function InstructBox({ cwd }: { cwd: string }) {
 /** これより長い本文は畳んで出す (完了報告は 90 パーセンタイルで 1,300 文字を超える) */
 const LONG_TEXT = 600;
 
+/**
+ * 人の指示。打ったままの文字列で、縦に長ければ畳む。
+ * エージェントの本文と違って文字数では決めない — 貼り付けたログや箇条書きは短い行が何十行も
+ * 続くので、文字数は少ないのに縦に長い。畳んだ高さからはみ出しているかを実寸で測る。
+ */
+function InstructionBody({ text }: { text: string }) {
+  const t = useT();
+  const ref = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    // 開いているあいだは畳んだ高さが無いので測れない。開けたのは長かったからなので long は据え置く
+    if (!el || open) return;
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    // 幅や文字の大きさが後から変わったら測り直す
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [open, text]);
+
+  return (
+    <>
+      <div ref={ref} className={`timeline-field-text ${open ? '' : long ? 'timeline-clamp' : 'timeline-clamp-probe'}`}>
+        {text}
+      </div>
+      {long && (
+        <button className="timeline-more" onClick={() => setOpen(!open)}>
+          {t(open ? 'timeline.less' : 'timeline.more')}
+        </button>
+      )}
+    </>
+  );
+}
+
 /** 投稿の本文。エージェントの文は Markdown、人の指示は打ったままの文字列。 */
 function PostBody({ r }: { r: Report }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  if (r.state === 'instruction') return <div className="timeline-field-text">{r.done}</div>;
+  if (r.state === 'instruction') return <InstructionBody text={r.done} />;
   const long = r.done.length > LONG_TEXT;
   return (
     <>

@@ -1,6 +1,6 @@
 ---
 name: pj-client-ui-state
-description: prontella のクライアント(React / Monaco / xterm / react-arborist / react-resizable-panels)で、再レンダーや状態の寿命(再マウント・ポータル・DOM 移動で死ぬ中身)、タイルや分割レイアウト、WebSocket 接続の生死と調停、設定(.editorconfig 等)の適用に触れるときの落とし穴と切り分け手順。エディター・ファイルツリー・ステータスバー・保存経路・ターミナル・タイル分割・埋め込み iframe を変更する実装/調査タスクを委任するとき、brief の References にこのファイルのパスを入れる。
+description: prontella のクライアント(React / Monaco / xterm / react-arborist / react-resizable-panels)で、再レンダーや状態の寿命(再マウント・ポータル・DOM 移動で死ぬ中身)、タイルや分割レイアウト、リストのドラッグ & ドロップ並び替え、WebSocket 接続の生死と調停、設定(.editorconfig 等)の適用に触れるときの落とし穴と切り分け手順。エディター・ファイルツリー・ステータスバー・保存経路・ターミナル・タイル分割・埋め込み iframe を変更する実装/調査タスクを委任するとき、brief の References にこのファイルのパスを入れる。
 ---
 
 # pj-client-ui-state — クライアント状態・再レンダー・設定適用の定石(prontella)
@@ -466,3 +466,26 @@ description: prontella のクライアント(React / Monaco / xterm / react-arbo
   `${leafId}-conflict/${path}` と `${leafId}/${path}` で URI を分けているので、同じファイルを
   両方で同時に開くのが最も厳しい対照になる。隠れたタブ (`display:none`) で数えると Monaco が
   そもそも描画しないので**必ず 0 になり偽の PASS** が出る (2026-09-17 実測。pj-isolated-verify 罠 29)
+
+## 24. 縦リストの DnD は行ではなく一覧全体で受け、最近傍の候補へ寄せる
+
+- **症状**: サイドバーの並び替えが「できたりできなかったり」する。線が出たまま離しても
+  何も起きない
+- **機構**: 落とし先を個々の行(repo 名の行)の `onDragOver` / `onDrop` に付けていた。
+  HTML5 DnD は **dragover で `preventDefault()` した要素の上でしか drop が発火しない**ので、
+  worktree 行・カード間の隙間・一覧末尾の余白はすべて「落とせない場所」になる。
+  worktree が増えてカードが高くなるほど、落とせる面積の比率が下がる。
+  ⚠ 旧実装の症状は**ユーザー報告 + コード読解からの推定**で、修正前の再現測定はしていない
+- **打ち手**: リスナーは一覧コンテナー 1 箇所(`Sidebar.tsx` の `.sidebar-list`)。候補要素に
+  `data-drop` を付け、矩形を列挙して**ポインターの y に最も近い候補**を選ぶ
+  (`repoSections.ts` の `nearestRect`。高さ 0 = `display:none` 配下は候補にしない)。
+  落とせない組み合わせでだけ `preventDefault` を呼ばない(ブラウザーが不可カーソルを出す)。
+  dragleave は子要素間の移動でも発火するので、`relatedTarget` が一覧の中なら無視する
+- **判定は純関数へ出して突合する**(§0): 「どこへ落ちるか」(`nearestRect`)と「落ちたら
+  何が起きるか」(`planRepoMove`)を `.ts` に置き、後者は**クライアントの楽観更新とサーバーの
+  適用結果を全組み合わせで突き合わせる**(`server/repoGroups.test.ts`、260 通り)。この突合が
+  実バグを 1 件捕まえた — 「落としても変わらない」を平坦な id 順の比較で決めると、間に
+  別グループが挟まる移動を誤判定する。**noop は保存形式ではなく見た目のレイアウトで比べる**
+- **検証**: 合成 DragEvent(`pj-isolated-verify` 手順 5)の `clientY` を**行の外**
+  (worktree 行・カードの隙間・末尾の余白)に置いて撃つ。行の中心だけを狙うと旧実装でも
+  通るので、修正の効き目を測れない。実マウスでのドラッグは未検証(2026-11-11 時点)

@@ -84,6 +84,23 @@ export default function TileWorkspace({
           />
         </div>
       )}
+      {visited.has('cli') && (
+        <div className="tile-view" style={{ display: leaf.view === 'cli' ? undefined : 'none' }}>
+          {/* CLI (PTY) の Claude をチャット画面で見せる。同じセッションは term ビューにも TUI として出る */}
+          <ChatPanel
+            cli
+            leafId={leaf.id}
+            root={worktree.path}
+            sessions={sessions}
+            ownedIds={leaf.sessions.filter((id) => sessionKind(id) !== 'sdk' && sessions?.some((s) => s.id === id && s.claudeDetected))}
+            activeId={leaf.activeSession}
+            visible={leaf.view === 'cli'}
+            onActivate={(id) => actions.setActiveSession(leaf.id, id)}
+            onCloseTab={(id) => actions.closeSessionTab(leaf.id, id)}
+            create={() => actions.openTerminal('claude', leaf.id, 'cli')}
+          />
+        </div>
+      )}
       {visited.has('debug') && (
         <div className="tile-view" style={{ display: leaf.view === 'debug' ? undefined : 'none' }}>
           <DebugTab root={worktree.path} leafId={leaf.id} visible={leaf.view === 'debug'} />

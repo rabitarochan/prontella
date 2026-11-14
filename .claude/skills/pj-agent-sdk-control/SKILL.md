@@ -5,10 +5,13 @@ description: >
   usage_EXPERIMENTAL_* 等、プロンプトを送らずに Query から引くデータ) を使って
   サーバー側に機能を足すときの定石。Query の寿命設計 (常駐 1 本 + single-flight +
   TTL)、EXPERIMENTAL API の縮退規律、型定義より広い実ペイロードの扱い、実資格情報が
-  要る機能の検証の切り分けまで。@anthropic-ai/claude-agent-sdk / query() / Query /
-  usage / rate limit / 使用量 / supportedModels / supportedCommands / control request /
-  sdk.d.ts に触る実装・調査タスクを委任するとき、brief の References にこのファイルの
-  パスを入れる。
+  要る機能の検証の切り分けまで。加えて Query の options で叩いて初めて分かった型
+  (hooks の SessionStart は SDK で発火しない / allowedTools は canUseTool を影にする /
+  createSdkMcpServer の alwaysLoad / 許可要求のグローバル配信)。
+  @anthropic-ai/claude-agent-sdk / query() / Query / usage / rate limit / 使用量 /
+  supportedModels / supportedCommands / control request / sdk.d.ts / options.hooks /
+  UserPromptSubmit / mcpServers / createSdkMcpServer / canUseTool / allowedTools に触る
+  実装・調査タスクを委任するとき、brief の References にこのファイルのパスを入れる。
 ---
 
 # pj-agent-sdk-control — Agent SDK の control request で機能を作る定石(prontella)
@@ -104,3 +107,55 @@ prontella が Claude から情報を得る経路は 2 つあり、**設計上の
   正常系と縮退系を 1 つの環境で両方踏める
 - **合成ペイロードを自分で書かない** — ①で得た実物を貼る。型定義から想像して書くと、
   §3 の「型より広い」も「2 段階の null」も再現できず、検証が素通りする
+- **①で `AgentSessionManager` ごと起こすとき** (`vt/times-01/sdk-probe3.ts` が例): 偽 WebSocket には
+  `send` / `on` に加えて **`close()` が要る** (kill 時の pump が呼び、無いと TypeError で落ちて結果が
+  出ない)。`schedulePersist` が**実 `~/.prontella/agent-sessions/` に一時レコードを書く**ので、
+  最後に必ず `kill()` し、前後のファイル一覧の差が空であることを結果に含める。
+  `PRONTELLA_METRICS=off` で起動し、メトリクスの dev ログも書かせない
+
+## 6. Query の options で測った型 (hooks / mcpServers / canUseTool)
+
+- **`options.hooks` の SessionStart は SDK セッションでは発火しない** (2026-11-03、2 回測定)。
+  **UserPromptSubmit の `additionalContext` は届く**し、`systemPrompt: { type: 'preset',
+  preset: 'claude_code', append }` も届く。打ち手: セッション単位のルール注入は
+  「最初の UserPromptSubmit で全文、以後は 1 行のリマインド」にする (タイムラインが機械収集に変わったため
+  現在この実装は無い。[[pj-agent-status-detect]] §9)。systemPrompt は既定のチャット挙動を変えるので使わない。
+  PTY の HTTP hook では SessionStart が出る ([[pj-agent-status-detect]] §5) — **同じ hook 名でも
+  経路で発火条件が違う**ので、片方で測った結果をもう片方に持ち込まない
+- **`allowedTools` にツール名を書くと、SDK が毎セッション `CLAUDE_SDK_CAN_USE_TOOL_SHADOWED`
+  警告を出す** (canUseTool を渡している場合)。打ち手: 無条件許可したいツールは `canUseTool` の
+  入口で `{ behavior: 'allow', updatedInput }` を返す。警告なしで同じ効果
+- **in-process MCP (`createSdkMcpServer`) は `alwaysLoad: true` を付ける**。ツール定義
+  (zod shape と説明文) は HTTP MCP 側と 1 箇所で共有し、ハンドラーだけ term / cwd を閉じ込める。
+  SDK は `zod` ^4 と MCP SDK ^1.29 を peer に持つので、HTTP 側と同じ zod インスタンスでよい
+  (実装例だった `server/times/mcp.ts` はタイムラインの機械収集化で削除済み。パスは削除当時の旧称)
+- **`canUseTool` で止まっている要求をグローバルに見せる**には、`pending` を `toInfo()` で
+  `SessionInfo.requests` に写すだけでよい — 要求が入るとき `setStatus('waiting')` が、解消するとき
+  `setStatus('busy')` が `/ws/events` に session を流すので配線は増えない。回答は別経路
+  (`POST /api/agents/permission`) から来ても、WS と同じ `resolvePermission` に流す。
+  実測の遷移: idle → busy → waiting(+requests) → busy → idle
+- **思考ブロックは既定では中身が空で届く** (2026-11-11 実測: 保存済み 3 セッションの 81 件中 80 件が空)。
+  `thinking: { type: 'adaptive', display: 'summarized' }` か `extraArgs: {'thinking-display': 'summarized'}`
+  で要約 (英語) が入り、`thinking_delta` でも流れる。費用はほぼ同じ (同一課題で $0.453 → $0.445)。
+  `agentSession.ts` は thinking の種別を変えない extraArgs 側を使い、`setMaxThinkingTokens` で
+  on に戻すときも第 2 引数で `'summarized'` を渡す
+
+## 7. リモートコントロールは非公開の control request で入る (VS Code 拡張と同じ)
+
+- **機構 (2026-11-11、SDK 0.3.261 と 0.3.322 で実測)**: `sdk.d.ts` に無い
+  `q.enableRemoteControl(enabled, name?)` が実行時に存在し、`{subtype:'remote_control'}` を送る。
+  **プロンプト無しで呼べ**、`{ session_url, connect_url, bridge_session_id, bridge_epoch }` が返る。
+  ストリームには `system`/`bridge_state` が `ready` → `connected` で流れる。off の戻り値は undefined。
+  VS Code 拡張 (2.1.322) は同梱 SDK でこれを呼び、`bridge_state` の `failed` / `policy_disabled` で
+  切断表示にしている — 接続を張るのは CLI プロセス自身で、TUI は関係ない
+- **打ち手**: §2 の縮退規律をそのまま当てる — `typeof q.enableRemoteControl !== 'function'` と例外を
+  同じ「使えない」に畳む (`agentSession.ts` の `setRemote`)。URL は `meta.remoteUrl` で配る
+- **リモート発の指示は既定ではストリームに流れない** (2026-11-11、ユーザーの実機報告: 回答だけ
+  表示され指示が出ない)。拡張は `extraArgs: {'replay-user-messages': null}` を渡している。
+  付けると**自分が送った指示も同じ uuid・`isReplay: true`・content は string で戻る** (実測) ので、
+  送信時に uuid を付けて控え、戻りを捨てる (`sentUuids`)。tool_result の user には `isReplay` が無い。
+  resume では過去の指示は流れ直さない (実測)
+  この指定でスマホ発の指示が画面に出ることはユーザーの実機で確認済み (2026-11-11)
+- **未測定**: リモート発の指示の実ペイロード (`origin` / `isReplay` の有無。いまは「uuid が自分のもの
+  でない本文つき user」を指示として扱い、`<` 始まりを捨てている)、リモート側の許可回答と
+  `canUseTool` の優先関係

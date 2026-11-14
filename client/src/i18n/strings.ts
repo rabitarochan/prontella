@@ -119,6 +119,25 @@ const CORE_STRINGS = {
     en: 'An agent is running. Archiving stops status display (sessions keep running). Continue?',
   },
   'sidebar.mainMark': { ja: ' ●main', en: ' ●main' },
+  'sidebar.ungrouped': { ja: 'グループなし', en: 'Ungrouped' },
+  'sidebar.newGroup': { ja: '新しいグループ', en: 'New group' },
+  'sidebar.groupNameMessage': {
+    ja: 'グループ名を入力してください (例: Work / Private / OSS)。',
+    en: 'Enter a name for the group (e.g. Work / Private / OSS).',
+  },
+  'sidebar.create': { ja: '作成', en: 'Create' },
+  'sidebar.rename': { ja: '変更', en: 'Rename' },
+  'sidebar.renameGroup': { ja: 'グループ名を変更', en: 'Rename group' },
+  'sidebar.deleteGroup': { ja: 'グループを削除', en: 'Delete group' },
+  'sidebar.deleteGroupMessage': {
+    ja: 'グループ「{name}」を削除しますか?\n中のリポジトリー ({n} 件) は「グループなし」へ移動します(Deck からは削除されません)。',
+    en: 'Delete the group "{name}"?\nIts {n} repositories move to "Ungrouped" (they are not removed from the Deck).',
+  },
+  'sidebar.groupActions': { ja: 'グループの操作', en: 'Group actions' },
+  'sidebar.groupEmpty': { ja: 'リポジトリーをここへドラッグ', en: 'Drag repositories here' },
+  'sidebar.moveToGroup': { ja: 'グループへ移動', en: 'Move to group' },
+  'sidebar.moveToNewGroup': { ja: '新しいグループへ移動…', en: 'Move to new group…' },
+  'sidebar.removeFromGroup': { ja: 'グループから外す', en: 'Remove from group' },
 
   // ---- デッキ (管制塔) ----
   'deck.emptyArchived': {
@@ -173,6 +192,49 @@ const CORE_STRINGS = {
   'bell.sound': { ja: 'サウンド', en: 'Sound' },
 
   // ---- VNC (右ペイン) ----
+  // ---- タイムライン ----
+  'timeline.title': { ja: 'タイムライン', en: 'Timeline' },
+  'timeline.railTooltip': { ja: 'タイムライン (全エージェントの作業の流れ)', en: 'Timeline (what every agent is doing)' },
+  'timeline.paletteToggle': { ja: 'タイムラインを開閉', en: 'Toggle timeline' },
+  'timeline.count': { ja: '{n} worktree / 判断待ち {d}', en: '{n} worktrees / {d} need a decision' },
+  'timeline.empty': { ja: 'タイムラインはまだ空です', en: 'Nothing on the timeline yet' },
+  'timeline.emptyHint': {
+    ja: '「✦ Claude 起動」やチャットで開いたセッションの指示と、エージェントの思考の要点、最後の報告がここに並びます。',
+    en: 'Instructions, the gist of each agent thought and the final report show up here for sessions started from Prontella.',
+  },
+  'timeline.close': { ja: 'タイムラインを閉じる', en: 'Close timeline' },
+  'timeline.openWorktree': { ja: 'この worktree を開く', en: 'Open this worktree' },
+  'timeline.allHidden': { ja: '表示するレーンがありません (片付け済み、または絞り込み中)', en: 'No lanes to show (cleared or filtered out)' },
+  'timeline.dismiss': { ja: '片付ける (次の投稿が来るまで隠す)', en: 'Clear this lane (hidden until its next post)' },
+  'timeline.restore': { ja: '片付けた {n} 件を戻す', en: 'Restore {n} cleared' },
+  'timeline.activeOnly': { ja: '実行中・判断待ちのレーンだけ表示', en: 'Show only running or waiting lanes' },
+  'timeline.more': { ja: '続きを読む', en: 'Show more' },
+  'timeline.less': { ja: '畳む', en: 'Show less' },
+  'timeline.pending': { ja: '判断待ち', en: 'Decision' },
+  'timeline.state.working': { ja: '途中経過', en: 'Progress' },
+  'timeline.state.done': { ja: '完了報告', en: 'Final report' },
+  'timeline.state.blocked': { ja: '停止中', en: 'Blocked' },
+  'timeline.state.instruction': { ja: 'あなたの指示', en: 'Your instruction' },
+  'timeline.running': { ja: 'エージェントが実行中…', en: 'Agent is working…' },
+  'timeline.ptyWaiting': { ja: 'ターミナルで確認待ち', en: 'Waiting for you in the terminal' },
+  'timeline.planExpand': { ja: '拡大して確認', en: 'Open large' },
+  'timeline.planFeedbackPlaceholder': {
+    ja: 'プランへの追加指示 (「プランを続ける」で一緒に渡します)',
+    en: 'Extra instructions for the plan (sent with "Keep planning")',
+  },
+  'timeline.planContinueWith': { ja: '指示を添えてプランを続ける', en: 'Keep planning with this note' },
+  'timeline.openTerminal': { ja: 'ターミナルで回答', en: 'Answer in the terminal' },
+  'timeline.ago': { ja: '{t}前', en: '{t} ago' },
+  'timeline.instruct.placeholder': {
+    ja: '次の指示 (Enter で送信、Shift+Enter で改行)',
+    en: 'Next instruction (Enter to send, Shift+Enter for a newline)',
+  },
+  'timeline.instruct.placeholderCtrl': {
+    ja: '次の指示 (Ctrl+Enter で送信、Enter で改行)',
+    en: 'Next instruction (Ctrl+Enter to send, Enter for a newline)',
+  },
+  'timeline.instruct.send': { ja: '指示を送る', en: 'Send instruction' },
+
   'monitor.title': { ja: 'ターミナルモニター', en: 'Terminal monitor' },
   'monitor.railTooltip': { ja: 'ターミナルモニター (全セッション)', en: 'Terminal monitor (all sessions)' },
   'monitor.paletteToggle': { ja: 'ターミナルモニターを開閉', en: 'Toggle terminal monitor' },

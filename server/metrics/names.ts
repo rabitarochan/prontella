@@ -135,7 +135,7 @@ export const ATTRIBUTIONS = ['window', 'iframe', 'unknown', 'xterm', 'monaco-edi
 export const SDK_MESSAGE_TYPES = ['system', 'stream_event', 'assistant', 'user', 'result', 'other'] as const;
 export const CHAT_MESSAGE_TYPES = [
   'snapshot', 'event', 'delta', 'status', 'meta', 'commands', 'models', 'stats', 'subagents',
-  'permission_request', 'exit', 'error', 'other',
+  'permission_request', 'requests', 'exit', 'error', 'other',
 ] as const;
 export const STORES = ['deck', 'agentEvents', 'pageActivity', 'tileLayout', 'termState', 'editorGroups', 'fileEntries', 'other'] as const;
 export const SIDES = ['server', 'client'] as const;
@@ -161,7 +161,9 @@ export const ROUTES = [
   'static',
   'unmatched',
   '/api/agent-events',
+  '/api/agent-decisions',
   '/api/agents',
+  '/api/agents/permission',
   '/api/agents/resumable',
   '/api/agents/resumable/:id/discard',
   '/api/debug/configs',
@@ -231,6 +233,9 @@ export const ROUTES = [
   '/api/metrics/export',
   '/api/metrics/heap-snapshot',
   '/api/metrics/ingest',
+  '/api/repo-groups',
+  '/api/repo-groups/:id',
+  '/api/repo-groups/order',
   '/api/repos',
   '/api/repos/:id',
   '/api/repos/:id/branches',
@@ -241,6 +246,8 @@ export const ROUTES = [
   '/api/settings',
   '/api/terminals',
   '/api/terminals/:id/kill',
+  '/api/timeline/instruct',
+  '/api/timeline/reports',
   '/api/usage',
   '/api/vnc/status',
 ] as const;

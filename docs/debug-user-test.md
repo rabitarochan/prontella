@@ -9,9 +9,9 @@
    ```
    git switch feat/debugger-dap
    npm install
-   npm run dev          # vite 8110 / server 3711
+   npm run dev          # http://localhost:3711 (Vite は同居)
    ```
-   トレースが欲しければ server 側だけ `PRONTELLA_DAP_TRACE=1 npm run dev:server` (別ターミナルで `npm run dev:client`)。
+   トレースが欲しければ `PRONTELLA_DAP_TRACE=1 npm run dev`。
    `[dap >] / [dap <]` に command / event / seq が出ます (本文は出ない)。
 2. **テスト用リポジトリー**を 1 つ用意して prontella に登録する (prontella 自身でも可 — `scripts/dap-spike/fixture/` に
    `app.js` / `app.ts` があり、`node_modules/tsx` もある)。別リポジトリーを使うなら次を置く:

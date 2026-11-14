@@ -85,8 +85,9 @@ npx prontella --port 4000 --no-open
 ```sh
 npm install
 
-# development (server on :3711, Vite on :8110)
-npm run dev          # http://localhost:8110
+# development (server on :3711 with Vite in middleware mode — same origin, and so the
+# same browser-side settings, as `npm start`)
+npm run dev          # http://localhost:3711
 
 # production-like (build, then start through the launcher)
 npm run build

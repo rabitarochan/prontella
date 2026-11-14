@@ -9,7 +9,7 @@ description: prontella の動作検証を、原則としてユーザーの実設
 
 - 設定パスは `server/config.ts` の `os.homedir()/.prontella/config.json`。Windows の
   `os.homedir()` は環境変数 `USERPROFILE` に従うため、**これを差し替えるだけで設定が完全隔離**される
-- ユーザーは本物の prontella を常用中(vite 8110 / server 3711)。**ポートは必ず別にする**
+- ユーザーは本物の prontella を常用中(server 3711。dev も Vite 同居で同ポート)。**ポートは必ず別にする**
   (慣例: 4711 または 3799)。vite dev の proxy は 3711 固定なので、隔離検証では vite dev を使わず
   ビルド済み client を server 単体で配信する
 - **例外: 実ユーザー環境そのものが検証対象のときは USERPROFILE を差し替えない**。
@@ -35,8 +35,9 @@ description: prontella の動作検証を、原則としてユーザーの実設
    (server は client/dist が無いと起動に失敗する。ビルドと起動の競合に注意)
 3. `USERPROFILE=<隔離ホーム> PORT=4711` で server を単体起動:
    `node_modules/.bin/tsx.cmd server/index.ts`(バックグラウンド)。
-   **Volta シムが `Could not determine LocalAppData directory` で死ぬ場合**(罠 2)は
-   Volta 実体 node.exe で `node_modules/tsx/dist/cli.mjs` を直叩き
+   **`node` が PATH に無い / シムが `Could not determine LocalAppData directory` で死ぬ場合**
+   (罠 2)は node 実体 (node.exe) で `node_modules/tsx/dist/cli.mjs` を直叩き。
+   **起動待ちの疎通確認は `http://127.0.0.1:<port>` で行う**(`localhost` は使わない。罠 31)
 4. リポジトリー登録は UI から、または API(`server/index.ts` の repos 系ルートを参照)
 5. **ブラウザー検証は Node 組込み `WebSocket` による CDP 直叩きが第一候補**
    (chrome-devtools MCP が使える環境ならそちらでもよいが、代替であって前提ではない):
@@ -100,13 +101,22 @@ description: prontella の動作検証を、原則としてユーザーの実設
      状態を先に疑う
 6. **終了時の後始末(必須)**: サーバープロセス kill → ポート解放を確認 / ブラウザーページをクローズ /
    自分が使った `vt/<サブディレクトリー>` を削除(`vt/README.md` は消さない) /
-   実設定 `%USERPROFILE%\.prontella` のタイムスタンプが不変であることを確認して報告
+   実設定 `%USERPROFILE%\.prontella` のタイムスタンプが不変であることを確認して報告 /
+   `server/*.ts` を編集した作業なら、本物 (3711) が応答していることも確認して報告(罠 32)
 
 ## 罠(すべて実測済み)
 
 1. **autocrlf**: 隔離ホームでは実 `~/.gitconfig`(autocrlf=false)が隠れ、システム既定の
    autocrlf=true に落ちる。CRLF 混入の赤ニシンで時間を溶かすので、一時リポジトリーに明示設定する
-2. **Volta**: USERPROFILE 差し替えでシムが LocalAppData を見失う。実体 node.exe 直叩きで回避
+2. **Volta**: USERPROFILE 差し替えでシムが LocalAppData を見失う。実体 node.exe 直叩きで回避。
+   **2026-11 時点のこのマシンは Volta ではなく mise**(`%LOCALAPPDATA%\Volta` は存在しない)。
+   mise は pwsh profile 経由でしか有効化されないので、**ツールのシェルでは `node` / `npm` が
+   そもそも解決できない**(`mise.exe` 自体は Scoop のシムで PATH にある)。実 HOME のままで
+   足りる作業(typecheck・vitest・build)は `mise exec -- npm test` の形で呼び、隔離ホームで
+   起動するものは実体 `%LOCALAPPDATA%\mise\installs\node\<ver>\node.exe` を直叩きする
+   (2026-11-11 実測: これで隔離サーバーを起動。実体のパスはホームに依存しない)。
+   隔離ホーム下で mise のシムが動くかは未測定 — 測る前に実体へ逃げた方が安い。
+   罠 19 の Volta 実体パスも同じ読み替えをする
 3. **Monaco への入力**: a11y ガードにブロックされるのは **a11y ツリー経由でターゲティングする
    MCP の type_text 系**であって、生 CDP は対象外。**第一候補は「trusted click
    (`Input.dispatchMouseEvent`) でエディターへフォーカス → `Input.insertText`」** — これだけで
@@ -312,6 +322,27 @@ description: prontella の動作検証を、原則としてユーザーの実設
     返しながら表示行が違うという矛盾値を返した。**行番号ノードを
     `getBoundingClientRect().top` と対にして並べ替え、sticky scroll を除外する**。
     値が矛盾したら DOM 由来の推測を捨て、`Page.captureScreenshot` の目視を正とする
+31. **疎通確認・API 直叩きの宛先は `127.0.0.1` と書く。`localhost` を使わない**: サーバーは既定で
+    `127.0.0.1` にしか listen しない(`server/index.ts` の `HOST`)。PowerShell の
+    `Invoke-WebRequest http://localhost:<port>` は **1 リクエストごとに約 2 秒**かかる
+    (2026-11-12 実測、同じエンドポイントを交互に 2 回ずつ: `localhost` 2085 / 2052ms、
+    `127.0.0.1` 3 / 2ms。IPv6 `::1` 側の失敗を待ってから IPv4 へ落ちているとみられるが、
+    機構までは測っていない)。`-TimeoutSec 2` の起動待ちループは**サーバーが正常に上がっていても
+    全滅**し、「起動に失敗した」と読んでログを掘りにいくことになる(実際に踏んだ)。
+    **タイムアウトを伸ばして済ませない** — 待ちループは通るが、以後の全リクエストに 2 秒が
+    乗り続け、タイミング依存の検証(罠 10)を別の形で汚す
+32. **隔離できるのは設定とポートだけ。ソースツリーは稼働中の本物と共有している**: ユーザーが
+    常用している本物は `npm run dev` = `tsx watch server/index.ts` なので、**`server/*.ts` を
+    保存するたびに本物のサーバープロセスが張り替わる**(client 側は Vite HMR で届く)。
+    検証環境をどれだけ隔離しても、**実装中の編集そのもの**が稼働中インスタンスに届く
+    (2026-11-11 実測: 3711 を listen する子プロセスの開始時刻が作業時間帯になっており、
+    親の `tsx watch` は 2 日前から動いていた)。届くこと自体は止めない — ユーザーはその
+    インスタンスで動作を確かめる。守るのは 3 点: **(a) 保存は「起動できる状態」の単位で行う**
+    (型や import が壊れた中間状態も保存した瞬間に本物で実行される) **(b) 終了時に 3711 の応答を
+    確かめる**(手順 6) **(c) 「server を編集したので稼働中の dev サーバーが再起動した」と
+    報告に書く**。張り替えで本物側の何が失われるか(PTY・エージェントセッション)は未測定なので、
+    「影響なし」とは書かない。プロセスの確認は `Get-NetTCPConnection -LocalPort 3711 -State Listen`
+    → `Get-CimInstance Win32_Process` で `CreationDate` と親の `CommandLine` を見る
 
 ## フィクスチャの作り方
 

@@ -37,3 +37,67 @@
   隔離ホーム (資格情報なし) では `available:false` で 200 が返り、UI にバーが出ないことを実測。
   クライアント側は実ペイロードを注入して描画と共有ポーリングを検証し、タイル 3 枚・バー 3 個で
   fetch 1 回に収まった。
+
+## 002: スコープを「Query の options (hooks / mcpServers / canUseTool)」まで広げる (§6 + §5 追記)
+
+- date: 2026-11-04
+- context: 分報 (times) 機能で、PTY と同じ post_report ツールとルール注入を SDK チャットセッションにも
+  載せ (221e9de)、続けて許可要求 / AskUserQuestion を分報カラムから答えられるようにした (1404b6a)。
+  実 SDK で測って初めて分かった型が 4 つ出た: (1) `options.hooks` の SessionStart は SDK セッションで
+  発火しない (2 回測定)。UserPromptSubmit の `additionalContext` と `systemPrompt: {preset, append}`
+  は届く (2) `allowedTools` にツールを書くと SDK が毎セッション `CLAUDE_SDK_CAN_USE_TOOL_SHADOWED`
+  警告を出す。`canUseTool` の入口で `{behavior:'allow'}` を返せば警告なしで同じ効果
+  (3) `createSdkMcpServer` は `alwaysLoad: true` を付けないとツールが載らないことがある
+  (4) `canUseTool` で止まっている要求は `pending` を `SessionInfo` に写すだけでグローバル配信でき、
+  回答は WS 経路と同じ `resolvePermission` に流せる。加えて §5 の検証手順に、`AgentSessionManager` を
+  tsx から直接起こすときの 2 つの罠 (偽 WebSocket に `close()` が要る / 実 `agent-sessions` に
+  一時レコードが書かれ kill で消える) が出た。
+- change: §6「Query の options で測った型」を追加し、description に hooks / mcpServers /
+  createSdkMcpServer / canUseTool / UserPromptSubmit を足した。§5 に `AgentSessionManager` 直叩きの
+  注意を追記。Why = これらは control request ではないが、収録基準「型定義を読んだだけでは分からず
+  叩いて初めて分かった型」をそのまま満たし、SDK を扱うときの判断 (ルールはどこに注入するか、
+  許可はどこで出すか) を変える。**代替案「新規 pj-times-* スキルに置く」は退けた** — 分報固有の
+  知見 (投稿頻度を決めるプロンプトの書き方等) はまだ測り切れておらず、SDK の型だけを切り出すと
+  このスキルと二重になる。**代替案「[[pj-agent-status-detect]] に置く」も退けた** — あちらは
+  HTTP hook (PTY) が主題で、SDK の in-process hook は発火条件が違う (SessionStart が出ない)。
+- supersedes: —
+- result: `vt/times-01/sdk-probe.ts` / `sdk-probe2.ts` / `sdk-probe3.ts` で実測。probe3 では
+  AskUserQuestion の要求が `/ws/events` の session ペイロードに `requests` として載り
+  (遷移 idle→busy→waiting+req→busy→idle)、`resolveById` の回答で「選択: B」が返り、
+  kill 後の `agent-sessions` に残骸なし。
+
+## 003: リモートコントロール (非公開 control request) を §7 に追加
+
+- context: 2026-11-11。VS Code 拡張 (2.1.322) の extension.js を読み、拡張が PTY ではなく同梱の
+  Agent SDK (stream-json) で CLI を動かし、リモートコントロールを `remote_control` 制御リクエストで
+  入れていると分かった。ユーザーの指示で SDK チャットに同じ切替を実装し、SDK を 0.3.322 に上げた。
+- change: §7 を追加。`enableRemoteControl` は型定義に無いので §2 の縮退規律 (メソッド不在と例外を
+  同じ「使えない」に畳む) で扱う。Why = 型に無い API を直接呼ぶ判断は §3「型が正」と衝突するので、
+  例外として明記し、未測定の範囲 (リモート発の指示の表示、許可回答の優先) を残す。
+- supersedes: —
+- result: 単体プローブ (プロンプト無し) で 0.3.261 / 0.3.322 とも session_url が返り bridge_state が
+  ready→connected。稼働中の 3711 で SDK チャットのモデルメニューから on → リンク表示 → off → 消える
+  ことを確認。typecheck 通過、1141 テスト通過。
+
+## 004: リモート発の指示を表示するため --replay-user-messages を入れる (§7 追記)
+
+- context: 2026-11-11。003 の実装をユーザーが実機で試し、スマホから送った指示が SDK チャットに
+  出ず、回答だけ出ると報告した。拡張のコードを見直すと `replay-user-messages` を extraArgs で渡していた。
+- change: §7 に「既定では流れない / 付けると自分の指示も同じ uuid で戻る / resume では流れ直さない」を
+  追記し、未測定の一覧を更新。判別は「自分が付けた uuid か」で行う。Why = 自分の分岐は実測できたが
+  リモート発の分岐は手元で再現できないため、`isReplay` や `origin` に頼らず、測れた側 (自分の uuid) の
+  否定で組んだ。`<` 始まりを捨てるのは注入文への保険で、実ペイロードを測ったら置き換える。
+- supersedes: 003 の「未測定: リモートから届いた指示が SDK ストリームにどの形で流れるか」
+- result: 単体プローブで自分の指示が sameUuid=true / isReplay:true で戻ること、resume で user が
+  0 件であることを確認。稼働中の 3711 で指示 1 通 → user イベント 1 件 (二重表示なし)。
+  typecheck 通過、1141 テスト通過。リモート発の指示が表示されるかはユーザーの実機確認待ち。
+
+## 005: 思考の要約を受け取る (thinking-display) を §6 に追加
+
+- context: 2026-11-11。pj-agent-status-detect の harvest 010 と同じ調査。SDK チャットの記録でも
+  思考ブロックがほぼ空だった。
+- change: §6 に 1 項目追加。Why = 型定義には display があるが、既定が「省略」であることは叩くまで
+  分からなかった。thinking の種別を固定しないよう extraArgs で渡す (モデルごとの既定を変えないため)。
+- supersedes: —
+- result: 単体プローブで既定 0 字 / 要約指定 79 字・219 字。稼働中の 3711 で SDK チャットの thinking
+  イベントが 525 字 / 226 字。thinking の off → on 切替後も要約が続くかは未測定。

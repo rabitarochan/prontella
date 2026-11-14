@@ -203,10 +203,21 @@ Why この順序: env を戻すと「deck をどの端末から起動したか�
   `where.exe` で実際に解決できるかを見る
 - **Volta は実行時に自分で PATH を足す**。ターミナル内の `node` が見る PATH に
   `Volta\tools\image\node\<ver>` が入っていても漏洩ではない
-- **mise が入れる `DOTNET_ROOT` / PATH の dotnet はシェル profile (`mise activate`) 由来でレジストリーに無い**。
-  PTY は profile が走るので気づかないが、**shell を経由せず直接 spawn する経路 (言語サーバー) では .NET アプリが
-  `You must install .NET` で起動できない** (2026-09-25)。対処は上の決定則どおり継承 env で取り返さず、
-  明示設定 (`lsp.csharp.dotnetRoot`) を `terminalEnv` の上に重ねる (`server/lsp/registry.ts` の `launchEnv`)
+- **シェル profile 由来の PATH / 環境変数は、シェルを通らない経路に一切届かない**。mise は
+  `mise activate` (profile) だけで PATH を足し、レジストリーには node も dotnet も mise も無い
+  (2026-09-25 dotnet / 2026-11-04 node で実測)。PTY は profile が走るので気づかないが、
+  **言語サーバー**は `You must install .NET` で落ち、**Agent SDK セッション内のシェルツール**
+  (Claude Code 2.1.318 の Windows では Bash ではなく **PowerShell、profile 無し**) は
+  `node: 認識されません` になる。切り分けは deck のコードで: `tsx` から `terminalEnv()` を直接呼び、
+  その env で `where.exe <tool>` と `pwsh -NoProfile -Command <tool> --version` を測る
+  (profile 付き pwsh で測ると PTY と同じく見えてしまい偽 PASS)。直し方の順序は上の決定則どおり
+  継承 env へ戻さず、(1) **ツール側の恒久経路を OS の User PATH に置く** — mise なら
+  `%LOCALAPPDATA%\mise\shims`。shim は呼ばれるたびに cwd の mise.toml を読むのでディレクトリーごとの版が
+  保たれ、`mise activate` 自身も shims を PATH に入れているので併用して解決順は変わらない (実測)。
+  (2) shims で届かないもの (mise.toml の `[env]`、`DOTNET_ROOT`) は明示設定を `terminalEnv` の上に
+  重ねる (`lsp.csharp.dotnetRoot` → `server/lsp/registry.ts` の `launchEnv`)。
+  prontella が `mise env` を実行して重ねる案は採らない (ツール固有のコードになり、他のバージョン
+  マネージャーで同じ穴が別の形で開く)
 - `process.env.ANTHROPIC_API_KEY` のような**判定も、実際に渡す env で行う**。
   渡す env と判定する env がズレると誤検知・見落としになる
 
@@ -236,7 +247,9 @@ DECK_LEAK_PROBE=leaked NO_COLOR=1 GIT_EDITOR=true CLAUDECODE=1 \
    `existsSync` は false(上の決定則)。deck 側の解決を測るなら deck のコードで測る
 6. **フォールバック**: 一次取得を失敗させて(PATH から `powershell.exe` を消す等)、
    警告が出たうえでターミナルが開けること
-7. **Agent SDK**: チャットセッションを 1 本立てて応答が返ること(env 完全置換の影響確認)
+7. **Agent SDK**: チャットセッションを 1 本立てて応答が返ること(env 完全置換の影響確認)。
+   加えて**そのセッションのシェルツールで `node --version` / `git --version` が引けること** —
+   PTY で引けても profile 由来の PATH はここに届かない(落とし穴の mise 項)
 8. **能力が同じこと**(変数名の有無だけでは足りない): ターミナルで**使えていた機能**が
    使えるか。最低限、**シェルの実体** (`[System.Diagnostics.Process]::GetCurrentProcess()
    .MainModule.FileName`) と、**そこに解決されるモジュールの版**

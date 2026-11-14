@@ -19,6 +19,9 @@ import { metrics } from './metrics/index.js';
 import { broadcastEvent, registerSnapshotProvider } from './sessionEvents.js';
 import { ScreenMirror } from './screenMirror.js';
 import { parseResizeMessage } from './termProtocol.js';
+import { closedByInterrupt, decisionResponse, settlesDecision } from './ptyDecisions.js';
+import { promptBytes } from './timeline/instruct.js';
+import type { ReportOrigin } from './timeline/store.js';
 
 export type AgentStatus = 'busy' | 'waiting' | 'idle' | 'shell';
 
@@ -102,6 +105,16 @@ export interface AgentActivity {
   backgroundTask: boolean;
 }
 
+/** SDK セッションが回答待ちにしている許可要求 / AskUserQuestion (タイムラインカードから答えるために /ws/events にも載せる)。 */
+export interface SessionRequest {
+  requestId: string;
+  tool: string;
+  input: unknown;
+  title: string | null;
+  description: string | null;
+  canAlways: boolean;
+}
+
 export interface SessionInfo {
   id: string;
   cwd: string;
@@ -114,6 +127,8 @@ export interface SessionInfo {
   lastOutputAt: number;
   statusSince: number;
   activity: AgentActivity | null;
+  /** GUI のカードから答えられる要求。SDK は全ての許可要求、PTY はリードの許可要求 (子のものは端末のダイアログ)。 */
+  requests?: SessionRequest[];
 }
 
 /** Aggregate agent status for a set of sessions: most attention-needing wins. */
@@ -158,6 +173,8 @@ interface Session {
   /** hook を 1 度でも受けたら生える。非 null = このセッションは hook が権威。 */
   hook: ClaudeHookState | null;
   activityTimer: NodeJS.Timeout | null;
+  /** 保留中の PermissionRequest hook。GUI のカード (タイムライン / CLI パネル) から答える */
+  decisions: Map<string, { tool: string; input: unknown; suggestions: unknown; respond: (body: object) => void }>;
 }
 
 /**
@@ -355,6 +372,7 @@ export class PtyManager {
       exited: false,
       hook: null,
       activityTimer: null,
+      decisions: new Map(),
     };
     this.sessions.set(session.id, session);
 
@@ -369,6 +387,8 @@ export class PtyManager {
       if (session.activityTimer) clearTimeout(session.activityTimer);
       session.activityTimer = null;
       session.exited = true;
+      for (const held of session.decisions.values()) held.respond({});
+      session.decisions.clear();
       this.broadcast(session, { type: 'exit' });
       for (const ws of session.sockets) ws.close();
       session.mirror.dispose();
@@ -519,11 +539,76 @@ export class PtyManager {
       this.setStatus(session, 'shell');
       return true;
     }
+    // 端末側で答えられたダイアログの保留を解く (接続は切れないので、こちらから空の応答で閉じる)
+    for (const [requestId, held] of session.decisions) {
+      if (!settlesDecision(payload, held.tool)) continue;
+      session.decisions.delete(requestId);
+      held.respond({});
+      this.scheduleActivityPublish(session);
+    }
     if (status === 'busy') session.lastBusyAt = Date.now();
     if (status) this.setStatus(session, status);
     // ステータスが据え置きでもツール/サブエージェントは動く。status 側の早期 return に
     // 巻き込まれないよう、表示内容の変化は別経路で配信する。
     if (changed) this.scheduleActivityPublish(session);
+    return true;
+  }
+
+  /**
+   * AskUserQuestion / ExitPlanMode の PermissionRequest hook を保留し、タイムラインカードに出す。
+   * 保留しない (対象外・未知の term) なら null — 呼び出し側は空の応答を返す。
+   * 戻り値は「接続が切れた (端末側で Esc)」ときに呼ぶ取り消し関数。
+   */
+  holdDecision(id: string, payload: Record<string, unknown>, respond: (body: object) => void): (() => void) | null {
+    const session = this.sessions.get(id);
+    const tool = payload.tool_name;
+    if (!session || session.exited || !isClaudeHookPayload(payload)) return null;
+    // 子 (サブエージェント) の許可要求は未計測なので保留しない (端末のダイアログのまま)
+    if (payload.hook_event_name !== 'PermissionRequest' || payload.agent_id || typeof tool !== 'string') return null;
+    const requestId = randomUUID();
+    session.decisions.set(requestId, { tool, input: payload.tool_input, suggestions: payload.permission_suggestions, respond });
+    this.scheduleActivityPublish(session);
+    const heldAt = Date.now();
+    return () => {
+      if (!session.decisions.delete(requestId)) return; // 応答済み
+      this.scheduleActivityPublish(session);
+      if (closedByInterrupt(Date.now() - heldAt)) this.endTurn(session);
+    };
+  }
+
+  /** Esc はターンを中断するが Stop を出さない (実測)。放っておくと「確認待ち」「実行中」のまま
+   *  固着するので、リードの Stop と同じ扱いにする (走行中の子が残っていれば busy を保つ)。 */
+  private endTurn(session: Session): void {
+    if (!session.hook || session.exited) return;
+    const { status } = applyClaudeHookEvent(session.hook, { hook_event_name: 'Stop' }, Date.now());
+    if (status && status !== 'shell') this.setStatus(session, status);
+    this.scheduleActivityPublish(session);
+  }
+
+  /** CLI パネルの停止ボタン: 実行中のターンを Esc で中断する。 */
+  interrupt(id: string): boolean {
+    const session = this.sessions.get(id);
+    if (!session || session.exited || !session.claudeDetected || session.status !== 'busy') return false;
+    session.proc.write('\x1b');
+    this.endTurn(session);
+    return true;
+  }
+
+  /** タイムラインカードからの回答。保留中の hook に応答して決着させる。未知の要求は false。 */
+  resolveDecision(
+    id: string,
+    requestId: string,
+    decision: 'allow' | 'always' | 'deny',
+    answers?: Record<string, string>,
+    mode?: 'acceptEdits' | 'auto',
+    message?: string,
+  ): boolean {
+    const session = this.sessions.get(id);
+    const held = session?.decisions.get(requestId);
+    if (!session || !held) return false;
+    session.decisions.delete(requestId);
+    held.respond(decisionResponse(held.tool, held.input, decision, answers, mode, message, held.suggestions));
+    this.scheduleActivityPublish(session);
     return true;
   }
 
@@ -568,6 +653,36 @@ export class PtyManager {
     if (!cwd) return all;
     const target = normalizePath(cwd);
     return all.filter((s) => normalizePath(s.cwd) === target);
+  }
+
+  /** GUI からの指示。idle の Claude にだけ流す (waiting / 素のシェルには打たない)。
+   *  whileBusy: 実行中にも打つ — 打った時点でキューに入り、同じターンで処理される (実測)。 */
+  prompt(id: string, text: string, whileBusy = false): boolean {
+    const session = this.sessions.get(id);
+    if (!session || session.exited || !(session.status === 'idle' || (whileBusy && session.status === 'busy' && session.claudeDetected))) return false;
+    session.proc.write(promptBytes(text, session.modes.get(2004) === true));
+    return true;
+  }
+
+  /** CLI パネルからのキー入力 (Esc / Shift+Tab)。Claude の TUI が居るときだけ打つ。 */
+  keys(id: string, data: string): boolean {
+    const session = this.sessions.get(id);
+    if (!session || session.exited || !session.claudeDetected) return false;
+    session.proc.write(data);
+    return true;
+  }
+
+  /** CLI パネル (ptyChat.ts) 用: セッションの現況。未知の id は null。 */
+  info(id: string): SessionInfo | null {
+    const session = this.sessions.get(id);
+    return session && !session.exited ? this.toInfo(session) : null;
+  }
+
+  /** タイムラインの収集 (timeline/capture.ts) 用: 投稿元と「ターンが終わったか」。未知の id は null。
+   *  最後の本文の直後に Claude が終了した (shell に戻った) 場合も、ターンは終わっている。 */
+  originOf(id: string): (ReportOrigin & { idle: boolean }) | null {
+    const session = this.sessions.get(id);
+    return session && !session.exited ? { cwd: session.cwd, kind: 'pty', title: session.title, idle: session.status === 'idle' || session.status === 'shell' } : null;
   }
 
   /** メトリクスのスナップショット用 (数値のみ)。 */
@@ -776,6 +891,18 @@ export class PtyManager {
             backgroundTask: session.hook.runningBackgroundTask,
           }
         : null,
+      ...(session.decisions.size > 0
+        ? {
+            requests: [...session.decisions].map(([requestId, d]) => ({
+              requestId,
+              tool: d.tool,
+              input: d.input,
+              title: null,
+              description: null,
+              canAlways: d.tool !== 'AskUserQuestion' && d.tool !== 'ExitPlanMode' && Array.isArray(d.suggestions) && d.suggestions.length > 0,
+            })),
+          }
+        : {}),
     };
   }
 }

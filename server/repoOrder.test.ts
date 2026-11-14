@@ -53,6 +53,18 @@ describe('normalizeRepoConfig', () => {
     expect(result[0]).not.toHaveProperty('archived');
   });
 
+  it('group は非空文字列のときだけ残し、それ以外はキーごと落とす', () => {
+    const result = normalizeRepoConfig([
+      { path: '/repos/g-ok', group: 'g1' },
+      { path: '/repos/g-empty', group: '' },
+      { path: '/repos/g-num', group: 1 },
+      { path: '/repos/g-null', group: null },
+      { path: '/repos/g-arr', group: ['g1'] },
+    ]);
+    expect(result[0].group).toBe('g1');
+    for (const r of result.slice(1)) expect(r, r.path).not.toHaveProperty('group');
+  });
+
   it('未知キーを spread で保持する', () => {
     const result = normalizeRepoConfig([
       { id: expectedId('/repos/u'), path: '/repos/u', name: 'U', futureFlag: 'kept' },

@@ -122,3 +122,29 @@
   typecheck と `childEnv.test.ts` (19 件) green。修正は f29c619。
   **alias を再現するユニットテストは入れていない** — 実体が環境依存で、
   Windows でのシンボリックリンク作成にも権限が要るため。
+
+## 005: profile 由来の PATH は「シェルを通らない経路」に届かない — 直す場所は OS の User PATH か設定 (落とし穴 + 検証 7)
+
+- date: 2026-11-04
+- context: ユーザーから「ターミナルパネルと Agent パネルで、mise の Node.js (グローバル 26 系) が
+  見えているか」の調査依頼。実測: Machine/User レジストリー PATH には node も mise も無く、mise は
+  pwsh プロファイルの `mise activate pwsh` だけで PATH を足していた。PTY は pwsh がプロファイルを
+  読むので見える (リポジトリー内 24.21.0 / ホーム 26.8.2)。一方 Agent SDK セッション内のシェルツールは
+  **Claude Code 2.1.318 では Bash ではなく PowerShell で、プロファイル無しで動く**ため
+  `node: 認識されません`。002 の dotnet (`DOTNET_ROOT` が profile 由来で言語サーバーに届かない)
+  と同型で、今回は node と「SDK セッション内のシェルツール」という新しい経路で再発した。
+- change: 落とし穴の mise 項を「profile 由来の PATH / 環境変数は、シェルを通らない経路
+  (言語サーバー・Agent SDK セッション内のシェルツール) に一切届かない」に一般化し、
+  切り分け手順 (tsx から `terminalEnv()` を直接叩き `where.exe` と `pwsh -NoProfile` で測る) と
+  直し方の順序を追加。Why = 002 の決定則どおり継承 env へは戻さない。mise の場合は
+  **shims ディレクトリーを OS の User PATH に足す**のが最小 — shim は呼ばれるたびに cwd の
+  mise.toml を読むのでディレクトリーごとの版が保たれ、`mise activate` 自身も shims を PATH に
+  入れているので併用しても解決順は変わらない (実測)。shims で届かないもの (`[env]` セクション) は
+  dotnet と同じく設定項目で重ねる。How = 検証 7 (Agent SDK) に「そのセッションのシェルツールで
+  `node --version` が引けること」を足した。**代替案「prontella が `mise env` を cwd ごとに実行して
+  重ねる」は退けた** — mise 固有のコードになり、volta / nvm / fnm 利用者で同じ穴が別の形で開く。
+- supersedes: —
+- result: ユーザーが User PATH に `%LOCALAPPDATA%\mise\shims` を追加して prontella を再起動。
+  `terminalEnv()` 経由の `where.exe node` が shims に解決し、実 SDK セッションの PowerShell ツールで
+  `node --version` = v24.21.0 (リポジトリー内)、`npm` / `npx` も shims 経由で解決することを実測。
+  ターミナル側は activate の実体ディレクトリーが shims より前に残り、挙動は変わらず。

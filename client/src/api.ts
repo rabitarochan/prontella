@@ -14,7 +14,10 @@ import type {
   LogEntry,
   RemoteInfo,
   Repo,
-  RepoMeta,
+  Report,
+  RepoGroup,
+  RepoLayoutResponse,
+  RepoMove,
   ResetMode,
   SearchTextResponse,
   StashEntry,
@@ -80,9 +83,20 @@ export const api = {
   addRepo: (path: string) => post<{ id: string; path: string; name: string }>('/api/repos', { path }),
   removeRepo: (id: string) => request<void>(`/api/repos/${id}`, { method: 'DELETE' }),
   branches: (repoId: string) => request<BranchInfo[]>(`/api/repos/${repoId}/branches`),
-  reorderRepos: (order: string[]) => put<{ repos: RepoMeta[] }>('/api/repos/order', { order }),
+  // move を渡すと、その 1 件の所属グループ / ピン留めも同じ書き込みで変わる (undefined は
+  // JSON.stringify がキーごと落とすので、並び替えだけのときは従来と同じ body になる)。
+  reorderRepos: (order: string[], move?: RepoMove) =>
+    put<RepoLayoutResponse>('/api/repos/order', { order, move }),
   setRepoFlags: (id: string, flags: { pinned?: boolean } | { archived?: boolean }) =>
-    patch<{ repos: RepoMeta[] }>(`/api/repos/${id}`, flags),
+    patch<RepoLayoutResponse>(`/api/repos/${id}`, flags),
+
+  repoGroups: () => request<RepoGroup[]>('/api/repo-groups'),
+  createRepoGroup: (name: string) => post<RepoLayoutResponse>('/api/repo-groups', { name }),
+  renameRepoGroup: (id: string, name: string) =>
+    patch<RepoLayoutResponse>(`/api/repo-groups/${q(id)}`, { name }),
+  removeRepoGroup: (id: string) =>
+    request<RepoLayoutResponse>(`/api/repo-groups/${q(id)}`, { method: 'DELETE' }),
+  reorderRepoGroups: (order: string[]) => put<RepoLayoutResponse>('/api/repo-groups/order', { order }),
 
   settings: () => request<{ worktreeLayout: WorktreeLayout; homeDir: string }>('/api/settings'),
   saveSettings: (worktreeLayout: WorktreeLayout) =>
@@ -315,6 +329,22 @@ export const api = {
   discardAgentRecord: (deckId: string) =>
     post<{ ok: boolean }>(`/api/agents/resumable/${deckId}/discard`, {}),
   killTerminal: (id: string) => post<{ ok: boolean }>(`/api/terminals/${id}/kill`, {}),
+  // タイムライン (新しい順)。以後の追加は /ws/events の 'report' で届く
+  timelineReports: (limit = 500) => request<Report[]>(`/api/timeline/reports?limit=${limit}`),
+  // タイムラインカードから次の指示を送る。idle のセッションが無ければ chat セッションを起こす (409 = 実行中)
+  instruct: (cwd: string, text: string) =>
+    post<{ session: TerminalSession; created: boolean }>('/api/timeline/instruct', { cwd, text }),
+  // タイムラインカードから chat セッションの許可要求 / AskUserQuestion に答える (404 = 処理済み)
+  answerRequest: (
+    session: string,
+    requestId: string,
+    decision: 'allow' | 'always' | 'deny',
+    answers?: Record<string, string>,
+    /** プラン承認 (ExitPlanMode) 専用: 承認後のモード */
+    mode?: 'acceptEdits' | 'auto',
+    /** 拒否時にモデルへ返す文 (プランへの追加指示) */
+    message?: string,
+  ) => post<{ ok: boolean }>('/api/agents/permission', { session, requestId, decision, answers, mode, message }),
   // ネイティブエディター (既定は VS Code) でワークツリーを開く
   editorStatus: () => request<{ available: boolean; exe: string | null }>('/api/editor/status'),
   openInEditor: (dir: string) => post<{ ok: boolean }>('/api/editor/open', { dir }),

@@ -12,10 +12,14 @@ import * as files from './files.js';
 import * as diffEncoding from './diffEncoding.js';
 import * as search from './search.js';
 import { buildPartialPatchLines, checkApplyHunksRequest, hashHunk, splitDiffHunks, type ApplyDirection } from './diffPatch.js';
-import { PtyManager, aggregateStatus, conptyMode, homeDir, normalizePath } from './pty.js';
+import { PtyManager, aggregateStatus, conptyMode, homeDir, normalizePath, type SessionInfo } from './pty.js';
 import { ensureHookAssets, warnIfHooksBlocked } from './hooks.js';
-import { AgentSessionManager } from './agentSession.js';
-import { attachEvents, eventsSocketCount } from './sessionEvents.js';
+import { AgentSessionManager, validAnswers } from './agentSession.js';
+import { attachEvents, broadcastEvent, eventsSocketCount } from './sessionEvents.js';
+import { TimelineStore, timelineDbPath } from './timeline/store.js';
+import { pickTarget } from './timeline/instruct.js';
+import { PtyCapture, type TimelineDeps } from './timeline/capture.js';
+import { PtyChat } from './ptyChat.js';
 import { createSnapshotCache, type SnapshotCache } from './reposSnapshot.js';
 import { getUsage } from './usage.js';
 import { initMetrics, metrics, metricsInfo, packageVersion, setMetricsTier, writeHeapSnapshot, writeRecord } from './metrics/index.js';
@@ -81,7 +85,8 @@ const reposSnapshot: SnapshotCache<ReposSkeleton> = createSnapshotCache({ ttlMs:
 //   (2) agent フィールドはキャッシュに載せず withAgentStatus が毎レスポンス合成する。
 // **(2) と対で成立する除外**なので、agent をキャッシュに載せる変更をするなら
 // この除外も同時に外すこと (computeReposSkeleton のコメント参照)。
-const EPOCH_EXEMPT = new Set(['/api/agent-events']);
+// /api/agent-decisions は同じ hook 受け口の保留版 (人が答えるまで応答しない。git 状態は変えない)。
+const EPOCH_EXEMPT = new Set(['/api/agent-events', '/api/agent-decisions']);
 
 app.use((req, res, next) => {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
@@ -118,7 +123,15 @@ app.use((req, res, next) => {
 warmTerminalEnv();
 
 const ptyManager = new PtyManager(PORT);
-const agentManager = new AgentSessionManager();
+const timelineStore = new TimelineStore(timelineDbPath(config.CONFIG_DIR));
+// タイムラインの保存と配信。PTY (トランスクリプトの tail) と SDK チャット (メッセージ直取り) が共有する
+const timeline: TimelineDeps = {
+  store: timelineStore,
+  onReport: (report) => broadcastEvent({ type: 'report', report }),
+};
+const ptyCapture = new PtyCapture(timeline, (term) => ptyManager.originOf(term));
+const ptyChat = new PtyChat(ptyManager);
+const agentManager = new AgentSessionManager(timeline);
 
 // 言語サーバー設定は接続/起動のたびに config.json を読む (vnc と同じ: 破損時は既定値で続行)。
 let warnedLspConfig = false;
@@ -217,8 +230,30 @@ function queryStr(req: express.Request, name: string): string {
 // 消えるためキャッシュが空でも問題にならない)。
 const worktreeCache = new Map<string /* repoId */, string[] /* worktree paths */>();
 
-function toRepoMeta(repos: config.RepoConfig[]): Array<{ id: string; pinned: boolean; archived: boolean }> {
-  return repos.map((r) => ({ id: r.id, pinned: r.pinned === true, archived: r.archived === true }));
+function toRepoMeta(
+  repos: config.RepoConfig[],
+): Array<{ id: string; pinned: boolean; archived: boolean; group: string | null }> {
+  return repos.map((r) => ({
+    id: r.id,
+    pinned: r.pinned === true,
+    archived: r.archived === true,
+    group: r.group ?? null,
+  }));
+}
+
+function toGroupMeta(groups: config.RepoGroupConfig[]): Array<{ id: string; name: string }> {
+  return groups.map((g) => ({ id: g.id, name: g.name }));
+}
+
+// サイドバーの並び・所属を変えるルート共通の応答。成功時は repos (RepoMeta[]) と groups を
+// 必ず両方返す — クライアントは 1 つの適用関数で済み、グループ削除のように両方が変わる操作でも
+// 取りこぼさない。検証エラーは 400 (asyncHandler は常に 500 なので使わない。pj-git-route 定石)。
+function sendLayout(res: express.Response, result: config.LayoutResult): void {
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  res.json({ repos: toRepoMeta(result.repos), groups: toGroupMeta(result.groups) });
 }
 
 // GET /api/repos の応答のうち、git を叩いて作る「重い部分」だけを組み立てる。
@@ -234,9 +269,12 @@ function toRepoMeta(repos: config.RepoConfig[]): Array<{ id: string; pinned: boo
 async function computeReposSkeleton() {
   const { repos } = config.loadConfig();
   return await Promise.all(
-    repos.map(async (repo) => {
+    repos.map(async (raw) => {
+      // group は「キーが無い」ではなく必ず string | null で返す。以降の分岐はどれも
+      // `...repo` を spread するので、ここで 1 回足せば全分岐に乗る。
+      const repo = { ...raw, group: raw.group ?? null };
       // アーカイブ済みは git を一切呼ばない(fs.existsSync も resolveGitRoot も listWorktrees も
-      // getBranchStatus も呼ばない)。返す形は 6 キーちょうど固定。
+      // getBranchStatus も呼ばない)。返す形は 7 キーちょうど固定。
       if (repo.archived === true) {
         return {
           id: repo.id,
@@ -244,6 +282,7 @@ async function computeReposSkeleton() {
           name: repo.name,
           pinned: false,
           archived: true,
+          group: repo.group,
           knownWorktreePaths: worktreeCache.get(repo.id) ?? [],
         };
       }
@@ -326,7 +365,7 @@ export type ReposSkeleton = Awaited<ReturnType<typeof computeReposSkeleton>>;
  *
  * - キャッシュされたスケルトンは同時レスポンス間で共有されるため、**必ずスプレッドで
  *   コピーする**(破壊的代入はそのままデータ競合になる)。
- * - アーカイブ済み repo は「キー 6 個ちょうど・worktrees なし」が
+ * - アーカイブ済み repo は「キー 7 個ちょうど・worktrees なし」が
  *   client/src/types.ts の ArchivedRepo との契約なので素通しする。
  * - スプレッド後に agent を足す順序は分割前と同じ(worktree オブジェクトの末尾)。
  *   既存キーを上書きしても挿入位置は変わらないため、JSON のキー順は分割前と一致する
@@ -378,13 +417,12 @@ app.delete('/api/repos/:id', asyncHandler(async (req, res) => {
 // 並び替え。突合(未知 id 除去・欠落 id 末尾追加・重複排除)は config.reorderRepos(内部で
 // repoOrder.ts の reconcileOrder) に委譲する。400 を返す必要があるため asyncHandler(常に 500)
 // ではなく自前ラップにする(pj-git-route 定石)。
+//
+// body.move ({ id, group?, pinned? }) があれば、その 1 件の所属グループ / ピン留めも同じ
+// 書き込みで変える。DnD で別のグループへ落とす操作は「所属 + 位置」が 1 手なので、
+// 2 リクエストに分けない (片方だけ保存された状態を作らないため)。
 app.put('/api/repos/order', (req, res) => {
-  const result = config.reorderRepos(req.body?.order);
-  if (!result.ok) {
-    res.status(400).json({ error: result.error });
-    return;
-  }
-  res.json({ repos: toRepoMeta(result.repos) });
+  sendLayout(res, config.reorderRepos(req.body?.order, req.body?.move));
 });
 
 // ピン留め/アーカイブの更新。未知 id は 404、検証エラー(非 boolean・両方同時指定)は 400。
@@ -397,12 +435,44 @@ app.patch('/api/repos/:id', (req, res) => {
     return;
   }
   const { pinned, archived } = (req.body ?? {}) as { pinned?: unknown; archived?: unknown };
-  const result = config.setRepoFlags(req.params.id, { pinned, archived });
-  if (!result.ok) {
-    res.status(400).json({ error: result.error });
+  sendLayout(res, config.setRepoFlags(req.params.id, { pinned, archived }));
+});
+
+// ---- グループ (サイドバーで repo をまとめる単位) -----------------------------
+//
+// 定義は config.json の groups、所属は repo 側の group。検証と変換は server/repoGroups.ts の
+// 純関数にあり、ここは HTTP の形に合わせるだけ。GET /api/repos と分けているのは、あちらが
+// git を数十プロセス起動する重い応答で、グループ一覧 (config.json を読むだけ) を
+// その待ち時間に付き合わせないため。
+
+app.get('/api/repo-groups', asyncHandler(async (_req, res) => {
+  res.json(toGroupMeta(config.listGroups()));
+}));
+
+app.post('/api/repo-groups', (req, res) => {
+  sendLayout(res, config.createGroup(req.body?.name));
+});
+
+// 固定セグメントの order を :id より先に登録する (メソッドが違うので実際には衝突しないが、
+// 後から同じメソッドを足したときに黙って :id へ吸われないようにする)。
+app.put('/api/repo-groups/order', (req, res) => {
+  sendLayout(res, config.reorderGroups(req.body?.order));
+});
+
+app.patch('/api/repo-groups/:id', (req, res) => {
+  if (!config.listGroups().some((g) => g.id === req.params.id)) {
+    res.status(404).json({ error: 'グループが見つかりません' });
     return;
   }
-  res.json({ repos: toRepoMeta(result.repos) });
+  sendLayout(res, config.renameGroup(req.params.id, req.body?.name));
+});
+
+app.delete('/api/repo-groups/:id', (req, res) => {
+  if (!config.listGroups().some((g) => g.id === req.params.id)) {
+    res.status(404).json({ error: 'グループが見つかりません' });
+    return;
+  }
+  sendLayout(res, config.deleteGroup(req.params.id));
 });
 
 app.get('/api/repos/:id/branches', asyncHandler(async (req, res) => {
@@ -1613,6 +1683,30 @@ app.post('/api/agents', asyncHandler(async (req, res) => {
   res.json(agentManager.create(cwd));
 }));
 
+// タイムラインカードからの許可要求 / AskUserQuestion への回答 (/ws/agent の 'permission' と同じ経路)。
+// 既に答えられた・セッションが消えた要求は 404 (カード側はそれで消えるだけ)
+app.post('/api/agents/permission', asyncHandler(async (req, res) => {
+  const { session, requestId, decision, mode, message } = req.body as Record<string, unknown>;
+  if (typeof session !== 'string' || typeof requestId !== 'string' || (decision !== 'allow' && decision !== 'always' && decision !== 'deny')) {
+    res.status(400).json({ error: '不正なリクエストです' });
+    return;
+  }
+  // mode はプラン承認 (ExitPlanMode) 専用: 承認後に編集を自動承認 / 自動モードへ (/ws/agent の 'permission' と同じ)。
+  // message は拒否時にモデルへ返す文 (プランへの追加指示)。信頼できない入力なので長さを切る
+  const postMode = mode === 'acceptEdits' || mode === 'auto' ? mode : undefined;
+  const denyMessage = typeof message === 'string' && message.trim() ? message.trim().slice(0, 4000) : undefined;
+  const answers = validAnswers(req.body.answers);
+  // chat (SDK) の要求でなければ、CLI (PTY) の保留中の hook (下の /api/agent-decisions)
+  const ok =
+    agentManager.resolveById(session, requestId, decision, answers, postMode, denyMessage) ||
+    ptyManager.resolveDecision(session, requestId, decision, answers, postMode, denyMessage);
+  if (!ok) {
+    res.status(404).json({ error: 'この要求は既に処理済みです' });
+    return;
+  }
+  res.json({ ok: true });
+}));
+
 app.get('/api/agents/resumable', asyncHandler(async (req, res) => {
   res.json(agentManager.resumable(typeof req.query.cwd === 'string' ? req.query.cwd : undefined));
 }));
@@ -1641,14 +1735,82 @@ app.post('/api/agent-events', asyncHandler(async (req, res) => {
   });
   const applied = term ? ptyManager.applyHookEvent(term, body) : false;
   if (!applied) metrics.count('hook.unknownTerm');
+  // タイムライン: Prontella 管理下のセッションの指示と本文を拾う (server/timeline/capture.ts)。
+  // タイムラインの都合で hook を失敗させない
+  if (applied) {
+    try {
+      ptyCapture.onHook(term, body);
+      ptyChat.onHook(term, body);
+    } catch (err) {
+      console.warn('[prontella] timeline capture failed:', err);
+    }
+  }
   res.json({});
+}));
+
+// CLI (PTY) の AskUserQuestion / ExitPlanMode をタイムラインカードから答えるための受け口。
+// PermissionRequest hook を**応答せずに保留**し、/api/agents/permission の回答で決着させる
+// (server/ptyDecisions.ts)。保留中も端末のダイアログは出ているので、端末で答えてもよい。
+// 対象外・未知の term は即座に空で返す (= 端末のダイアログだけになる)。
+app.post('/api/agent-decisions', (req, res) => {
+  const cancel = ptyManager.holdDecision(req.get('X-Deck-Term') ?? '', (req.body ?? {}) as Record<string, unknown>, (body) => res.json(body));
+  if (!cancel) {
+    res.json({});
+    return;
+  }
+  // 端末側で Esc すると Claude が接続を切る。応答済みなら何もしない
+  res.on('close', cancel);
+});
+
+// ---- timeline (タイムライン) ------------------------------------------------------------
+
+app.get('/api/timeline/reports', (req, res) => {
+  const cwd = typeof req.query.cwd === 'string' ? req.query.cwd : undefined;
+  const limit = Number(req.query.limit);
+  res.json(timelineStore.list({ cwd, limit: Number.isFinite(limit) ? limit : undefined }));
+});
+
+// タイムラインカードからの「次の指示」。その worktree の idle セッション (session 指定があればそれ) に
+// 送り、生きたセッションが無ければ chat (SDK) を起こして送る。生きているが全部実行中なら 409
+// (キューは持たない)。送った指示は、受けたセッション側の収集がタイムラインに載せる。
+app.post('/api/timeline/instruct', asyncHandler(async (req, res) => {
+  const cwd = String(req.body.cwd ?? '');
+  const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
+  if (!text) {
+    res.status(400).json({ error: '指示が空です' });
+    return;
+  }
+  if (!fs.existsSync(cwd)) throw new Error(`ディレクトリーが存在しません: ${cwd}`);
+  const alive = [...ptyManager.list(cwd), ...agentManager.list(cwd)];
+  const wanted = typeof req.body.session === 'string' && req.body.session ? req.body.session : null;
+  const target = wanted ? alive.find((s) => s.id === wanted) : pickTarget(alive);
+  if (wanted && !target) {
+    res.status(404).json({ error: 'セッションが見つかりません' });
+    return;
+  }
+  if (target) {
+    const sent = target.kind === 'pty' ? ptyManager.prompt(target.id, text) : agentManager.promptById(target.id, text);
+    if (!sent) {
+      res.status(409).json({ error: 'セッションが実行中のため送れません' });
+      return;
+    }
+    res.json({ session: target, created: false });
+    return;
+  }
+  if (alive.length > 0) {
+    res.status(409).json({ error: 'セッションが実行中のため送れません' });
+    return;
+  }
+  const session = agentManager.create(cwd);
+  agentManager.promptById(session.id, text);
+  res.json({ session, created: true });
 }));
 
 // hook のリクエストが本文の時点で壊れていても (JSON 不正・サイズ超過)、エージェント側には
 // 正常なレスポンスを返す。ここでエラーを返すと、deck の都合で Claude Code の hook が
 // 失敗扱いになる。ステータス表示が 1 イベント欠けるだけで済ませる。
 // パス限定のエラーハンドラーなので、他のルートは従来どおり共通ハンドラーへ流れる。
-app.use('/api/agent-events', ((
+app.use(['/api/agent-events', '/api/agent-decisions'], ((
   err: unknown,
   _req: express.Request,
   res: express.Response,
@@ -1799,18 +1961,34 @@ app.post('/api/metrics/ingest', (req, res) => {
   res.json({ accepted: result.accepted, dropped: result.dropped });
 });
 
-// ---- static client (production build) ---------------------------------------
+// ---- client (dev: Vite middleware / otherwise: production build) -------------
 
-// Resolve the built client for both layouts:
-//   dev:      server/index.ts      -> ../client/dist
-//   packaged: dist/server/index.js -> ../../client/dist
-const clientDist = [
-  path.resolve(__dirname, '../client/dist'),
-  path.resolve(__dirname, '../../client/dist'),
-].find((p) => fs.existsSync(path.join(p, 'index.html')));
-if (clientDist) {
-  app.use(express.static(clientDist));
-  app.get(/^\/(?!api|ws).*/, (_req, res) => res.sendFile(path.join(clientDist, 'index.html')));
+if (process.env.NODE_ENV === 'development') {
+  // `npm run dev` でも `npm start` と同じ origin (http://localhost:3711) で開けるよう、
+  // Vite を別ポートの別プロセスにせず Express に載せる。UI 設定 (テーマ・言語・
+  // タイル配置・選択中 worktree 等) は origin ごとの localStorage にあるので、
+  // ポートが違うと dev と start で別プロファイルになってしまう。
+  const { createServer: createVite } = await import('vite');
+  const vite = await createVite({
+    configFile: path.resolve(__dirname, '../vite.config.ts'),
+    server: { middlewareMode: true },
+  });
+  // 未定義の /api は本番同様 404 にする (Vite の SPA フォールバックに index.html を返させない)。
+  // Express 5 の app.use(RegExp) は全文一致 (実測: 前方一致形だと /api/nope が素通りする)
+  app.use(/^\/(api|ws)(\/.*)?$/, (_req, res) => res.sendStatus(404));
+  app.use(vite.middlewares);
+} else {
+  // Resolve the built client for both layouts:
+  //   source:   server/index.ts      -> ../client/dist
+  //   packaged: dist/server/index.js -> ../../client/dist
+  const clientDist = [
+    path.resolve(__dirname, '../client/dist'),
+    path.resolve(__dirname, '../../client/dist'),
+  ].find((p) => fs.existsSync(path.join(p, 'index.html')));
+  if (clientDist) {
+    app.use(express.static(clientDist));
+    app.get(/^\/(?!api|ws).*/, (_req, res) => res.sendFile(path.join(clientDist, 'index.html')));
+  }
 }
 
 // ---- error handling ----------------------------------------------------------
@@ -1848,7 +2026,8 @@ server.on('upgrade', (req, socket, head) => {
     wss.handleUpgrade(req, socket, head, (ws) => {
       instrumentSocket(metrics, ws, '/ws/agent');
       const id = url.searchParams.get('id') ?? '';
-      if (!agentManager.attach(id, ws)) {
+      // chat (SDK) でなければ CLI (PTY) セッションを同じプロトコルで見せる (ptyChat.ts)
+      if (!agentManager.attach(id, ws) && !ptyChat.attach(id, ws)) {
         ws.send(JSON.stringify({ type: 'error', message: 'セッションが見つかりません' }));
         ws.close();
         return;

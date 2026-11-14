@@ -35,7 +35,7 @@ const MODES = ['default', 'acceptEdits', 'plan', 'auto'] as const;
 /** メトリクスのラベル語彙 (server/metrics/names.ts の CHAT_MESSAGE_TYPES と同じ)。語彙外は 'other'。 */
 const CHAT_MSG_TYPES: ReadonlySet<string> = new Set([
   'snapshot', 'event', 'delta', 'status', 'meta', 'commands', 'models', 'stats', 'subagents',
-  'permission_request', 'exit', 'error',
+  'permission_request', 'requests', 'exit', 'error',
 ]);
 type UiMode = (typeof MODES)[number];
 const MODE_LABEL_KEY: Record<UiMode, StringKey> = {
@@ -83,7 +83,7 @@ function fmtTokens(n: number): string {
 // 変わると subtree が remount される。pj-client-ui-state §1) ----
 
 /** assistant 本文の markdown 描画。renderMarkdownToFragment がセキュリティ境界。 */
-function MarkdownBlock({ source, root }: { source: string; root: string }) {
+export function MarkdownBlock({ source, root }: { source: string; root: string }) {
   // mermaid の図は配色を SVG に焼き込むので、テーマが変わったら描き直す必要がある。
   const resolvedTheme = useTheme((s) => s.resolved);
   const mount = useCallback(
@@ -122,11 +122,21 @@ function UserBlock({ text, images }: { text: string; images?: number }) {
   );
 }
 
-function ThinkingBlock({ text, label }: { text: string; label: string }) {
+/**
+ * 思考。既定は閉じていて 1 行目だけ見せる (思考中 = live も同じ)。開くと 1 行目を折り返し、残りを下に出す。
+ * 中身が空 (要約なしの古い記録) のときはラベルだけ。
+ */
+function ThinkingBlock({ text, label, live }: { text: string; label: string; live?: boolean }) {
+  const body = text.trim();
+  const first = body.split('\n', 1)[0];
+  const rest = body.slice(first.length).trim();
   return (
-    <details className="chat-thinking">
-      <summary>✻ {label}</summary>
-      <div className="chat-thinking-text">{text}</div>
+    <details className={`chat-thinking${live ? ' live' : ''}`}>
+      <summary>
+        <span className="chat-thinking-mark">✻</span>
+        <span className="chat-thinking-first">{first || label}</span>
+      </summary>
+      {rest && <div className="chat-thinking-text">{rest}</div>}
     </details>
   );
 }
@@ -295,7 +305,7 @@ function parseQuestions(input: ToolInput): Question[] {
  * 回答は「質問文 → ラベル (複数はカンマ区切り)」で親へ返す (SDK の
  * AskUserQuestionInput.answers の契約)。
  */
-function QuestionCard({
+export function QuestionCard({
   req,
   submitLabel,
   skipLabel,
@@ -424,7 +434,7 @@ function toolSummary(tool: string, input: ToolInput): string {
 }
 
 /** ツール入力の詳細 (details 展開時の本体)。ツールごとに最適な表現を選ぶ。 */
-function ToolInputDetail({ tool, input }: { tool: string; input: ToolInput }) {
+export function ToolInputDetail({ tool, input }: { tool: string; input: ToolInput }) {
   if (tool === 'Edit') {
     return <EditDiff oldText={str(input.old_string)} newText={str(input.new_string)} />;
   }
@@ -645,6 +655,10 @@ export default function ChatView({
               setRequests((prev) => [...prev, req]);
             }
             break;
+          case 'requests':
+            // CLI (PTY) セッション: 保留中の許可要求の全量 (端末側で答えられた分もこれで消える)
+            setRequests(msg.requests ?? []);
+            break;
           case 'exit':
             setEnded(true);
             // セッションは破棄済み。繋ぎ直しても「見つかりません」を取りに行くだけ。
@@ -849,7 +863,8 @@ export default function ChatView({
         {events.length === 0 && !live.text && !live.thinking && (
           <div className="chat-hint">{t('chat.startHint')}</div>
         )}
-        {events.map((event, i) => {
+        {[
+          ...events.map((event, i) => {
           switch (event.kind) {
             case 'user':
               return <UserBlock key={i} text={event.text} images={event.images} />;
@@ -901,13 +916,11 @@ export default function ChatView({
             default:
               return null;
           }
-        })}
-        {live.thinking && (
-          <div className="chat-thinking-live">
-            <span className="chat-thinking-mark">✻ {t('chat.thinking')}…</span>
-            <div className="chat-thinking-text">{live.thinking}</div>
-          </div>
-        )}
+          }),
+          // 思考中のブロック。完了時に届く thinking イベントは同じ位置 (key) に入るので、
+          // 同じ <details> が使い回され、思考中に開いた状態がそのまま残る
+          live.thinking && <ThinkingBlock key={events.length} text={live.thinking} label={t('chat.thinking')} live />,
+        ]}
         {live.text && <div className="chat-live">{live.text}</div>}
         {status === 'busy' && !live.text && !live.thinking && (
           <div className="chat-working">✻ {t('chat.working')}</div>
@@ -1059,10 +1072,19 @@ export default function ChatView({
                 {t('chat.modelMenuThinking')}
                 {meta.thinking && <Check className="ml-auto text-primary" />}
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => send({ type: 'setRemote', enabled: !meta.remoteUrl })}>
+                {t('chat.modelMenuRemote')}
+                {meta.remoteUrl && <Check className="ml-auto text-primary" />}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         ) : (
           modelLabel && <span className="chat-statusbar-model">{modelLabel}</span>
+        )}
+        {meta.remoteUrl && (
+          <a className="chat-statusbar-model" href={meta.remoteUrl} target="_blank" rel="noreferrer">
+            {t('chat.remoteOpen')}
+          </a>
         )}
         {stats.contextTokens !== null && (
           <span

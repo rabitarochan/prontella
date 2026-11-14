@@ -237,6 +237,8 @@ export const FILES_STRINGS = {
   'chat.modelMenuModels': { ja: 'モデル', en: 'Model' },
   'chat.modelMenuEffort': { ja: 'Effort', en: 'Effort' },
   'chat.modelMenuThinking': { ja: 'Thinking (拡張思考)', en: 'Thinking (extended)' },
+  'chat.modelMenuRemote': { ja: 'リモートコントロール', en: 'Remote Control' },
+  'chat.remoteOpen': { ja: 'リモート接続中 ↗', en: 'Remote connected ↗' },
   'chat.contextTooltip': {
     ja: 'コンテキスト使用量 (直近の API 呼び出しの実測値)',
     en: 'Context usage (measured from the latest API call)',
@@ -282,6 +284,7 @@ export const FILES_STRINGS = {
   'tile.viewGit': { ja: 'Git', en: 'Git' },
   'tile.viewTerm': { ja: 'ターミナル', en: 'Terminal' },
   'tile.viewChat': { ja: 'エージェント', en: 'Agent' },
+  'tile.viewCli': { ja: 'Claude Code (CLI)', en: 'Claude Code (CLI)' },
   'tile.viewDebug': { ja: 'デバッグ', en: 'Debug' },
 
   // ---- デバッグ (DebugTab) ----

@@ -18,11 +18,6 @@ export default defineConfig({
     // 対応ブラウザー要件 (Chrome/Edge/Firefox 89+, Safari 15+) は es2022 相当。
     target: 'es2022',
   },
-  server: {
-    port: 5173,
-    proxy: {
-      '/api': { target: 'http://localhost:3711', changeOrigin: true },
-      '/ws': { target: 'ws://localhost:3711', ws: true },
-    },
-  },
+  // 開発時は server/index.ts が middlewareMode で読み込む (単体の `vite` は使わない)。
+  // ここに /api の proxy を書くと、Express で未処理の /api が自分自身へ転送されループする。
 });

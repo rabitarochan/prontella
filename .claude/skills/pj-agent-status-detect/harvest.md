@@ -74,3 +74,133 @@
   書き出し、hook 側は `X-Deck-Term` 付き POST でのステータス遷移、の 2 点を実測する。
 - supersedes: —
 - result: 改名の隔離検証で両端 (PTY への注入・hook ヘッダー経由の busy 遷移) を実測し 19/19 PASS。
+
+## 004: HTTP hook の応答は「状態の受領」だけでなく「文脈の注入」にも使える (§5)
+
+- date: 2026-11-04
+- context: 分報 (times) 機能で、PTY の Claude Code に「post_report ツールで分報を投稿せよ」という
+  ルールを渡す必要が出た。CLAUDE.md に書く案は worktree ごとにファイルを汚す。既存の HTTP hook
+  (`/api/agent-events`) の応答本文に `hookSpecificOutput.additionalContext` を載せると、
+  SessionStart と UserPromptSubmit でモデルに届くことを隔離 E2E と実セッションで確認した
+  (a9cfbec / 56734c2)。同時に、MCP サーバー (`--mcp-config`) のヘッダーでも
+  `${PRONTELLA_TERM}` が展開され、hook と同じ env 名で投稿元セッションを引き当てられること、
+  `--settings` の `permissions.allow` で `mcp__prontella__post_report` を許可ダイアログなしに
+  できることを確認した。
+- change: §5 に「応答で文脈を注入する」項を追加。Why = 受領経路が既にあるので、追加の配信経路を
+  作らずにセッション固有のルールを渡せる。How = SessionStart に全文・UserPromptSubmit に 1 行の
+  リマインド、**他のイベント (Stop 等) には `{}` を返す** — 応答本文で止めてはいけない
+  (`server/times/rules.ts` の `hookResponse()`)。管理外の term には従来どおり `{}`。
+  **SDK セッションには同じ hook 名でも届き方が違う** (SessionStart が発火しない) ので、
+  そちらは [[pj-agent-sdk-control]] §6。
+- supersedes: —
+- result: 隔離 E2E (`vt/times-01/e2e.mjs`) で SessionStart → 全文 / UserPromptSubmit → 短文 /
+  未知 term → `{}` / Stop → `{}` を確認。実セッションでエージェントが自発的に着手・完了の分報を
+  投稿した (ユーザー確認済み)。
+
+## 005: 本文は自己申告させず、トランスクリプトから拾う (§9 追加、§5 の注入の位置づけ変更)
+
+- date: 2026-11-10
+- context: 分報の粒度が出ないという報告を受け、実データで測った。`times.db` 221 件と実トランスクリプト
+  250 ターンの突き合わせで、post_report の途中経過は 120 ツールのターンでも 1.4 件、ツールを使った
+  ターンの 3 割強で 0 件。本文のテキスト片は同じターンに 7 件あった。004 で注入したルールは
+  「届く」が「守られない」。
+- change: §9 を追加 (hook の `transcript_path` を tail する。本文は発火の約 300ms 後に書かれる /
+  Stop では待ち直す / `last_assistant_message` は SubagentStop にも載る / 子の完了通知は
+  `<task-notification>` で始まる UserPromptSubmit)。§5 の注入の項は「現在は使っていない」に改めた。
+  Why = 欲しい粒度は既に本文にあり、モデルの協力を前提にしない方が確実でコードも減る
+  (MCP サーバー・ルール注入・許可設定を削除)。**代替案「プロンプトを強める」は退けた** —
+  守られない原因は文面ではなく自発投稿という構造にある。
+- supersedes: 004 の「分報ルールの注入に使用」(注入の仕組み自体の実測は有効なまま)
+- result: `claude -p` の 3 シナリオで真理値表を採取 (連続ツール / 6 秒のツール / バックグラウンドの子)。
+  隔離サーバーへの hook 再生 + 実トランスクリプト行で「指示 → 途中経過 2 件 → 完了報告」を確認、
+  SDK 経路は `vt/times-01/sdk-probe7.ts` で実モデル 1 ターンを確認。
+## 006: 対話 TUI の質問・プラン承認を PermissionRequest hook の保留で答える (§10 追加)
+
+- date: 2026-11-10
+- context: CLI (PTY) セッションの AskUserQuestion / ExitPlanMode は分報カードから答えられず、
+  「ターミナルで回答」へ飛ぶだけだった。§0 は PermissionRequest を「`claude -p` では採れない」と
+  していたので、対話 TUI を node-pty + @xterm/headless で駆動する計測ドライバーを書いて採った。
+- change: §10 を追加 (この 2 ツールで PermissionRequest が発火する / 保留中も端末のダイアログは出たまま /
+  応答本文の形 / ExitPlanMode の allow は updatedInput 必須 / setMode / 後始末は PostToolUse と接続断の
+  2 系統)。§5 の「他のイベントには `{}`」に例外の参照を足した。
+  Why = hook の応答で決着できるので、TUI へのキー入力の再現 (画面文言に依存して壊れやすい) が要らない。
+  **代替案「PreToolUse で保留」は退けた** — PermissionRequest はダイアログと並走するので、
+  端末の前にいる人の操作を奪わない。
+- supersedes: —
+- result: 計測ドライバーで 9 回の保留を採取 (質問の回答 / 端末側で回答 / Esc / プラン差し戻し /
+  allow のみ = 無視 / allow + updatedInput / setMode default・auto)。稼働中の開発サーバーで実 CLI
+  セッションを起こし、分報の画面から質問回答・追加指示つき差し戻し・承認、端末側の回答と Esc での
+  カード回収を確認。
+
+## 007: 保留の切断は Esc と timeout で同じ形 / shell もターン終了 (§9・§10 追記)
+
+- date: 2026-11-11
+- context: 006 と 005 で「未確認」として残した項目を実機で潰した。Esc 後にステータスが waiting のまま
+  固着する既知の挙動も、保留中の接続断という新しい信号で直せることが分かった。
+- change: §10 に「Esc は Stop も他の hook も出さない → 切断をリードの Stop として扱う」「hook の timeout も
+  応答なしの切断で、判別器は経過時間だけ」「12 分の保留後も応答が通る」を追記。§9 に「`--continue` で
+  履歴は流れ込まない (実測)」「shell に戻った場合もターン終了として最後の本文を完了に格上げする」を追記。
+  Why = Esc と timeout を取り違えると、前者は waiting 固着、後者はダイアログが残っているのに idle になる。
+- supersedes: 005 の「resume の分岐は未実測」
+- result: 計測ドライバーで timeout 20 秒 (切断・ダイアログ残存) と Esc (切断・イベントなし・入力待ち) と
+  749 秒の保留後の回答を採取。稼働中の開発サーバーで、Esc 後に idle へ戻り次の指示が通ること、
+  PTY で流した `claude -p` の最終本文が完了報告になること、`--continue` 後の指示で履歴が増えないこと、
+  同じ worktree の 2 セッション並走で投稿が混ざらないことを確認。
+
+## 008: 通常の許可要求・実行中の追加指示・トランスクリプトの中身を実測 (§10 追記)
+
+- date: 2026-11-11
+- context: SDK ではなく CLI を中心に据え、その上に GUI (チャット表示) を載せられるかの判断材料として、
+  006 で測らなかった 3 点を同じ計測ドライバーで採った (matcher なしで全 PermissionRequest を保留)。
+- change: §10 に「通常ツールの allow / deny / 常に許可」「実行中の指示は即 UserPromptSubmit」
+  「tool_result は載るが thinking は空」を追記。製品コードは変えていない (保留対象は 2 ツールのまま)。
+  Why = GUI を CLI の上に載せる設計の可否がこの 3 点で決まるため、実装より先に真理値を採った。
+- supersedes: —
+- result: PowerShell の New-Item で allow (ファイル作成) / deny (未作成、理由文がツール結果に載る) /
+  suggestions 返し (モードが acceptEdits に変わる) を確認。Start-Sleep 20 の実行中に打った指示は
+  11 秒後に UserPromptSubmit、同じターンで応答。thinking は 2 ブロック中 0 件が非空。
+
+## 009: 全ツールの許可要求を保留し、CLI セッションをチャット画面で見せる (§10 改訂)
+
+- date: 2026-11-11
+- context: SDK ではなく CLI を中心にし、GUI をその上に載せる方針 (Enter 改行 / Ctrl+Enter 送信、
+  サブスクリプションの懸念なし、CLI の新機能、remote-control)。008 の計測で成立が分かったので、
+  新しいタイルビュー「Claude Code (CLI)」として試作した。
+- change: §10 の打ち手を「2 ツールだけ保留」から「全ツール保留 (matcher なし)」へ。追記 = 端末の「No」は
+  Esc と同じ形 / 許可要求は直列で tool_use_id が無い / 実行中の Esc も Stop を出さないので停止ボタンは
+  Stop 相当を合成する / Shift+Tab の巡回順 / CLI パネルの構成 (`server/ptyChat.ts`)。
+  Why = GUI から全操作を閉じるには通常ツールの許可も答えられる必要があり、保留を広げる前に
+  「端末側で拒否したときの形」と「並列時の順序」を測らないと片付けの判別器を誤る。
+- supersedes: 006 の「保留するのは AskUserQuestion / ExitPlanMode だけ」、008 の「製品コードは変えていない」
+- result: 稼働中の開発サーバーの新パネルで、指示 → ツールカード → 応答、モード切り替え (自動 → 手動)、
+  許可 / 拒否 / 常に許可 (モードが編集自動承認に変わる)、実行中の追加指示 (同じターンで処理)、
+  停止 (待機中へ戻る)、質問カードの回答、端末側で答えたときのカード消去を確認。1141 テスト green。
+  未確認: 子の許可要求、プラン承認をこのパネルから (分報カードでは確認済みの同じ経路)、remote-control 併用。
+
+## 010: 思考の要約をトランスクリプトに残す (--thinking-display summarized)
+
+- context: 2026-11-11。分報の目的 (エージェントが何を観測し、何を考えて作業したかを思考の単位で
+  後から読む) を満たす材料を探した。保存済みの SDK セッション 3 本の思考 81 件のうち中身があるのは
+  1 件で、CLI のトランスクリプトも空だった (008)。
+- change: `claudeCommand()` に `--thinking-display summarized` を足し、§10 の「thinking は空」を
+  「既定では空、この引数で要約が入る」に改めた。Why = 思考ブロックはツール群の前に 1 つずつ出るので、
+  中身さえ入れば区切りを作らずに「考えている単位」で読める。要約であって全文ではない。
+- supersedes: 008 の「thinking ブロックは中身が空 — 思考の表示には使えない」
+- result: 稼働中の 3711 で CLI セッションに指示 1 通 → CLI パネルの thinking イベントが 65 字 / 143 字
+  (従来は 0 字)。typecheck 通過、1141 テスト通過。単体の PTY プローブは信頼確認ダイアログから先へ
+  進まず使えなかった (端末の問い合わせに応答しないためと推測、未確認)。
+
+## 011: 分報の途中経過を「思考ブロックの最初の 1 文」に変える (§9 改訂)
+
+- context: 2026-11-11。ユーザーが分報に求めていたのは「何を観測し、何を考えて作業したかを、ツール粒度で
+  なく思考の単位で後から読める」ことで、本文のテキスト片 (§9 の旧方式) は実況でしかなく、取り下げが
+  検討された。010 で思考の要約が取れるようになり、冒頭の 1 文が観測か結論になっていると分かった。
+- change: `TurnReporter` を追加し、SDK チャットと PtyCapture の両方を通す。出すのは 指示 / 思考の最初の
+  1 文 / ターン最後の本文。Why = 思考ブロックは考えている単位ごとに 1 つ出るので区切りを作らずに済み、
+  追加費用も無い。思考の後の本文を捨てるのは、同じ内容の実況が二重に並ぶため。思考が無いターン
+  (簡単な作業・要約が空) では本文に戻す。**代替案「ターン終了時に別モデルで要約」は退けた** — 費用が
+  かかり、判断の部分が要約モデルの推測になる。**「日本語で出す」は実現できなかった** (CLAUDE.md の
+  Thought: ja-JP は各ターン最初の一言にしか効かない。ユーザー設定で 2 回、プロジェクト設定で 1 回測定)。
+- supersedes: §9 の「本文のテキスト片をそのまま途中経過にする」
+- result: 稼働中の 3711 で SDK / CLI とも instruction → working (思考の 1 文) ×2 → done (最終報告) に
+  なることを確認。typecheck 通過、1143 テスト通過。

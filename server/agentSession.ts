@@ -16,6 +16,8 @@ import { CONFIG_DIR, writeJsonAtomic } from './config.js';
 import { metrics } from './metrics/index.js';
 import { normalizePath, type AgentStatus, type SessionInfo } from './pty.js';
 import { broadcastEvent, registerSnapshotProvider } from './sessionEvents.js';
+import { post, TurnReporter, type TimelineDeps } from './timeline/capture.js';
+import type { ReportOrigin } from './timeline/store.js';
 
 /**
  * Agent SDK ベースのセッション ('chat' タイルビューのバックエンド)。
@@ -61,7 +63,7 @@ interface PendingPermission {
 // (全ツール無確認実行は deck の許可ダイアログ前提と相性が悪く、誤操作リスクが大きい)
 const UI_MODES = new Set<PermissionMode>(['default', 'acceptEdits', 'plan', 'auto']);
 
-const MAX_EVENTS = 500; // transcript replay cap (PTY の MAX_SCROLLBACK に相当)
+export const MAX_EVENTS = 500; // transcript replay cap (PTY の MAX_SCROLLBACK に相当)
 const INPUT_JSON_MAX = 16_384; // tool_use input を構造のままクライアントへ渡す上限
 const RESULT_TEXT_MAX = 8_192; // tool_result テキストの上限
 const IMAGE_MAX_COUNT = 4;
@@ -122,7 +124,7 @@ function validImages(value: unknown): { mediaType: string; data: string }[] | un
 }
 
 /** tool input を構造のまま返す。巨大なら文字列プレビューへ落とす。 */
-function capInput(input: unknown): unknown {
+export function capInput(input: unknown): unknown {
   try {
     const json = JSON.stringify(input);
     if (json.length <= INPUT_JSON_MAX) return input;
@@ -132,7 +134,7 @@ function capInput(input: unknown): unknown {
   }
 }
 
-function capText(text: string): string {
+export function capText(text: string): string {
   return text.length <= RESULT_TEXT_MAX ? text : text.slice(0, RESULT_TEXT_MAX) + '\n… (truncated)';
 }
 
@@ -140,7 +142,7 @@ function capText(text: string): string {
  * AskUserQuestion の回答 (質問文 → 選択ラベル) の形状検証。信頼できない WS 入力
  * なので、プレーンオブジェクト・文字列のみ・件数と長さの上限を強制する。
  */
-function validAnswers(value: unknown): Record<string, string> | undefined {
+export function validAnswers(value: unknown): Record<string, string> | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   const entries = Object.entries(value as Record<string, unknown>);
   if (entries.length === 0 || entries.length > 8) return undefined;
@@ -168,7 +170,7 @@ function subagentActivity(content: unknown): string {
 }
 
 /** tool_result の content (string | blocks) からテキストを取り出す。 */
-function resultText(content: unknown): string {
+export function resultText(content: unknown): string {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) {
     return content
@@ -222,12 +224,18 @@ interface AgentSession {
   events: AgentChatEvent[];
   /** 進行中ターンの途中経過 (attach 時の snapshot 用)。assistant 確定 / result で消える */
   live: { text: string; thinking: string };
+  /** 自分が送った指示の uuid。--replay-user-messages の戻りを、リモート発の指示と区別する */
+  sentUuids: Set<string>;
+  /** タイムライン: このターンの思考・本文の選別 (server/timeline/capture.ts) */
+  reporter: TurnReporter;
   /** system/init から得たセッションメタ (snapshot と 'meta' で配布) */
   meta: {
     model: string | null;
     permissionMode: string | null;
     effort: string | null;
     thinking: boolean;
+    /** リモートコントロール接続中なら claude.ai のセッション URL */
+    remoteUrl: string | null;
   };
   /** コンテキスト使用量 (assistant メッセージの usage から実測) */
   stats: { contextTokens: number | null; contextWindow: number | null };
@@ -279,7 +287,7 @@ function countSdkMessage(type: string): void {
 export class AgentSessionManager {
   private sessions = new Map<string, AgentSession>();
 
-  constructor() {
+  constructor(private readonly timeline: TimelineDeps) {
     registerSnapshotProvider(() => this.list());
     // 判定は実際に SDK へ渡す env (terminalEnv) で行う。process.env を見ると
     // deck の起動元にだけ設定された鍵を誤検知/見落としする。
@@ -305,8 +313,10 @@ export class AgentSessionManager {
         env: terminalEnv(),
         // settingSources は未指定 = CLI と同じ (user/project/local を読む)。
         ...(resume ? { resume: resume.sdkSessionId } : {}),
-        canUseTool: (toolName, toolInput, options) =>
-          this.requestPermission(id, toolName, toolInput, options),
+        // VS Code 拡張と同じ。リモートコントロールで届いた指示を user メッセージとして受け取るため
+        // 実測 (2026-11-11): 既定では思考ブロックの中身が空で届く。要約を指定すると入る
+        extraArgs: { 'replay-user-messages': null, 'thinking-display': 'summarized' },
+        canUseTool: (toolName, toolInput, options) => this.requestPermission(id, toolName, toolInput, options),
       },
     });
     const session: AgentSession = {
@@ -321,7 +331,9 @@ export class AgentSessionManager {
       // resume 時は保存済みトランスクリプトを引き継いで表示を復元する
       events: resume ? [...resume.events] : [],
       live: { text: '', thinking: '' },
-      meta: { model: null, permissionMode: null, effort: null, thinking: true },
+      sentUuids: new Set(),
+      reporter: new TurnReporter(this.timeline),
+      meta: { model: null, permissionMode: null, effort: null, thinking: true, remoteUrl: null },
       stats: { contextTokens: null, contextWindow: null },
       subagents: new Map(),
       commands: [],
@@ -420,6 +432,8 @@ export class AgentSessionManager {
         this.setEffort(session, msg.effort);
       } else if (msg.type === 'setThinking' && typeof msg.enabled === 'boolean') {
         this.setThinking(session, msg.enabled);
+      } else if (msg.type === 'setRemote' && typeof msg.enabled === 'boolean') {
+        this.setRemote(session, msg.enabled);
       } else if (msg.type === 'interrupt') {
         session.q.interrupt().catch(() => {
           // interrupt はターン未実行時などに失敗しうる。無視してよい
@@ -450,6 +464,29 @@ export class AgentSessionManager {
     if (!cwd) return all;
     const target = normalizePath(cwd);
     return all.filter((s) => normalizePath(s.cwd) === target);
+  }
+
+  /** タイムラインカードからの回答。/ws/agent と同じ resolvePermission に流す (mode はプラン承認時の後続モード)。未知の要求は false。 */
+  resolveById(
+    id: string,
+    requestId: string,
+    decision: 'allow' | 'always' | 'deny',
+    answers?: Record<string, string>,
+    mode?: 'acceptEdits' | 'auto',
+    message?: string,
+  ): boolean {
+    const session = this.sessions.get(id);
+    if (!session || session.exited || !session.pending.has(requestId)) return false;
+    this.resolvePermission(session, requestId, decision, mode, answers, message);
+    return true;
+  }
+
+  /** タイムラインカードからの指示。idle のときだけ受け付ける (ターン中は false)。 */
+  promptById(id: string, text: string): boolean {
+    const session = this.sessions.get(id);
+    if (!session || session.exited || session.status !== 'idle') return false;
+    this.prompt(session, text);
+    return true;
   }
 
   /** メトリクスのスナップショット用 (数値のみ)。 */
@@ -610,7 +647,7 @@ export class AgentSessionManager {
   /** thinking の on/off (off = maxThinkingTokens 0、on = 既定に戻す)。 */
   private setThinking(session: AgentSession, enabled: boolean): void {
     session.q
-      .setMaxThinkingTokens(enabled ? null : 0)
+      .setMaxThinkingTokens(enabled ? null : 0, enabled ? 'summarized' : undefined)
       .then(() => {
         session.meta = { ...session.meta, thinking: enabled };
         this.broadcast(session, { type: 'meta', meta: session.meta });
@@ -619,6 +656,35 @@ export class AgentSessionManager {
         console.warn('[prontella] setThinking failed:', err);
         this.broadcast(session, { type: 'meta', meta: session.meta });
       });
+  }
+
+  /**
+   * リモートコントロールの on/off (VS Code 拡張と同じ remote_control 制御リクエスト)。
+   * 実測 (2026-11-11、SDK 0.3.261 / 0.3.322): プロンプト無しで呼べ、{ session_url, ... } が返る。
+   * sdk.d.ts に無い非公開 API なので、無ければ「使えない」に倒す ([[pj-agent-sdk-control]] §2)。
+   */
+  private setRemote(session: AgentSession, enabled: boolean): void {
+    const q = session.q as unknown as {
+      enableRemoteControl?: (enabled: boolean, name?: string) => Promise<{ session_url?: unknown } | undefined>;
+    };
+    const fail = (err: unknown) => {
+      console.warn('[prontella] enableRemoteControl failed:', err);
+      this.pushEvent(session, {
+        kind: 'command_output',
+        text: `Remote Control: ${err instanceof Error ? err.message : String(err)}`,
+        ts: Date.now(),
+      });
+      this.broadcast(session, { type: 'meta', meta: session.meta });
+    };
+    if (typeof q.enableRemoteControl !== 'function') return fail(new Error('not supported by this SDK version'));
+    q.enableRemoteControl(enabled)
+      .then((res) => {
+        const url = enabled && typeof res?.session_url === 'string' ? res.session_url : null;
+        if (enabled && !url) return fail(new Error('no session URL returned'));
+        session.meta = { ...session.meta, remoteUrl: url };
+        this.broadcast(session, { type: 'meta', meta: session.meta });
+      })
+      .catch(fail);
   }
 
   private broadcastSubagents(session: AgentSession): void {
@@ -645,15 +711,9 @@ export class AgentSessionManager {
     text: string,
     images?: { mediaType: string; data: string }[],
   ): void {
-    this.pushEvent(session, {
-      kind: 'user',
-      text,
-      ...(images && images.length > 0 ? { images: images.length } : {}),
-      ts: Date.now(),
-    });
-    this.setStatus(session, 'busy');
-    session.turnStartedAt = Date.now();
-    session.firstDeltaSeen = false;
+    this.beginTurn(session, text, images?.length);
+    const uuid = randomUUID();
+    session.sentUuids.add(uuid);
     // 画像は base64 の image content block として本文の前に並べる
     const content =
       images && images.length > 0
@@ -667,10 +727,28 @@ export class AgentSessionManager {
         : text;
     session.input.push({
       type: 'user',
+      uuid,
       message: { role: 'user', content },
       parent_tool_use_id: null,
     } as SDKUserMessage);
   }
+
+  /** 指示 1 件の表示と状態更新。自分の送信 (prompt) とリモート発の指示 (handleMessage) の両方が通る。 */
+  private beginTurn(session: AgentSession, text: string, images?: number): void {
+    this.pushEvent(session, {
+      kind: 'user',
+      text,
+      ...(images ? { images } : {}),
+      ts: Date.now(),
+    });
+    // タイムライン: 指示と、以後の本文 (handleMessage) を機械的に流す (server/timeline/capture.ts)
+    if (text.trim()) post(this.timeline, session.id, this.origin(session), 'instruction', text.trim());
+    session.reporter.reset();
+    this.setStatus(session, 'busy');
+    session.turnStartedAt = Date.now();
+    session.firstDeltaSeen = false;
+  }
+
 
   private requestPayload(p: PendingPermission) {
     return {
@@ -716,6 +794,8 @@ export class AgentSessionManager {
     postMode?: 'acceptEdits' | 'auto',
     /** AskUserQuestion の回答 (質問文 → 選択ラベル)。updatedInput.answers に注入する */
     answers?: Record<string, string>,
+    /** 拒否時にモデルへ返す文 (プランへの追加指示)。無ければ既定の拒否文 */
+    denyMessage?: string,
   ): void {
     const pending = session.pending.get(requestId);
     if (!pending) return;
@@ -724,7 +804,8 @@ export class AgentSessionManager {
     if (session.pending.size === 0) this.setStatus(session, 'busy');
     const isPlanApproval = pending.tool === 'ExitPlanMode' && decision !== 'deny';
     if (decision === 'deny') {
-      pending.resolve({ behavior: 'deny', message: 'ユーザーがダイアログで拒否しました' });
+      // deny の message はツール結果としてモデルに届く。プランの差し戻し理由をここで渡す
+      pending.resolve({ behavior: 'deny', message: denyMessage || 'ユーザーがダイアログで拒否しました' });
     } else {
       pending.resolve({
         behavior: 'allow',
@@ -848,6 +929,13 @@ export class AgentSessionManager {
           void this.loadCommands(session);
         } else if (msg.subtype === 'commands_changed') {
           this.setCommands(session, msg.commands);
+        } else if ((msg.subtype as string) === 'bridge_state') {
+          // 実測: ready → connected。拡張と同じく failed / policy_disabled で切断扱いにする
+          const state = (msg as { state?: unknown }).state;
+          if ((state === 'failed' || state === 'policy_disabled') && session.meta.remoteUrl) {
+            session.meta = { ...session.meta, remoteUrl: null };
+            this.broadcast(session, { type: 'meta', meta: session.meta });
+          }
         } else if (msg.subtype === 'local_command_output') {
           // /usage 等のローカルコマンド出力はトランスクリプトへそのまま流す
           this.pushEvent(session, {
@@ -908,7 +996,9 @@ export class AgentSessionManager {
         for (const block of msg.message.content) {
           if (block.type === 'text') {
             this.pushEvent(session, { kind: 'assistant', text: block.text, ts: Date.now() });
+            session.reporter.block(session.id, this.origin(session), { type: 'text', text: block.text });
           } else if (block.type === 'thinking') {
+            session.reporter.block(session.id, this.origin(session), { type: 'thinking', text: block.thinking });
             this.pushEvent(session, { kind: 'thinking', text: capText(block.thinking), ts: Date.now() });
           } else if (block.type === 'tool_use') {
             this.pushEvent(session, {
@@ -940,6 +1030,15 @@ export class AgentSessionManager {
       case 'user': {
         // 自前で 'user' イベントは prompt() が積むので、ここでは tool_result だけ拾う
         const content = (msg.message as { content?: unknown }).content;
+        // 実測 (2026-11-11、--replay-user-messages): 自分の指示は同じ uuid・isReplay:true で戻る。
+        // それ以外の本文つき user メッセージは外から届いた指示 (リモートコントロール) として表示する
+        if (typeof msg.uuid === 'string' && session.sentUuids.delete(msg.uuid)) break;
+        const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
+        const typed = blocks.every((b) => (b as { type?: unknown })?.type !== 'tool_result')
+          ? blocks.map((b) => ((b as { type?: unknown; text?: unknown })?.type === 'text' ? String((b as { text?: unknown }).text ?? '') : '')).join('').trim()
+          : '';
+        // shortcut: '<' 始まり (task-notification 等の注入文) は捨てる。リモート発の実ペイロードを測ったら origin で判定する
+        if (typed && !msg.isSynthetic && !typed.startsWith('<')) this.beginTurn(session, typed);
         if (!Array.isArray(content)) break;
         for (const block of content) {
           if (!block || typeof block !== 'object') continue;
@@ -985,6 +1084,8 @@ export class AgentSessionManager {
           ts: Date.now(),
         });
         session.live = { text: '', thinking: '' };
+        session.reporter.end(session.id, this.origin(session));
+
         // ターン終了 = サブエージェントも全員終了している (tool_result 取りこぼしの保険)
         if (session.subagents.size > 0) {
           session.subagents.clear();
@@ -996,6 +1097,10 @@ export class AgentSessionManager {
       default:
         break;
     }
+  }
+
+  private origin(session: AgentSession): ReportOrigin {
+    return { cwd: session.cwd, kind: 'sdk', title: session.title };
   }
 
   private pushEvent(session: AgentSession, event: AgentChatEvent): void {
@@ -1041,6 +1146,7 @@ export class AgentSessionManager {
         subagents: [...session.subagents.values()].map((sub) => ({ ...sub, state: 'working' as const })),
         backgroundTask: false,
       },
+      requests: [...session.pending.values()].map((p) => this.requestPayload(p)),
     };
   }
 }

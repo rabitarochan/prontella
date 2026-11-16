@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import type { WebSocket } from 'ws';
-import { MAX_EVENTS, capInput, capText, resultText, validAnswers, type AgentChatEvent } from './agentSession.js';
+import { MAX_EVENTS, capInput, capText, compactEvent, resultText, validAnswers, type AgentChatEvent } from './agentSession.js';
 import type { PtyManager } from './pty.js';
 import { onSessionEvent } from './sessionEvents.js';
 import { readNewRows, type TranscriptRow } from './timeline/capture.js';
@@ -24,6 +24,11 @@ const DRAIN_STOP_MS = 1000;
 
 /** トランスクリプト 1 行 → チャットのイベント。人の指示は hook (UserPromptSubmit) 側で積むのでここでは拾わない。 */
 export function rowEvents(row: TranscriptRow, ts: number): AgentChatEvent[] {
+  // 会話の圧縮の境界 (実測 2026-11-16: type 'system' / subtype 'compact_boundary' / compactMetadata)
+  if (row.type === 'system' && row.subtype === 'compact_boundary') {
+    const event = compactEvent(row.compactMetadata, ts);
+    return event ? [event] : [];
+  }
   const content = row.message?.content;
   if (!Array.isArray(content)) return [];
   const events: AgentChatEvent[] = [];
@@ -154,7 +159,14 @@ export class PtyChat {
       const { rows, offset } = readNewRows(chat.file, chat.offset, chat.since);
       chat.offset = offset;
       for (const row of rows) {
-        for (const event of rowEvents(row, Date.now())) this.push(chat, event);
+        for (const event of rowEvents(row, Date.now())) {
+          this.push(chat, event);
+          // 圧縮したら、次の応答を待たずにコンテキスト表示を圧縮後の値へ下げる
+          if (event.kind === 'compact' && event.postTokens !== null && event.postTokens !== chat.stats.contextTokens) {
+            chat.stats = { ...chat.stats, contextTokens: event.postTokens };
+            this.broadcast(chat, { type: 'stats', stats: chat.stats });
+          }
+        }
         if (row.type !== 'assistant') continue;
         const { model, usage } = row.message ?? {};
         if (typeof model === 'string' && model !== chat.meta.model) {

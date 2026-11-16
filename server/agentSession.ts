@@ -45,7 +45,32 @@ export type AgentChatEvent =
   | { kind: 'tool_result'; toolUseId: string; text: string; isError: boolean; ts: number }
   | { kind: 'permission'; tool: string; decision: 'allow' | 'always' | 'deny'; ts: number }
   | { kind: 'result'; subtype: string; costUsd: number | null; durationMs: number | null; ts: number }
+  // 会話の圧縮 (compaction) の境界。これより前は、モデルの手元では要約に置き換わっている
+  | { kind: 'compact'; trigger: 'manual' | 'auto'; preTokens: number | null; postTokens: number | null; durationMs: number | null; ts: number }
   | { kind: 'error'; message: string; ts: number };
+
+/**
+ * compact_boundary の metadata → 会話欄の区切りイベント。形が違えば null。
+ *
+ * 実測 (2026-11-16、CLI 2.1.322): SDK のストリームでは
+ * `{ trigger: 'manual', pre_tokens: 33278, post_tokens: 13727, duration_ms: 4715, ... }`、
+ * CLI のトランスクリプトでは同じ中身が camelCase (`preTokens` / `postTokens` / `durationMs`) で
+ * 書かれる。両方を受ける。型定義に無い鍵 (cumulative_dropped_tokens) は読まない。
+ */
+export function compactEvent(meta: unknown, ts: number): Extract<AgentChatEvent, { kind: 'compact' }> | null {
+  if (typeof meta !== 'object' || meta === null) return null;
+  const m = meta as Record<string, unknown>;
+  if (m.trigger !== 'manual' && m.trigger !== 'auto') return null;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+  return {
+    kind: 'compact',
+    trigger: m.trigger,
+    preTokens: num(m.pre_tokens ?? m.preTokens),
+    postTokens: num(m.post_tokens ?? m.postTokens),
+    durationMs: num(m.duration_ms ?? m.durationMs),
+    ts,
+  };
+}
 
 interface PendingPermission {
   requestId: string;
@@ -281,6 +306,8 @@ interface AgentSession {
     remoteUrl: string | null;
     /** 選んでいるモデル一覧の行 (models[].value)。model は解決済み id なので、'default' と同じ id の行を区別できない。分からなければ null */
     modelChoice: string | null;
+    /** 会話を圧縮している最中か (system/status の 'compacting')。待機中の圧縮でも立つ */
+    compacting: boolean;
   };
   /** コンテキスト使用量 (assistant メッセージの usage から実測) */
   stats: { contextTokens: number | null; contextWindow: number | null };
@@ -380,7 +407,7 @@ export class AgentSessionManager {
       sentUuids: new Set(),
       reporter: new TurnReporter(this.timeline),
       // permissionMode は頼んだ値を先に出す (system/init は最初のターンまで来ない)。違っていれば init / status が正す
-      meta: { model: null, permissionMode: DEFAULT_MODE, effort: null, thinking: true, remoteUrl: null, modelChoice: null },
+      meta: { model: null, permissionMode: DEFAULT_MODE, effort: null, thinking: true, remoteUrl: null, modelChoice: null, compacting: false },
       stats: { contextTokens: null, contextWindow: null },
       subagents: new Map(),
       commands: [],
@@ -789,6 +816,12 @@ export class AgentSessionManager {
     this.broadcast(session, { type: 'meta', meta: session.meta });
   }
 
+  private endCompacting(session: AgentSession): void {
+    if (!session.meta.compacting) return;
+    session.meta = { ...session.meta, compacting: false };
+    this.broadcast(session, { type: 'meta', meta: session.meta });
+  }
+
   private broadcastSubagents(session: AgentSession): void {
     this.broadcast(session, { type: 'subagents', subagents: [...session.subagents.values()] });
   }
@@ -1038,11 +1071,29 @@ export class AgentSessionManager {
           void this.refreshApplied(session);
         } else if (msg.subtype === 'status') {
           // 実測 (2026-11-16): setPermissionMode の後に permissionMode つきで流れる。
-          // リモート側でモードを変えられたときも、ここで表示を追従させる
-          if (typeof msg.permissionMode === 'string' && msg.permissionMode !== session.meta.permissionMode) {
-            session.meta = { ...session.meta, permissionMode: msg.permissionMode };
+          // リモート側でモードを変えられたときも、ここで表示を追従させる。
+          // 圧縮中は status が 'compacting' になり、終わると null + compact_result で戻る
+          // (ターンの開始時にも 'requesting' が流れるので、'compacting' のときだけ立てる)
+          const permissionMode =
+            typeof msg.permissionMode === 'string' ? msg.permissionMode : session.meta.permissionMode;
+          const compacting = msg.status === 'compacting';
+          if (permissionMode !== session.meta.permissionMode || compacting !== session.meta.compacting) {
+            session.meta = { ...session.meta, permissionMode, compacting };
             this.broadcast(session, { type: 'meta', meta: session.meta });
           }
+        } else if (msg.subtype === 'compact_boundary') {
+          // 実測: status (null, success) → init → compact_boundary → 要約入りの合成 user → result の順。
+          // 要約の user メッセージは isSynthetic なので下の 'user' で捨てられる (指示としては出さない)
+          const event = compactEvent(msg.compact_metadata, Date.now());
+          if (event) {
+            this.pushEvent(session, event);
+            // 次の応答を待たずにコンテキスト表示を圧縮後の値へ下げる
+            if (event.postTokens !== null && event.postTokens !== session.stats.contextTokens) {
+              session.stats = { ...session.stats, contextTokens: event.postTokens };
+              this.broadcast(session, { type: 'stats', stats: session.stats });
+            }
+          }
+          this.endCompacting(session);
         } else if (msg.subtype === 'commands_changed') {
           this.setCommands(session, msg.commands);
         } else if ((msg.subtype as string) === 'bridge_state') {
@@ -1201,6 +1252,8 @@ export class AgentSessionManager {
             this.broadcast(session, { type: 'stats', stats: session.stats });
           }
         }
+        // 圧縮の終了通知を取りこぼしても、ターンが終われば表示は必ず戻す
+        this.endCompacting(session);
         this.pushEvent(session, {
           kind: 'result',
           subtype: msg.subtype,

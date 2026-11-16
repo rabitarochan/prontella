@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readAppliedSettings, recordPreview, staleRecordIds } from './agentSession.js';
+import { compactEvent, readAppliedSettings, recordPreview, staleRecordIds } from './agentSession.js';
 
 describe('recordPreview', () => {
   it('最初の指示を 1 行にして返す', () => {
@@ -106,5 +106,55 @@ describe('readAppliedSettings', () => {
     expect(readAppliedSettings({})).toBeNull();
     expect(readAppliedSettings({ effective: { model: 'fable' } })).toBeNull();
     expect(readAppliedSettings({ applied: null })).toBeNull();
+  });
+});
+
+describe('compactEvent', () => {
+  // 実測 (2026-11-16、SDK 0.3.322 / claude 2.1.322): /compact を送ったときの system/compact_boundary の
+  // compact_metadata。cumulative_dropped_tokens は sdk.d.ts に無い鍵
+  const STREAM = { trigger: 'manual', pre_tokens: 33278, post_tokens: 13727, cumulative_dropped_tokens: 19551, duration_ms: 4715 };
+  // 同じ圧縮が CLI のトランスクリプト (jsonl) に書かれた形 (camelCase)
+  const TRANSCRIPT = { trigger: 'manual', preTokens: 33278, durationMs: 4715, postTokens: 13727, cumulativeDroppedTokens: 19551 };
+  const EXPECTED = { kind: 'compact', trigger: 'manual', preTokens: 33278, postTokens: 13727, durationMs: 4715, ts: 9 };
+
+  it('SDK のストリームの形を読む (型に無い鍵は捨てる)', () => {
+    expect(compactEvent(STREAM, 9)).toEqual(EXPECTED);
+  });
+
+  it('CLI のトランスクリプトの形も同じイベントになる', () => {
+    expect(compactEvent(TRANSCRIPT, 9)).toEqual(EXPECTED);
+  });
+
+  it('自動の圧縮は trigger が auto', () => {
+    expect(compactEvent({ ...STREAM, trigger: 'auto' }, 9)?.trigger).toBe('auto');
+  });
+
+  it('省略可の値 (post_tokens / duration_ms) が無ければ null', () => {
+    expect(compactEvent({ trigger: 'auto', pre_tokens: 100 }, 9)).toEqual({
+      kind: 'compact',
+      trigger: 'auto',
+      preTokens: 100,
+      postTokens: null,
+      durationMs: null,
+      ts: 9,
+    });
+  });
+
+  it('数値でない / 負の値は null に落とす', () => {
+    expect(compactEvent({ trigger: 'manual', pre_tokens: '33278', post_tokens: -1, duration_ms: Number.NaN }, 9)).toEqual({
+      kind: 'compact',
+      trigger: 'manual',
+      preTokens: null,
+      postTokens: null,
+      durationMs: null,
+      ts: 9,
+    });
+  });
+
+  it('形が違えば null (trigger が無い / 知らない値 / オブジェクトでない)', () => {
+    expect(compactEvent({ pre_tokens: 1, post_tokens: 1 }, 9)).toBeNull();
+    expect(compactEvent({ trigger: 'scheduled', pre_tokens: 1 }, 9)).toBeNull();
+    expect(compactEvent(null, 9)).toBeNull();
+    expect(compactEvent('manual', 9)).toBeNull();
   });
 });

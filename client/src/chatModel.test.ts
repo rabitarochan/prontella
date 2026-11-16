@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentModelRow, modelDisplayName } from './chatModel';
+import { compactTokensLabel, currentModelRow, fmtTokens, modelDisplayName } from './chatModel';
 import type { AgentModelInfo } from './types';
 
 // supportedModels() の実ペイロード (2026-11-16 実測、SDK 0.3.322 / claude 2.1.322)。
@@ -95,5 +95,28 @@ describe('modelDisplayName', () => {
   it('括弧の無い表示名には括弧を足す', () => {
     const models = MODELS.map((m) => (m.value === 'default' ? { ...m, displayName: 'Default' } : m));
     expect(modelDisplayName(models, byValue('default', models))).toBe('Default (Fable 5.2)');
+  });
+});
+
+describe('fmtTokens', () => {
+  it('1000 未満はそのまま、以上は k / M に丸める', () => {
+    expect(fmtTokens(0)).toBe('0');
+    expect(fmtTokens(999)).toBe('999');
+    expect(fmtTokens(1000)).toBe('1.0k');
+    expect(fmtTokens(33278)).toBe('33.3k');
+    expect(fmtTokens(1_234_567)).toBe('1.2M');
+  });
+});
+
+describe('compactTokensLabel', () => {
+  it('圧縮の前後がそろっていれば「前 → 後」', () => {
+    // 実測の値 (2026-11-16): pre_tokens 33278 / post_tokens 13727
+    expect(compactTokensLabel(33278, 13727)).toBe('33.3k → 13.7k');
+  });
+
+  it('片方でも欠けていれば出さない', () => {
+    expect(compactTokensLabel(33278, null)).toBeNull();
+    expect(compactTokensLabel(null, 13727)).toBeNull();
+    expect(compactTokensLabel(null, null)).toBeNull();
   });
 });

@@ -365,6 +365,8 @@ export type AgentChatEvent =
   | { kind: 'tool_result'; toolUseId: string; text: string; isError: boolean; ts: number }
   | { kind: 'permission'; tool: string; decision: 'allow' | 'always' | 'deny'; ts: number }
   | { kind: 'result'; subtype: string; costUsd: number | null; durationMs: number | null; ts: number }
+  // 会話の圧縮 (compaction) の境界。これより前は、モデルの手元では要約に置き換わっている
+  | { kind: 'compact'; trigger: 'manual' | 'auto'; preTokens: number | null; postTokens: number | null; durationMs: number | null; ts: number }
   | { kind: 'error'; message: string; ts: number };
 
 export interface AgentPermissionRequest {
@@ -387,6 +389,8 @@ export interface AgentSessionMeta {
   remoteUrl?: string | null;
   /** 選んでいるモデル一覧の行 (AgentModelInfo.value)。model は解決済み id。分からなければ null (SDK チャットのみ) */
   modelChoice?: string | null;
+  /** 会話を圧縮している最中か (SDK チャットのみ) */
+  compacting?: boolean;
 }
 
 /** コンテキスト使用量 (server/agentSession.ts stats と手動同期) */

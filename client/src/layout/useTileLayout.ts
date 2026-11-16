@@ -6,7 +6,6 @@ import { reportTileCount } from '../metrics/core';
 import { pruneSessionGroupsState } from './sessionGroupsState';
 import {
   adoptSessions,
-  appendPaneSession,
   appendSession,
   createDefaultLayout,
   equalize as equalizeTree,
@@ -43,16 +42,25 @@ import {
 export type TileDropZone = 'left' | 'right' | 'top' | 'bottom' | 'center';
 
 function loadLayout(worktreePath: string): WorktreeLayout {
+  const key = TILE_LAYOUT_STORAGE_PREFIX + worktreePath;
+  let layout: WorktreeLayout | null = null;
   try {
-    const raw = localStorage.getItem(TILE_LAYOUT_STORAGE_PREFIX + worktreePath);
-    if (raw) {
-      const parsed = sanitize(JSON.parse(raw));
-      if (parsed) return parsed;
-    }
+    const raw = localStorage.getItem(key);
+    if (raw) layout = sanitize(JSON.parse(raw));
   } catch {
     // broken JSON / storage unavailable — fall through to the default
   }
-  return createDefaultLayout();
+  layout ??= createDefaultLayout();
+  // 読んだ結果をすぐ書き戻す。ペイン導入前のデータ (と、保存データが無いとき) は
+  // ここでペインの id が新しく振られる。確定させておかないと、同じ worktree を別の
+  // ブラウザータブでも開いたときに読むたび別の id になり、片方のペインの保存データ
+  // (ファイルタブ・グループ分割) をもう片方が「存在しない id」として刈ってしまう。
+  try {
+    localStorage.setItem(key, JSON.stringify(layout));
+  } catch {
+    // storage full / unavailable — the save effect will retry
+  }
+  return layout;
 }
 
 export interface TileActions {
@@ -347,7 +355,12 @@ export function useTileLayout(
   const reset = useCallback(() => {
     // Re-adopt live sessions immediately so terminals reappear without
     // waiting for the next poll tick.
-    setLayout(adoptSessions(createDefaultLayout(), sessionsRef.current ?? [], null));
+    //
+    // ペインはそのまま残す。初期化するのはタイルの並びで、ペインを作り直すと id が
+    // 替わり、そこに置いたファイルタブ (未保存の編集ごと) が確認なしで消える。
+    setLayout((prev) =>
+      adoptSessions({ ...createDefaultLayout(), panes: prev.panes }, sessionsRef.current ?? [], null),
+    );
     setFocusedLeafId(null);
   }, []);
 
@@ -386,12 +399,16 @@ export function useTileLayout(
     [killSession],
   );
 
+  // ペインに新規作成するときは、所有を「足す」のではなく「移す」(moveSessionTo)。
+  // サーバーは作成の応答より先に一覧の更新 (/ws/events) を配るので、ここへ来た時点で
+  // 養子縁組 (adoptSessions) が既にタイルへ入れていることがある。タイルの openTerminal は
+  // 先にフォーカスを行き先へ移して養子縁組先と一致させているが、ペインは養子縁組の
+  // 行き先にならないので同じ手が使えない。
   const openTerminalInPane = useCallback(
     async (side: PaneSide, run?: string) => {
       setLayout((prev) => setPaneOpenIn(prev, side, true));
       await createSession(run, (session) => {
-        // 一覧に載る前に所有を主張する (でないと養子縁組がタイルへ入れてしまう)
-        setLayout((prev) => appendPaneSession(prev, side, session.id));
+        setLayout((prev) => moveSessionTo(prev, session.id, { pane: side }));
       });
     },
     [createSession],
@@ -401,7 +418,7 @@ export function useTileLayout(
     async (side: PaneSide, resume?: string) => {
       setLayout((prev) => setPaneOpenIn(prev, side, true));
       await createAgentSession((session) => {
-        setLayout((prev) => appendPaneSession(prev, side, session.id));
+        setLayout((prev) => moveSessionTo(prev, session.id, { pane: side }));
       }, resume);
     },
     [createAgentSession],

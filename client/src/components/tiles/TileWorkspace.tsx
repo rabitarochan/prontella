@@ -139,8 +139,14 @@ export default function TileWorkspace({
             onCloseTab={(id) => actions.closeSessionTab(leaf.id, id)}
             create={() => actions.openTerminal('claude', leaf.id, 'cli')}
             contentKeyOf={(id) => contentKey('cli', id)}
-            // TUI のタブ ('term') は受けない: Claude が動いていない PTY はこのビューに出せない
-            acceptsForeign={(drag) => fromElsewhere(drag) && drag.scope === 'cli'}
+            // 受けるのは「落としたあと、このビューに出るタブ」だけ。このビューに出るのは
+            // Claude が動いている PTY (上の ownedIds と同じ条件) なので、ここでも同じ値を見る。
+            // TUI のタブ ('term') は受けない。CLI チャットのタブでも、ペインに置いている間に
+            // Claude が終了していれば受けない (受けると、タブはペインから消えるのにこの
+            // ビューには現れず、同じタイルのターミナルビューにだけ出る)
+            acceptsForeign={(drag) =>
+              fromElsewhere(drag) && drag.scope === 'cli' && live.get(drag.key)?.claudeDetected === true
+            }
             onForeignDrop={adopt}
           />
         </div>

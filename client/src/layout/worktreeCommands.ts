@@ -3,6 +3,10 @@
  * FilesTabHandle と同じ流儀のモジュール状態 — コマンドパレットだけが読む。
  * WorktreeView は同時に 1 つしかマウントされない (App が key={path} で切替) ため
  * 単一スロットでよい。
+ *
+ * ⚠ 複数の worktree を同時に並べて開くようになったら、この前提は崩れる (後から
+ * マウントした側だけが登録され、パレットのコマンドがそちらにしか届かない)。
+ * そのときは「フォーカス中のワークスペース」を返す形に変える。
  */
 export interface WorktreeCommands {
   path: string;

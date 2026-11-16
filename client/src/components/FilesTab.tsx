@@ -15,7 +15,6 @@ import { copyText } from '../clipboard';
 import {
   hashText,
   loadLeafEditorState,
-  MAX_DRAFT_TEXT_LENGTH,
   MAX_OPEN_FILES,
   refKey,
   saveLeafEditorState,
@@ -23,7 +22,7 @@ import {
   type LeafEditorState,
   type TabKind,
 } from '../editorState';
-import { useT, type StringKey } from '../i18n';
+import { useT } from '../i18n';
 import { isMarkdownPath } from '../markdown/paths';
 import { registerFilesTab, touchFilesTab, unregisterFilesTab } from '../search/registry';
 import { switchLspMode } from '../lsp';
@@ -83,14 +82,6 @@ import { disposeModelsSoon } from './files/monacoSave';
 import { useEditorGroups } from './files/useEditorGroups';
 import { isDirtyEntry, useFileEntries, type MonacoEditor } from './files/useFileEntries';
 import { useGitGutter } from './files/useGitGutter';
-
-// sanitizeEditorState (editorState.ts) silently drops any draft over
-// MAX_DRAFT_TEXT_LENGTH on restore, so a draft that big is invisible to the
-// user unless flagged explicitly here. Holds the StringKey (not the resolved
-// text) so translate() can resolve it at render time — this constant also
-// doubles as the sentinel value compared against below, so the field itself
-// stays a StringKey end to end.
-const OVERSIZE_DRAFT_WARNING: StringKey = 'files.oversizeDraftWarning';
 
 // ウィンドウ復帰時のディスク突き合わせの最小間隔。focus と visibilitychange が
 // 続けて発火したときに 2 度走らせないためだけのもの (ポーリング間隔ではない)。
@@ -824,25 +815,8 @@ export default function FilesTab({
 
     // Same-effect, same trigger: flush() silently skips oversize drafts, so
     // tell the user right here instead of leaving them to discover it on the
-    // next reload. Set/clear only ever touch OUR OVERSIZE_DRAFT_WARNING slot,
-    // and `prev` is returned as-is when nothing changes (no re-trigger loop).
-    entriesApi.setEntries((prev) => {
-      let changed = false;
-      const next: typeof prev = {};
-      for (const [key, e] of Object.entries(prev)) {
-        const oversize = isDirtyEntry(e) && e.draft.length > MAX_DRAFT_TEXT_LENGTH;
-        if (oversize && e.warning === '') {
-          changed = true;
-          next[key] = { ...e, warning: OVERSIZE_DRAFT_WARNING };
-        } else if (!oversize && e.warning === OVERSIZE_DRAFT_WARNING) {
-          changed = true;
-          next[key] = { ...e, warning: '' };
-        } else {
-          next[key] = e;
-        }
-      }
-      return changed ? next : prev;
-    });
+    // next reload (no re-trigger loop — see useFileEntries.flagOversizeDrafts).
+    entriesApi.flagOversizeDrafts();
 
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps

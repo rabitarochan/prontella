@@ -199,6 +199,10 @@ export const FILES_STRINGS = {
     ja: 'ドラッグでサイズを変更 (ダブルクリックで既定に戻す)',
     en: 'Drag to resize (double-click to reset)',
   },
+  'pane.tooManyFiles': {
+    ja: 'ペインに置けるファイルは {n} 枚までです',
+    en: 'A pane can hold up to {n} files',
+  },
   'pane.splitTooltip': { ja: 'アクティブなタブを右隣へ分割', en: 'Split the active tab to the right' },
   'pane.equalizeTooltip': { ja: 'タブグループを均等割り', en: 'Even out the tab groups' },
 

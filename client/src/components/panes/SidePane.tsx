@@ -199,8 +199,9 @@ export default function SidePane({
         renderContent={(id, ctx) =>
           fileRefOfKey(id) ? files.renderTab(id, { visible: ctx.visible, active: ctx.inActiveGroup }) : null
         }
-        // 自分以外の、同じ worktree のタブなら種類を問わず受ける (照合は SessionTabsPanel)
-        acceptsForeign={(drag) => drag.sourceLeafId !== pane.id}
+        // よそのパネルの、同じ worktree のタブなら種類を問わず受ける
+        // (「よそ」と「同じ worktree」の照合は SessionTabsPanel が済ませている)
+        acceptsForeign={() => true}
         onForeignDrop={(drag) => {
           if (drag.scope === 'file') return files.importFrom(drag);
           // CLI チャットで見せていたタブは、ここでも同じ見せ方にする

@@ -204,6 +204,42 @@ describe('moveSessionTo', () => {
   });
 });
 
+describe('新規作成の順序 (養子縁組と所有の主張は、どちらが先でもよい)', () => {
+  // サーバーは作成の応答より先に一覧の更新を配る。ペインに作ったセッションは、
+  // 作った側が所有を主張する前に adoptSessions がタイルへ入れていることがある。
+  const claim = (layout: WorktreeLayout, id: string) => moveSessionTo(layout, id, { pane: 'bottom' });
+
+  it.each([
+    ['pty', 'leaf:a'],
+    ['sdk', 'leaf:b'], // エージェントのセッションは chat ビューのタイルへ入る
+  ] as const)('養子縁組 → 主張 (%s): タイルから外れてペインだけが持つ', (kind, adoptedBy) => {
+    const adopted = adoptSessions(twoLeaves(), [{ id: 'new', kind }], null);
+    expect(holders(adopted, 'new')).toEqual([adoptedBy]);
+    expect(holders(claim(adopted, 'new'), 'new')).toEqual(['pane:bottom']);
+  });
+
+  it('主張 → 養子縁組: 養子縁組は何もしない', () => {
+    const claimed = claim(twoLeaves(), 'new');
+    expect(adoptSessions(claimed, [{ id: 'new', kind: 'pty' }], null)).toBe(claimed);
+    expect(holders(claimed, 'new')).toEqual(['pane:bottom']);
+  });
+
+  it('既に 2 か所以上が持っている状態からでも、移せば持ち主は 1 つに戻る', () => {
+    // 破れた状態を直接作る (appendPaneSession は「足す」だけで、ほかから外さない)
+    const broken = appendPaneSession(appendPaneSession(twoLeaves(['s1']), 'right', 's1'), 'bottom', 's1');
+    expect(holders(broken, 's1')).toEqual(['leaf:a', 'pane:right', 'pane:bottom']);
+    const cases: [SessionOwner, string][] = [
+      [{ pane: 'right' }, 'pane:right'],
+      [{ pane: 'bottom' }, 'pane:bottom'],
+      [{ leafId: 'a' }, 'leaf:a'],
+      [{ leafId: 'b' }, 'leaf:b'],
+    ];
+    for (const [target, expected] of cases) {
+      expect(holders(moveSessionTo(broken, 's1', target), 's1')).toEqual([expected]);
+    }
+  });
+});
+
 describe('ペインの開閉とサイズ', () => {
   it('変わらないときは同じ参照を返す (保存の空振りを増やさない)', () => {
     const base = twoLeaves();

@@ -317,15 +317,26 @@ export function pruneSessions(layout: WorktreeLayout, liveIds: string[]): Worktr
 /** セッションの持ち主: タイル (leaf) かペイン。 */
 export type SessionOwner = { leafId: string } | { pane: PaneSide };
 
-export function ownerOfSession(layout: WorktreeLayout, sessionId: string): SessionOwner | null {
-  const leaf = leaves(layout.root).find((l) => l.sessions.includes(sessionId));
-  if (leaf) return { leafId: leaf.id };
-  const side = PANE_SIDES.find((s) => layout.panes[s].sessions.includes(sessionId));
-  return side ? { pane: side } : null;
+/**
+ * そのセッションを持っている場所を全部返す。不変条件では 1 つ以下だが、破れた状態
+ * (2 つ以上) からも moveSessionTo が立て直せるよう、最初の 1 つで止めない。
+ */
+export function ownersOfSession(layout: WorktreeLayout, sessionId: string): SessionOwner[] {
+  return [
+    ...leaves(layout.root)
+      .filter((l) => l.sessions.includes(sessionId))
+      .map((l): SessionOwner => ({ leafId: l.id })),
+    ...PANE_SIDES.filter((s) => layout.panes[s].sessions.includes(sessionId)).map(
+      (s): SessionOwner => ({ pane: s }),
+    ),
+  ];
 }
 
-function sameOwner(a: SessionOwner | null, b: SessionOwner): boolean {
-  if (!a) return false;
+export function ownerOfSession(layout: WorktreeLayout, sessionId: string): SessionOwner | null {
+  return ownersOfSession(layout, sessionId)[0] ?? null;
+}
+
+function sameOwner(a: SessionOwner, b: SessionOwner): boolean {
   if ('leafId' in a) return 'leafId' in b && a.leafId === b.leafId;
   return 'pane' in b && a.pane === b.pane;
 }
@@ -375,10 +386,16 @@ export function removePaneSession(layout: WorktreeLayout, side: PaneSide, sessio
 }
 
 /**
- * セッションの所有を `target` へ移す (タブのドラッグ)。元の持ち主からは外れる —
- * 1 セッションの持ち主は常に 1 つ。持ち主がいないセッションはそのまま `target` に入る。
+ * セッションの所有を `target` へ移す (タブのドラッグ、ペインでの新規作成)。**ほかの
+ * 持ち主からは全部外れる** — 1 セッションの持ち主は常に 1 つ。持ち主がいない
+ * セッションはそのまま `target` に入る。
  *
- * 何も変わらないとき (既に target が持っている / 行き先の leaf が無い) は同じ参照を返す。
+ * 「足す」ではなく「移す」にしてあるのは、新規作成のときも順序を選べないため:
+ * サーバーは作成の応答より先に一覧の更新を配るので、作った側が所有を主張するより前に
+ * adoptSessions がタイルへ入れていることがある。足すだけだと、そのセッションを
+ * タイルとペインが同時に持ってしまう。
+ *
+ * 何も変わらないとき (既に target だけが持っている / 行き先の leaf が無い) は同じ参照を返す。
  * `cli` はペインへ移すときだけ意味を持つ (タイルではビューが見せ方を決める)。
  */
 export function moveSessionTo(
@@ -387,15 +404,18 @@ export function moveSessionTo(
   target: SessionOwner,
   opts: { cli?: boolean } = {},
 ): WorktreeLayout {
-  const from = ownerOfSession(layout, sessionId);
-  if (sameOwner(from, target)) return layout;
   if ('leafId' in target && !findLeaf(layout.root, target.leafId)) return layout;
+  const owners = ownersOfSession(layout, sessionId);
+  if (owners.length === 1 && sameOwner(owners[0], target)) return layout;
 
   let out = layout;
-  if (from && 'leafId' in from && out.root) {
-    out = { ...out, root: removeSession(out.root, from.leafId, sessionId) };
-  } else if (from && 'pane' in from) {
-    out = removePaneSession(out, from.pane, sessionId);
+  for (const from of owners) {
+    if (sameOwner(from, target)) continue;
+    if ('leafId' in from) {
+      if (out.root) out = { ...out, root: removeSession(out.root, from.leafId, sessionId) };
+    } else {
+      out = removePaneSession(out, from.pane, sessionId);
+    }
   }
   if ('leafId' in target) {
     return out.root ? { ...out, root: appendSession(out.root, target.leafId, sessionId) } : out;

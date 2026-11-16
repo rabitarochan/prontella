@@ -112,6 +112,12 @@ interface PendingPlacement {
 
 /** 落とされたタブが到着しないまま、置き方を覚えておく上限。 */
 const PLACEMENT_TTL_MS = 3000;
+/**
+ * 「次に現れたタブはこのグループへ」を覚えておく上限。作成が失敗した / 既にあるタブを
+ * 開き直しただけ、等でタブが現れなかったとき、ずっとあとの無関係な到着をそのグループへ
+ * 吸い込まないため。エージェントのセッション作成は数秒かかることがあるので長めに取る。
+ */
+const PENDING_GROUP_TTL_MS = 15_000;
 
 export default function SessionTabsPanel({
   scope,
@@ -289,7 +295,7 @@ export default function SessionTabsPanel({
     for (const g of allSessionGroups(groupRoot)) {
       for (const id of g.tabs) {
         const key = owned.has(id) ? layerKeyRef.current(id) : null;
-        if (key) states.set(key, { visible: visible && g.activeKey === id, inActiveGroup: g.id === activeGroupId });
+        if (key) states.set(key, { visible: visible && g.activeKey === id });
       }
     }
     // 内容が前回と同じなら層は何もしない
@@ -303,16 +309,17 @@ export default function SessionTabsPanel({
   // ---- ownedIds への片方向追従 --------------------------------------------
 
   // 新規タブの受け皿にしたいグループ (ボタンを押したグループ / タブを落とされたグループ)。
-  const pendingGroupRef = useRef<string | null>(null);
+  const pendingGroupRef = useRef<{ id: string; at: number } | null>(null);
   // よそから落とされたタブの置き方 (並びの位置 / 分割)。到着したら適用する。
   const pendingPlaceRef = useRef<PendingPlacement | null>(null);
   const ownedKey = ownedIds.join(',');
   useEffect(() => {
     if (!ready) return;
     const st = groupsApi.stateRef.current;
-    const prefer = pendingGroupRef.current ?? st.activeGroupId;
+    const waiting = pendingGroupRef.current;
+    const pending = waiting && performance.now() - waiting.at <= PENDING_GROUP_TTL_MS ? waiting.id : null;
+    const prefer = pending ?? st.activeGroupId;
     // ボタンを押した直後の到着はそのグループへ (preferGroupFor より優先)。
-    const pending = pendingGroupRef.current;
     let next = syncSessions(st.root, ownedIds, prefer, pending ? undefined : preferGroupFor);
     let activate = prefer;
     pendingGroupRef.current = null;
@@ -397,7 +404,7 @@ export default function SessionTabsPanel({
   const actions: SessionPanelActions = {
     busy,
     launch: (groupId, fn) => {
-      pendingGroupRef.current = groupId;
+      pendingGroupRef.current = { id: groupId, at: performance.now() };
       groupsApi.setActiveGroup(groupId);
       run(fn);
     },
@@ -436,7 +443,7 @@ export default function SessionTabsPanel({
   const adoptForeign = (drag: TabDrag, dstGroupId: string, apply?: PendingPlacement['apply']) => {
     const adopt = dndRef.current.onForeignDrop;
     if (!adopt) return;
-    pendingGroupRef.current = dstGroupId;
+    pendingGroupRef.current = { id: dstGroupId, at: performance.now() };
     pendingPlaceRef.current = apply ? { key: drag.key, at: performance.now(), apply } : null;
     groupsApiRef.current.setActiveGroup(dstGroupId);
     if (adopt(drag) === false) {

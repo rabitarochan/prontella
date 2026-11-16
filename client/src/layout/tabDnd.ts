@@ -47,3 +47,23 @@ export const useTabDnd = create<TabDndState>((set) => ({
   start: (drag) => set({ drag }),
   end: () => set({ drag: null }),
 }));
+
+// ドラッグの終わりを取りこぼしたときの保険。
+//
+// 終わりは TabStrip の dragend / 各ドロップ先の drop で片付けるが、**ドラッグ中に元の
+// タブが消える**と (ドラッグしていたセッションが終了した等) dragend を受ける要素が
+// 無くなり、`drag` が残る。残っている間、そのタブを受けられる全パネルの本文に
+// ドロップ受けが被さったままになり、クリックが届かなくなる。受けるパネルが worktree
+// 全体に広がったので、放置できる範囲ではなくなった。
+//
+// ドラッグ中はマウスイベントが来ない (ドラッグイベントに置き換わる)。ボタンを押して
+// いない mousemove が来たなら、ドラッグはもう終わっている。
+if (typeof window !== 'undefined') {
+  window.addEventListener(
+    'mousemove',
+    (e) => {
+      if (e.buttons === 0 && useTabDnd.getState().drag !== null) useTabDnd.getState().end();
+    },
+    true,
+  );
+}

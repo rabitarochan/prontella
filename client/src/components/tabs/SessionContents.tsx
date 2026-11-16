@@ -40,8 +40,6 @@ function parseContentKey(key: string): { view: SessionContentView; id: string } 
 export interface SessionContentState {
   /** このタブが今見えているか (パネルが表示中 && グループのアクティブタブ)。 */
   visible: boolean;
-  /** アクティブグループに属しているか。 */
-  inActiveGroup: boolean;
 }
 
 export interface SessionContentLayer {
@@ -59,7 +57,7 @@ export const SessionContentsContext = createContext<SessionContentLayer | null>(
 /** タブの移動が別々の描画に割れても中身を捨てないための猶予。 */
 const GRACE_MS = 400;
 
-const HIDDEN: SessionContentState = { visible: false, inActiveGroup: false };
+const HIDDEN: SessionContentState = { visible: false };
 
 function sameStates(
   a: ReadonlyMap<string, SessionContentState> | null,
@@ -69,7 +67,7 @@ function sameStates(
   if (!a || !b || a.size !== b.size) return false;
   for (const [key, s] of a) {
     const o = b.get(key);
-    if (!o || o.visible !== s.visible || o.inActiveGroup !== s.inActiveGroup) return false;
+    if (!o || o.visible !== s.visible) return false;
   }
   return true;
 }

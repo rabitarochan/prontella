@@ -313,6 +313,11 @@ interface AgentSession {
   /** メトリクス: 現在のターンの開始時刻 (prompt 送信) と、最初の stream_event を観測済みか */
   turnStartedAt: number | null;
   firstDeltaSeen: boolean;
+  /**
+   * 最初の指示でリモートコントロールを自動で有効にするか (まだ発動していない間 true)。
+   * 自動有効化が発動するか、メニューから手動で on/off を触った時点で false になる。
+   */
+  autoRemote: boolean;
 }
 
 // SDK メッセージ型別のカウンター (ホットパス: stream_event はトークンごとに届く)
@@ -395,6 +400,7 @@ export class AgentSessionManager {
       persistTimer: null,
       turnStartedAt: null,
       firstDeltaSeen: false,
+      autoRemote: true,
     };
     metrics.event('session', { kind: 'sdk', open: 1, resumed: Boolean(resume) }, { sid: session.id, cwd: session.cwd });
     if (resume) {
@@ -415,8 +421,8 @@ export class AgentSessionManager {
     void this.loadModels(session);
     // モデルと effort も最初のターンを待たずに出す
     void this.refreshApplied(session, true);
-    // リモートコントロールは最初から有効 (2026-11-16、ユーザーの判断)。使えない環境では黙って諦める
-    this.setRemote(session, true, true);
+    // リモートコントロールはここでは有効にしない。開いただけのタブのために claude.ai 側へ
+    // セッションを立てないよう、最初の指示を送るときに有効にする (prompt。再開したセッションも同じ)
     broadcastEvent({ type: 'session', session: this.toInfo(session) });
     return this.toInfo(session);
   }
@@ -484,6 +490,8 @@ export class AgentSessionManager {
       } else if (msg.type === 'setThinking' && typeof msg.enabled === 'boolean') {
         this.setThinking(session, msg.enabled);
       } else if (msg.type === 'setRemote' && typeof msg.enabled === 'boolean') {
+        // 手動で触ったら、最初の指示での自動有効化はしない (明示的に off にしたものを on に戻さない)
+        session.autoRemote = false;
         this.setRemote(session, msg.enabled);
       } else if (msg.type === 'interrupt') {
         session.q.interrupt().catch(() => {
@@ -814,6 +822,13 @@ export class AgentSessionManager {
     images?: { mediaType: string; data: string }[],
   ): void {
     this.beginTurn(session, text, images?.length);
+    // リモートコントロールは最初の指示で有効にする (2026-11-16、ユーザーの判断: 履歴の記録と同じく、
+    // 一度も指示していないセッションのぶんは作らない)。完了は待たない — 制御リクエストは指示より
+    // 先に送られ、待つと最初の応答がそのぶん遅れる。使えない環境では黙って諦める
+    if (session.autoRemote) {
+      session.autoRemote = false;
+      this.setRemote(session, true, true);
+    }
     const uuid = randomUUID();
     session.sentUuids.add(uuid);
     // 画像は base64 の image content block として本文の前に並べる

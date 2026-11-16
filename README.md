@@ -50,6 +50,10 @@ There are two ways to start Claude Code, and **both keep using your subscription
     side-by-side diff of the file you select opens as a tab.
   - **Terminal**: tabs for the terminals the tile owns (each tab shows an agent status dot). You can split into another
     tile to place terminals side by side.
+- **Right and bottom panes**: two panes outside the tile grid, toggled from the header — the right one spans the full
+  height, the bottom one sits under the tiles. Drag any terminal, agent, or file tab into a pane to keep it on screen
+  while the tiles switch views; one tab strip mixes all kinds and can be split like any other. Closing a pane only
+  hides it: its terminals, chats, and unsaved edits stay alive.
 - **Open in editor**: opens the worktree in your native VS Code, so your real settings, keybindings, and extensions all
   apply. Override the command with `PRONTELLA_EDITOR_CMD` (for VSCodium, Cursor, and so on). The button is hidden when
   no editor is found.

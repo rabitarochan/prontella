@@ -2751,7 +2751,24 @@ button.statusbar-item:hover:not(:disabled) {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-left: 4px;
+  /* タブ列が 2 段に折り返したとき (下の .term-group > .editor-tabs) は右へ寄せる。
+     1 段のあいだはタブ列が残りを取りきるので auto は 0 になり、間隔は padding が作る */
+  margin-left: auto;
+  padding-left: 4px;
+  /* 2 段目にも入りきらない幅では、ボタン同士も折り返す (はみ出したボタンは押せない) */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+}
+/* 狭いグループ (右ペインを左右に割ったとき等) では、右端のボタン群がタブ列を押し潰し、
+   タブが 1 枚も見えず押せなくなる (実測: 幅 120px・ボタン 5 個でタブ列の幅 0)。
+   タブ列に最小幅を持たせ、ボタン群と並べて入りきらなければボタン群を 2 段目へ落とす。
+   入りきる幅では 1 段のまま — 見た目は変わらない */
+.term-group > .editor-tabs {
+  flex-wrap: wrap;
+}
+.term-group > .editor-tabs > .editor-tabs-strip {
+  min-width: min(100%, 96px);
 }
 .editor-tabs .term-claude {
   color: var(--primary);

@@ -93,8 +93,12 @@ export default function TilePane({
   // A DOM move (host re-append after a split/close elsewhere) drops focus;
   // give it back to the focused terminal. Mount-only: focus changes from
   // clicks are handled by the browser itself.
+  // preventScroll: this runs right after a geometry change, when xterm's input
+  // textarea can still sit at its position for the OLD width — a plain focus()
+  // makes the browser scroll the terminal sideways to reveal it (XTermView has
+  // the measured details next to its own focus call).
   useEffect(() => {
-    if (focused && !minimized) host.querySelector('textarea')?.focus();
+    if (focused && !minimized) host.querySelector('textarea')?.focus({ preventScroll: true });
   }, []);
 
   // Adopt the host node. Must be idempotent: appendChild detaches and

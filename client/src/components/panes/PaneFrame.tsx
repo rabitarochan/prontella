@@ -36,19 +36,27 @@ export default function PaneFrame({
   const shown = dragSize ?? size;
 
   const posOf = (e: React.PointerEvent) => (side === 'right' ? e.clientX : e.clientY);
+  const extentOf = (el: Element) => {
+    const rect = el.getBoundingClientRect();
+    return side === 'right' ? rect.width : rect.height;
+  };
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
-    const parent = e.currentTarget.parentElement;
-    if (!parent) return;
+    // 並びは [中央][このハンドル][ペインの枠] (下の JSX と、WorktreeView での置き場)
+    const center = e.currentTarget.previousElementSibling;
+    const frame = e.currentTarget.nextElementSibling;
+    if (!center || !frame) return;
     e.preventDefault();
     // 以後の move / up は、ポインターがターミナルやエディターの上に出てもここへ届く
     e.currentTarget.setPointerCapture(e.pointerId);
-    const extent = side === 'right' ? parent.clientWidth : parent.clientHeight;
-    const max = Math.max(PANE_MIN_SIZE, extent - CENTER_MIN[side]);
-    // 保存値が今のウィンドウより大きいこともある (CSS が表示を抑えている)。見えている
-    // 大きさから始めないと、縮める方向の最初のドラッグが空振りする
-    const from = Math.min(shown, max);
+    // 始点も上限も**画面の実寸**から決める。保存値は今のウィンドウより大きいことがあり
+    // (CSS が表示を抑えている)、保存値から始めると縮める方向の最初のドラッグが空振りする。
+    // 上限を親の寸法から計算で出すのもやめた: 余白やハンドルの幅を引き忘れると CSS の
+    // 上限とずれ、広げるつもりのドラッグが保存値を縮める (実測で 420 → 404)。
+    // 「いまの大きさ + 中央がまだ譲れるぶん」なら、何を引くかを知らなくて済む。
+    const from = Math.round(extentOf(frame));
+    const max = Math.max(PANE_MIN_SIZE, from + Math.floor(extentOf(center)) - CENTER_MIN[side]);
     dragRef.current = { start: posOf(e), from, max, size: from };
     setDragSize(from);
   };
@@ -67,7 +75,8 @@ export default function PaneFrame({
     if (!drag) return;
     dragRef.current = null;
     setDragSize(null);
-    onResize(drag.size);
+    // 押して離しただけなら保存しない (保存値を、いまのウィンドウに合わせた値で上書きしない)
+    if (drag.size !== drag.from) onResize(drag.size);
   };
 
   return (

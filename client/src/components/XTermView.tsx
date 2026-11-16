@@ -415,7 +415,13 @@ export default function XTermView({
     if (!visible) return;
     // 表示に戻った: 非表示中に保留した出力を書き出す (ResizeObserver の refit より先)
     flushDeferredRef.current?.();
-    if (autoFocus) containerRef.current?.querySelector('textarea')?.focus();
+    // preventScroll は必須。xterm の入力用 textarea はカーソルの位置に絶対配置されていて、
+    // 隠れている間に枠が狭くなると (タイルを分割した / 狭いペインへ移した)、格子を
+    // 計算し直すまで**古い幅のときの位置**に残る。そこへ素の focus() を呼ぶと、ブラウザーが
+    // textarea を見せようとして .xterm-container を横スクロールし、画面全体が左へずれた
+    // まま残る (2026-11-17 実測: scrollLeft 108〜247、Enter を打つまで直らない)。
+    // xterm 自身の term.focus() も preventScroll 付きで呼んでいる。
+    if (autoFocus) containerRef.current?.querySelector('textarea')?.focus({ preventScroll: true });
   }, [visible, autoFocus]);
 
   // ページがアクティブになったとき / 表示に戻ったときに自分の寸法を取り返す

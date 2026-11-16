@@ -257,9 +257,20 @@ export default function EditorGroupPane({
   });
 
   const onMount: OnMount = (editor, monacoNS) => {
-    editor.addCommand(monacoNS.KeyMod.CtrlCmd | monacoNS.KeyCode.KeyS, () =>
-      sharedRef.current.saveGroup(groupRef.current.id),
-    );
+    // 保存 (Ctrl+S) は addAction で登録する。addCommand は使わない。
+    //
+    // addCommand は**条件なしで全体のキーバインドに足され**、同じキーは最後に登録した
+    // エディターのものが勝つ (エディターを閉じても登録は残る)。エディターが 2 つ以上
+    // あると、Ctrl+S はフォーカスしているエディターではなく最後に作られたエディターの
+    // グループを保存し、そのエディターが閉じたあとは何も保存しなくなる (2026-11-17 実測:
+    // フォーカス側が保存されたのは「最後に作られたエディター」のときだけ)。
+    // addAction は登録に「このエディターにフォーカスがある」という条件を付ける。
+    const saveAction = editor.addAction({
+      id: 'prontella.save',
+      label: t('files.saveCommand'),
+      keybindings: [monacoNS.KeyMod.CtrlCmd | monacoNS.KeyCode.KeyS],
+      run: () => sharedRef.current.saveGroup(groupRef.current.id),
+    });
     editorRef.current = editor;
     // グリフ余白のクリックでブレークポイントを切り替える (行番号のクリックは奪わない)
     editor.onMouseDown((e) => {
@@ -305,6 +316,8 @@ export default function EditorGroupPane({
       if (debounceTimer !== undefined) clearTimeout(debounceTimer);
       cursorSub.dispose();
       scrollSub.dispose();
+      // キーバインドの登録は全体のサービスにあり、エディターと一緒には消えない
+      saveAction.dispose();
     });
   };
 

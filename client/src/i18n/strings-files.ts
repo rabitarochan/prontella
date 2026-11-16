@@ -23,6 +23,7 @@ export const FILES_STRINGS = {
     en: 'Discard edits and load latest',
   },
   'files.keepEditing': { ja: '編集を継続', en: 'Keep editing' },
+  'files.saveCommand': { ja: 'ファイルを保存', en: 'Save file' },
   'files.discardChangesTitle': { ja: '変更を破棄', en: 'Discard changes' },
   'files.discardChangesMessage': {
     ja: '{name} の変更を破棄して閉じますか?',

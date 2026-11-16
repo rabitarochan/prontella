@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { api } from '../api';
 import { useT } from '../i18n';
+import type { TabDrag } from '../layout/tabDnd';
 import type { AgentResumableSession, TerminalSession } from '../types';
 import ChatView from './ChatView';
 import ClaudeUsageBar from './ClaudeUsageBar';
@@ -113,6 +114,9 @@ export default function ChatPanel({
   onCloseTab,
   create,
   cli = false,
+  contentKeyOf,
+  acceptsForeign,
+  onForeignDrop,
 }: {
   sessions: TerminalSession[] | null;
   ownedIds: string[];
@@ -128,6 +132,12 @@ export default function ChatPanel({
   create: (resume?: string) => Promise<void>;
   /** CLI (PTY) の Claude セッションを見せる (再開候補は SDK の記録なので出さない)。 */
   cli?: boolean;
+  /** 中身を worktree の SessionContents 層に描かせるときの、層でのキー (SessionTabsPanel 参照)。 */
+  contentKeyOf?: (id: string) => string | null;
+  /** よそのパネル (別のタイル / ペイン) のタブを受けるか。 */
+  acceptsForeign?: (drag: TabDrag) => boolean;
+  /** よそのパネルから落とされたタブを引き取る (所有の移転)。 */
+  onForeignDrop?: (drag: TabDrag) => boolean | void;
 }) {
   const t = useT();
   const [resumable, setResumable] = useState<AgentResumableSession[]>([]);
@@ -187,6 +197,9 @@ export default function ChatPanel({
       ready={sessions !== null}
       onActivate={onActivate}
       onCloseTab={onCloseTab}
+      contentKeyOf={contentKeyOf}
+      acceptsForeign={acceptsForeign}
+      onForeignDrop={onForeignDrop}
       // ヘッダー (タイルバー) には Claude の使用量を出す (ターミナルビューと同じ)
       barContent={<ClaudeUsageBar />}
       closeConfirm={{

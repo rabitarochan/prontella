@@ -100,12 +100,18 @@ export default function EditorGroupPane({
   entries,
   message,
   shared,
+  chromeless = false,
 }: {
   group: EditorGroup;
   isActiveGroup: boolean;
   entries: Record<string, FileEntry>;
   message: string;
   shared: PaneShared;
+  /**
+   * タブ列とドロップ受けを描かず、本文だけにする。右ペイン / 下ペインがファイルタブの
+   * 中身として使う (タブ列は種類の混ざるペイン側が持つので、こちらでは出さない)。
+   */
+  chromeless?: boolean;
 }) {
   const t = useT();
   // theme prop が古い値のまま Editor が再マウントされるとグローバルテーマを
@@ -318,8 +324,9 @@ export default function EditorGroupPane({
       onMouseDownCapture={() => sharedRef.current.focusGroup(group.id)}
       onFocusCapture={() => sharedRef.current.focusGroup(group.id)}
     >
-      {group.tabs.length > 0 && (
+      {!chromeless && group.tabs.length > 0 && (
         <EditorTabsBar
+          root={shared.root}
           leafId={shared.leafId}
           group={group}
           entries={entries}
@@ -339,10 +346,12 @@ export default function EditorGroupPane({
       <div className="editor-group-body">
         {/* タブ DnD: ドラッグ中は本文全面を 5 ゾーン (上下左右 = 分割挿入 / 中央 = この
             グループへ移動) のオーバーレイで覆う。Monaco がイベントを奪うことはない */}
-        <TabDropOverlay
-          accepts={acceptsFileTab}
-          onDropZone={(zone, d) => sharedRef.current.dropOnEditorZone(groupRef.current.id, zone, d)}
-        />
+        {!chromeless && (
+          <TabDropOverlay
+            accepts={acceptsFileTab(shared.root)}
+            onDropZone={(zone, d) => sharedRef.current.dropOnEditorZone(groupRef.current.id, zone, d)}
+          />
+        )}
         {renderBody(active)}
       </div>
     </section>

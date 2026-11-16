@@ -10,6 +10,7 @@ import {
 import { useAgentStatusResolver } from '../agentEvents';
 import OpenInEditorButton from './OpenInEditorButton';
 import StatusBadge from './StatusBadge';
+import { SessionContentsProvider } from './tabs/SessionContents';
 import TileGrid from './tiles/TileGrid';
 
 /**
@@ -37,6 +38,9 @@ export default function WorktreeView({ repo, worktree }: { repo: ActiveRepo; wor
   }, [worktree.path]);
 
   return (
+    // ターミナルとチャットの実体は worktree に 1 つの層が描く。タイル / ペインの間で
+    // タブを動かしても中身が作り直されないようにするため (SessionContents.tsx)。
+    <SessionContentsProvider root={worktree.path} sessions={sessions}>
     <div className="wt-view">
       <div className="wt-header">
         <div className="wt-header-info">
@@ -64,5 +68,6 @@ export default function WorktreeView({ repo, worktree }: { repo: ActiveRepo; wor
         <TileGrid repo={repo} worktree={worktree} sessions={sessions} actions={tiles} />
       </div>
     </div>
+    </SessionContentsProvider>
   );
 }

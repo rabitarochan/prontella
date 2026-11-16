@@ -1,12 +1,14 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ActiveRepo, TerminalSession, Worktree } from '../../types';
 import { partitionSessions } from '../../layout/sessionKinds';
+import type { TabDrag } from '../../layout/tabDnd';
 import type { LeafNode, TileView } from '../../layout/tileTree';
 import type { TileActions } from '../../layout/useTileLayout';
 import ChatPanel from '../ChatPanel';
 import DebugTab from '../DebugTab';
 import FilesTab from '../FilesTab';
 import GitTab from '../GitTab';
+import { contentKey } from '../tabs/SessionContents';
 import TermPanel from '../TermPanel';
 
 /**
@@ -47,14 +49,33 @@ export default function TileWorkspace({
   const live = new Map((sessions ?? []).map((s) => [s.id, s]));
   const { pty: ptyIds, sdk: sdkIds } = partitionSessions(leaf.sessions, live, ready);
 
+  // タイルの中身をクリックしたら、そのタイルにフォーカスを移す。
+  //
+  // React の onMouseDownCapture ではなく DOM のリスナーで拾う。React のイベントは
+  // DOM ではなく React の木を辿るので、ポータルを 1 段挟むたびに届く先が変わる:
+  // - このコンポーネント自体が TileGrid からのポータルなので、TilePane の
+  //   onMouseDownCapture は中身のクリックを見られない (あちらはヘッダー用に残してある)
+  // - ターミナルとチャットの実体は worktree の SessionContents 層が描くので、その
+  //   クリックは React の木ではこのコンポーネントも通らない
+  // DOM の上では、どの中身もこの要素の子孫にある。
+  const rootRef = useRef<HTMLDivElement>(null);
+  const focusRef = useRef(() => actions.focusLeaf(leaf.id));
+  focusRef.current = () => actions.focusLeaf(leaf.id);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const onMouseDown = () => focusRef.current();
+    el.addEventListener('mousedown', onMouseDown, true);
+    return () => el.removeEventListener('mousedown', onMouseDown, true);
+  }, []);
+
+  // よそのタイル / ペインのセッションタブを落とされたら、持ち主をこのタイルへ移す。
+  // 同じタイルの別ビューから来たドラッグ (持ち主は既にこのタイル) は受けない。
+  const fromElsewhere = (drag: TabDrag) => drag.sourceLeafId !== leaf.id;
+  const adopt = (drag: TabDrag) => actions.moveSession(drag.key, { leafId: leaf.id });
+
   return (
-    // TileWorkspace is rendered through TileGrid's createPortal (a React sibling of
-    // TilePane, not a descendant — React's synthetic events walk the fiber return path,
-    // not the DOM tree), so TilePane's own onMouseDownCapture (:74) never sees clicks
-    // inside this portal. Duplicate the same capture-phase focus handler here so clicking
-    // tile content (FilesTab / GitTab / TermPanel) focuses the leaf too; TilePane's
-    // handler stays for header clicks (tabs/split/close), which are outside the portal.
-    <div className="tile-workspace" onMouseDownCapture={() => actions.focusLeaf(leaf.id)}>
+    <div className="tile-workspace" ref={rootRef}>
       {visited.has('files') && (
         <div className="tile-view" style={{ display: leaf.view === 'files' ? undefined : 'none' }}>
           <FilesTab root={worktree.path} leafId={leaf.id} visible={leaf.view === 'files'} />
@@ -78,6 +99,10 @@ export default function TileWorkspace({
             onActivate={(id) => actions.setActiveSession(leaf.id, id)}
             onCloseTab={(id) => actions.closeSessionTab(leaf.id, id)}
             create={(run) => actions.openTerminal(run, leaf.id)}
+            contentKeyOf={(id) => contentKey('term', id)}
+            // PTY なら、CLI チャット画面で見せていたタブも受ける (こちらでは TUI で出る)
+            acceptsForeign={(drag) => fromElsewhere(drag) && (drag.scope === 'term' || drag.scope === 'cli')}
+            onForeignDrop={adopt}
           />
         </div>
       )}
@@ -93,6 +118,9 @@ export default function TileWorkspace({
             onActivate={(id) => actions.setActiveSession(leaf.id, id)}
             onCloseTab={(id) => actions.closeSessionTab(leaf.id, id)}
             create={(resume) => actions.openChat(leaf.id, resume)}
+            contentKeyOf={(id) => contentKey('chat', id)}
+            acceptsForeign={(drag) => fromElsewhere(drag) && drag.scope === 'chat'}
+            onForeignDrop={adopt}
           />
         </div>
       )}
@@ -110,6 +138,10 @@ export default function TileWorkspace({
             onActivate={(id) => actions.setActiveSession(leaf.id, id)}
             onCloseTab={(id) => actions.closeSessionTab(leaf.id, id)}
             create={() => actions.openTerminal('claude', leaf.id, 'cli')}
+            contentKeyOf={(id) => contentKey('cli', id)}
+            // TUI のタブ ('term') は受けない: Claude が動いていない PTY はこのビューに出せない
+            acceptsForeign={(drag) => fromElsewhere(drag) && drag.scope === 'cli'}
+            onForeignDrop={adopt}
           />
         </div>
       )}

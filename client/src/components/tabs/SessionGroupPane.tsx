@@ -1,13 +1,13 @@
 // 1 セッショングループ = タブ列 + 本文 (コンテンツ host の受け皿) + フッター。
-// ターミナル / エージェントのどちらのパネルでも同じもの — 中身が xterm なのか
-// チャットなのかは知らない。
+// ターミナル / エージェント / ペインのどのパネルでも同じもの — 中身が xterm なのか
+// チャットなのかファイルなのかは知らない。
 //
-// 本文は「自分のグループが持つ全セッションの host div を appendChild する」だけ。
-// host は SessionTabsPanel が id ごとに 1 つだけ作る安定 DOM ノードで、その中身は
-// createPortal されたコンテンツ。グループ間の移動もタイルの分割も appendChild に
-// よる DOM の移動になるので、コンテンツは remount されない (= WebSocket も
-// スクロールバックも入力中の下書きも無傷)。TileGrid.tsx / TilePane.adoptHost と同じ
-// パターン (pj-client-ui-state §14)。
+// 本文は「自分のグループが持つ全タブの host div を appendChild する」だけ。
+// host はキーごとに 1 つだけある安定 DOM ノード (持ち主は SessionTabsPanel か、
+// worktree の SessionContents 層) で、その中身は createPortal されたコンテンツ。
+// グループ間の移動もタイルの分割も appendChild による DOM の移動になるので、
+// コンテンツは remount されない (= WebSocket もスクロールバックも入力中の下書きも無傷)。
+// TileGrid.tsx / TilePane.adoptHost と同じパターン (pj-client-ui-state §14)。
 
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { DropZone } from '../../layout/dropZones';
@@ -28,24 +28,31 @@ export interface SessionGroupCallbacks {
 
 export default function SessionGroupPane({
   scope,
+  root,
   group,
   leafId,
   items,
   isActiveGroup,
   hostFor,
+  accepts,
   emptyContent,
   actions,
   footer,
   callbacks,
 }: {
-  scope: TabScope;
+  /** タブ列の既定の種類。種類が混ざるパネル (ペイン) は渡さず、items のタブごとに決める。 */
+  scope?: TabScope;
+  /** worktree パス (ドラッグに載せる)。 */
+  root: string;
   group: SessionGroup;
   leafId: string;
   /** group.tabs と同じ並びのタブ表示。 */
   items: TabStripItem[];
   isActiveGroup: boolean;
-  /** セッション id → 安定 host div (SessionTabsPanel が所有)。 */
-  hostFor: (sessionId: string) => HTMLDivElement;
+  /** タブのキー → 安定 host div。 */
+  hostFor: (key: string) => HTMLDivElement;
+  /** このグループが受けるドラッグか (自分のタブの移動か、よそからの引き取りかはパネルが決める)。 */
+  accepts: (drag: TabDrag) => boolean;
   /** タブが 1 枚も無いグループの本文 (接続中 / 新規作成の案内)。 */
   emptyContent: ReactNode;
   /** タブ列の右端のボタン群。 */
@@ -69,7 +76,13 @@ export default function SessionGroupPane({
   // layout effect にしているのは、描画より前に済ませるため。passive effect だと、
   // クリック以外の契機 (タブを閉じて隣がアクティブになる等) でアクティブが替わったとき、
   // 「前のタブは消えたが次の host はまだ hidden」の 1 フレームが空白で描かれうる。
-  const tabsKey = group.tabs.join(',');
+  //
+  // 依存配列を付けず**毎回走らせる**: 同じキーでも hostFor が返す host は替わりうる
+  // (ペインのタブは、セッションの種類が分かった時点で host の持ち主がパネルから
+  // worktree の層へ替わる)。タブ列が変わったときだけ走らせると、替わった host を
+  // 取り込み直す契機が無く、タブはあるのに本文が空のまま残る
+  // (pj-client-ui-state §14 と同じ型)。冪等ガードがあるので、毎回走っても
+  // DOM に触るのは実際に変わったときだけ。
   useLayoutEffect(() => {
     const body = bodyRef.current;
     if (!body) return;
@@ -79,13 +92,9 @@ export default function SessionGroupPane({
       const hidden = id !== group.activeKey;
       if (host.hidden !== hidden) host.hidden = hidden;
     }
-    // 他グループへ移った host は、移動先の同じ effect が appendChild で
+    // 他グループ / 他パネルへ移った host は、移動先の同じ effect が appendChild で
     // 引き取る (appendChild は元の親から自動で外す) ので後始末は不要。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabsKey, group.activeKey, hostFor]);
-
-  // 別タイルからのドラッグは受けない (所有権の移転になるためスコープ外)
-  const accepts = (drag: TabDrag) => drag.scope === scope && drag.sourceLeafId === leafId;
+  });
 
   return (
     <section
@@ -94,6 +103,7 @@ export default function SessionGroupPane({
     >
       <TabStrip
         scope={scope}
+        root={root}
         leafId={leafId}
         groupId={group.id}
         items={items}

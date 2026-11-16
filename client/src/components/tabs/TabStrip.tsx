@@ -31,10 +31,13 @@ export interface TabStripItem {
   dirty?: boolean;
   /** × ボタンのツールチップ。 */
   closeTitle: string;
+  /** このタブの種類 (ドラッグに載る)。種類の混ざるタブ列 (ペイン) はタブごとに指定する。 */
+  scope?: TabScope;
 }
 
 export default function TabStrip({
   scope,
+  root,
   leafId,
   groupId,
   items,
@@ -45,7 +48,10 @@ export default function TabStrip({
   onDropTab,
   children,
 }: {
-  scope: TabScope;
+  /** タブ列の既定の種類。タブごとの `item.scope` があればそちらが勝つ。 */
+  scope?: TabScope;
+  /** worktree パス (ドラッグに載る。受け側が自分の worktree と照合する)。 */
+  root: string;
   leafId: string;
   groupId: string;
   items: TabStripItem[];
@@ -123,9 +129,11 @@ export default function TabStrip({
         onDrop={onStripDrop}
       >
         {items.map((item) => {
+          const tabScope = item.scope ?? scope;
           const dragging =
             drag !== null &&
-            drag.scope === scope &&
+            drag.scope === tabScope &&
+            drag.root === root &&
             drag.key === item.key &&
             drag.sourceGroupId === groupId &&
             drag.sourceLeafId === leafId;
@@ -134,15 +142,22 @@ export default function TabStrip({
               key={item.key}
               className={`editor-tab ${activeKey === item.key ? 'active' : ''} ${dragging ? 'dragging' : ''}`}
               title={item.title}
-              draggable
+              draggable={tabScope !== undefined}
               onDragStart={(e) => {
+                if (!tabScope) return;
                 // dragover 中は getData が読めない (protected mode) ため値は使わないが、
                 // Firefox はデータ 0 個だとドラッグ自体を開始しない。
                 // 型は独自 MIME にする。text/plain だと、タブを受けないパネルのエディター
                 // (Monaco) が「テキストのドロップ」として拾い、本文にキーを挿入してしまう
                 e.dataTransfer.setData(TAB_DRAG_MIME, item.key);
                 e.dataTransfer.effectAllowed = 'move';
-                dndStart({ scope, sourceLeafId: leafId, sourceGroupId: groupId, key: item.key });
+                dndStart({
+                  scope: tabScope,
+                  root,
+                  sourceLeafId: leafId,
+                  sourceGroupId: groupId,
+                  key: item.key,
+                });
               }}
               onDragEnd={() => {
                 // drop の成否に関わらず dragend は必ず発火する (Esc 中断含む) —

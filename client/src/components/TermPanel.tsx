@@ -3,10 +3,10 @@ import type { SessionGroupNode } from '../layout/sessionGroups';
 import type { SessionGroupsState } from '../layout/sessionGroupsState';
 import type { TabDrag } from '../layout/tabDnd';
 import type { TerminalSession } from '../types';
-import AgentActivityStrip from './AgentActivityStrip';
 import ClaudeUsageBar from './ClaudeUsageBar';
 import StatusBadge from './StatusBadge';
 import SessionTabsPanel from './tabs/SessionTabsPanel';
+import TermActivityFooter from './TermActivityFooter';
 import XTermView from './XTermView';
 
 /**
@@ -157,19 +157,7 @@ export default function TermPanel({
           </>
         );
       }}
-      renderFooter={(_group, active) => {
-        const activity = active?.activity ?? null;
-        if (!activity || (activity.tool === null && activity.subagents.length === 0)) return null;
-        return (
-          <div className="term-statusbar">
-            <AgentActivityStrip
-              tool={activity.tool}
-              toolSince={activity.toolSince}
-              subagents={activity.subagents}
-            />
-          </div>
-        );
-      }}
+      renderFooter={(_group, active) => <TermActivityFooter session={active} />}
     />
   );
 }

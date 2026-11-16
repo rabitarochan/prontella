@@ -15,6 +15,11 @@ export function sessionKind(id: string): 'pty' | 'sdk' {
   return kinds.get(id) ?? 'pty';
 }
 
+/** レジストリーが知っている種類。このページで一度も見ていない id は undefined (不明)。 */
+export function knownSessionKind(id: string): 'pty' | 'sdk' | undefined {
+  return kinds.get(id);
+}
+
 /**
  * タイルが持つセッション id を、ターミナル側 (pty) とエージェント側 (sdk) に分ける。
  *

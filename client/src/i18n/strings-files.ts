@@ -179,6 +179,29 @@ export const FILES_STRINGS = {
     en: 'Even out the terminal groups',
   },
 
+  // ---- 右ペイン / 下ペイン (SidePane / PaneFrame) ----
+  'pane.openRight': { ja: '右ペインを開く', en: 'Open right pane' },
+  'pane.closeRight': { ja: '右ペインを閉じる (タブは残ります)', en: 'Close right pane (tabs are kept)' },
+  'pane.openBottom': { ja: '下ペインを開く', en: 'Open bottom pane' },
+  'pane.closeBottom': { ja: '下ペインを閉じる (タブは残ります)', en: 'Close bottom pane (tabs are kept)' },
+  'pane.tabCount': { ja: '{n} 枚のタブ', en: '{n} tab(s)' },
+  'pane.hideTooltip': { ja: 'ペインを閉じる (タブは残ります)', en: 'Close pane (tabs are kept)' },
+  'pane.empty': {
+    ja: 'タブをここへドラッグするか、新しく開きます',
+    en: 'Drag a tab here, or open a new one',
+  },
+  'pane.newTabTooltip': { ja: '新しいタブ', en: 'New tab' },
+  'pane.menuShell': { ja: 'シェル', en: 'Shell' },
+  'pane.menuClaude': { ja: 'Claude Code を起動', en: 'Launch Claude Code' },
+  'pane.menuAgent': { ja: 'エージェント', en: 'Agent' },
+  'pane.newAgentButton': { ja: '＋ エージェント', en: '+ Agent' },
+  'pane.resizeTooltip': {
+    ja: 'ドラッグでサイズを変更 (ダブルクリックで既定に戻す)',
+    en: 'Drag to resize (double-click to reset)',
+  },
+  'pane.splitTooltip': { ja: 'アクティブなタブを右隣へ分割', en: 'Split the active tab to the right' },
+  'pane.equalizeTooltip': { ja: 'タブグループを均等割り', en: 'Even out the tab groups' },
+
   // ---- Claude 使用量 (ターミナルタイルのヘッダー) ----
   'usage.loading': { ja: '使用量を取得中…', en: 'Loading usage…' },
   'usage.fiveHour': { ja: '5h', en: '5h' },

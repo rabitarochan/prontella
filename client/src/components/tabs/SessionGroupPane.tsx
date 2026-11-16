@@ -94,6 +94,18 @@ export default function SessionGroupPane({
     }
     // 他グループ / 他パネルへ移った host は、移動先の同じ effect が appendChild で
     // 引き取る (appendChild は元の親から自動で外す) ので後始末は不要。
+    //
+    // ただし、もうこのグループのタブではないのに本文に残っている host は隠す。
+    // 閉じたタブの host は持ち主が少し遅れて捨てる (worktree の層は、別パネルへの
+    // 移動と区別が付くまで猶予を置く) ので、そのあいだ次のタブの上に重なって見える。
+    // 移動先が先にこの effect を走らせていれば host は既にここに無く、後なら移動先が
+    // 取り込むときに表示へ戻す — どちらの順でも正しくなる。
+    const mine = new Set(group.tabs);
+    for (const el of Array.from(body.children)) {
+      if (!(el instanceof HTMLElement) || !el.classList.contains('term-host')) continue;
+      const id = el.dataset.sessionId;
+      if (id !== undefined && !mine.has(id) && !el.hidden) el.hidden = true;
+    }
   });
 
   return (

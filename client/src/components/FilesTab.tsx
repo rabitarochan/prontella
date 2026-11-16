@@ -70,6 +70,7 @@ import {
   type GroupNode,
 } from './files/editorGroups';
 import {
+  exportTabPayload,
   getTransferHandle,
   registerTransferHandle,
   sanitizeTransferPayload,
@@ -175,32 +176,14 @@ export default function FilesTab({
     for (const h of paneHandlesRef.current.values()) h.stash();
   }, []);
 
-  // drafts are computed fresh from the live entries on every flush (not read
-  // back out of draftsRef, which only ever holds RESTORED entries not yet
-  // reconciled by loadFile):
-  //   - loaded, editable, dirty entries → the live draft text + a hash of the
-  //     disk content it was based on (baseHash). Skipped over MAX_DRAFT_TEXT_LENGTH
-  //     (sanitizeEditorState would drop it on restore anyway — symmetric by
-  //     construction, both reference the same constant).
-  //   - still-loading entries (file === null) → whatever restored draft
-  //     draftsRef still has pending, carried through as-is.
-  //   - loaded binary/tooLarge/clean entries → omitted entirely.
-  const computeDrafts = useCallback((): Record<string, { text: string; baseHash: string }> => {
-    const drafts: Record<string, { text: string; baseHash: string }> = {};
-    for (const key of distinctKeys(groupsApi.stateRef.current.root)) {
-      const e = entriesApi.entriesRef.current[key];
-      if (!e || e.kind !== 'editor') continue;
-      if (e.file === null) {
-        const pending = entriesApi.draftsRef.current[e.path];
-        if (pending) drafts[e.path] = pending;
-      } else if (e.file.content !== null && isDirtyEntry(e) && e.draft.length <= MAX_DRAFT_TEXT_LENGTH) {
-        drafts[e.path] = { text: e.draft, baseHash: hashText(e.file.content) };
-      }
-    }
-    return drafts;
-    // groupsApi.stateRef / entriesApi refs are stable
+  // drafts are computed fresh from the live entries on every flush
+  // (the rules live in useFileEntries.collectDrafts).
+  const computeDrafts = useCallback(
+    () => entriesApi.collectDrafts(distinctKeys(groupsApi.stateRef.current.root)),
+    // groupsApi.stateRef / entriesApi.collectDrafts are stable
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    [],
+  );
 
   // Write the current state to localStorage under (flushRoot, flushLeafId).
   // Root/leafId are passed as arguments (not read from the closure) so callers
@@ -470,23 +453,7 @@ export default function FilesTab({
   const exportTab = useCallback(
     (key: string): TabTransferPayload | null => {
       const e = entriesApi.entriesRef.current[key];
-      if (!e) return null;
-      if (e.kind === 'preview') return { kind: 'preview', path: e.path };
-      if (e.file === null) {
-        // 未ロード: 復元待ち draft をそのまま運ぶ (落とさない — loadFile 前の
-        // 復元 draft は draftsRef にしか無い)
-        const pending = entriesApi.draftsRef.current[e.path];
-        return { kind: 'editor', path: e.path, draft: pending ? { ...pending } : undefined };
-      }
-      if (e.file.content !== null && isDirtyEntry(e)) {
-        if (e.draft.length > MAX_DRAFT_TEXT_LENGTH) return null;
-        return {
-          kind: 'editor',
-          path: e.path,
-          draft: { text: e.draft, baseHash: hashText(e.file.content) },
-        };
-      }
-      return { kind: 'editor', path: e.path };
+      return exportTabPayload(e, e ? entriesApi.draftsRef.current[e.path] : undefined);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],

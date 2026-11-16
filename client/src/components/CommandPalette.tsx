@@ -99,6 +99,22 @@ export default function CommandPalette({
         label: t('palette.launchClaude'),
         run: () => wtCommands.launchClaude(),
       });
+      all.push(
+        {
+          id: 'cmd:pane:right',
+          section: 'commands',
+          icon: 'layout-sidebar-right',
+          label: t('palette.toggleRightPane'),
+          run: () => wtCommands.togglePane('right'),
+        },
+        {
+          id: 'cmd:pane:bottom',
+          section: 'commands',
+          icon: 'layout-panel',
+          label: t('palette.toggleBottomPane'),
+          run: () => wtCommands.togglePane('bottom'),
+        },
+      );
     }
     const filesTab = getActiveFilesTab();
     if (filesTab) {

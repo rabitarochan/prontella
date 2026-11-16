@@ -71,6 +71,8 @@ const CORE_STRINGS = {
     ja: 'Claude 起動(フォーカス中のタイル)',
     en: 'Launch Claude (focused tile)',
   },
+  'palette.toggleRightPane': { ja: '右ペインを開く / 閉じる', en: 'Toggle right pane' },
+  'palette.toggleBottomPane': { ja: '下ペインを開く / 閉じる', en: 'Toggle bottom pane' },
   'palette.addWorktree': { ja: 'Worktree を追加… — {repo}', en: 'Add worktree… — {repo}' },
   'palette.quickOpen': { ja: 'ファイル検索 (Ctrl+P)', en: 'Find file (Ctrl+P)' },
   'palette.theme': { ja: 'テーマ: {mode}', en: 'Theme: {mode}' },

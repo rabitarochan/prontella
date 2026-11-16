@@ -108,6 +108,10 @@ export function SessionContentsProvider({
   const hostsRef = useRef(new Map<string, HTMLDivElement>());
   const panelsRef = useRef(new Map<string, ReadonlyMap<string, SessionContentState>>());
   const presenceRef = useRef<Presence>(EMPTY_PRESENCE);
+  // 最後に届いた表示状態。猶予中 (どのパネルにも無いあいだ) はこれで描き続ける —
+  // 別パネルへの移動のたびに「見えない」を一度挟むと、ターミナルが表示の切り替え
+  // (保留していた出力の書き出し・WebGL の付け外し) を無駄に 1 往復する。
+  const lastStatesRef = useRef(new Map<string, SessionContentState>());
   const timerRef = useRef<number | null>(null);
   const [, bump] = useReducer((n: number) => n + 1, 0);
 
@@ -126,12 +130,18 @@ export function SessionContentsProvider({
 
     const recompute = () => {
       const present = new Set<string>();
-      for (const states of panelsRef.current.values()) for (const key of states.keys()) present.add(key);
+      for (const states of panelsRef.current.values()) {
+        for (const [key, state] of states) {
+          present.add(key);
+          lastStatesRef.current.set(key, state);
+        }
+      }
       const step = reconcilePresence(presenceRef.current, present, performance.now(), GRACE_MS);
       presenceRef.current = step.next;
       for (const key of step.dropped) {
         hostsRef.current.get(key)?.remove();
         hostsRef.current.delete(key);
+        lastStatesRef.current.delete(key);
       }
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       timerRef.current =
@@ -164,8 +174,7 @@ export function SessionContentsProvider({
   useEffect(() => dispose, [dispose]);
 
   const live = new Map((sessions ?? []).map((s) => [s.id, s]));
-  const states = new Map<string, SessionContentState>();
-  for (const panel of panelsRef.current.values()) for (const [key, s] of panel) states.set(key, s);
+  const states = lastStatesRef.current;
 
   // ポータルの並びはキーで安定させる (並びが変わると再調停で remount されうる。
   // TileGrid / SessionTabsPanel と同じ理由)。

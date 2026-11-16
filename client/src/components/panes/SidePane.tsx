@@ -1,0 +1,277 @@
+// 右ペイン / 下ペインの中身。タイルグリッドの外側に付く、開閉できる置き場で、
+// **タイルのビューを切り替えても表示しっぱなしにしたいタブ**をここへ移して使う。
+//
+// タイルと違いビューを持たず、種類の混ざったタブを 1 つのタブ列に並べる:
+//
+//   ターミナル (TUI)        … キー = セッション id / 中身 = worktree の層が描く XTermView
+//   エージェント (SDK)      … キー = セッション id / 中身 = 同 ChatView
+//   CLI の Claude (チャット) … キー = セッション id / 中身 = 同 ChatView
+//   ファイル / プレビュー    … キー = `editor:<path>` / `preview:<path>` / 中身 = usePaneFiles
+//
+// タブの層 (グループ分割・タブ DnD・均等割り・永続化) は全パネル共通の SessionTabsPanel。
+// ここは「タブの種類ごとの見た目と後始末」と「よそのパネルのタブの引き取り方」だけを
+// 差し込む。セッションの中身は worktree の層 (SessionContents) が描くので、タイルから
+// ここへ動かしてもターミナルもチャットも作り直されない。
+//
+// 持ち主は 2 つに分かれる (タイルと同じ分業): セッションは tileTree の pane.sessions、
+// ファイルタブはこのペインのファイル状態 (usePaneFiles)。
+
+import { useEffect, useMemo, useRef } from 'react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { useT } from '../../i18n';
+import { fileRefOfKey, paneSessionView } from '../../layout/paneTabs';
+import type { PaneSide, PaneState } from '../../layout/tileTree';
+import type { TileActions } from '../../layout/useTileLayout';
+import { isMarkdownPath } from '../../markdown/paths';
+import type { TerminalSession } from '../../types';
+import { basename } from '../editorTabs';
+import StatusBadge from '../StatusBadge';
+import { contentKey } from '../tabs/SessionContents';
+import SessionTabsPanel from '../tabs/SessionTabsPanel';
+import TermActivityFooter from '../TermActivityFooter';
+import { usePaneFiles } from './usePaneFiles';
+
+// タブ列の「+」: ペインは種類を選んで開く。モジュールトップレベルに置く
+// (親の再レンダーで identity が変わるとメニューが閉じる。pj-client-ui-state §1)。
+function NewTabMenu({
+  busy,
+  onShell,
+  onClaude,
+  onAgent,
+}: {
+  busy: boolean;
+  onShell: () => void;
+  onClaude: () => void;
+  onAgent: () => void;
+}) {
+  const t = useT();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button className="icon-btn" title={t('pane.newTabTooltip')} disabled={busy}>
+          <span className="codicon codicon-add" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
+        <DropdownMenuItem onSelect={onShell}>
+          <span className="codicon codicon-terminal" />
+          {t('pane.menuShell')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onClaude}>
+          <span className="codicon codicon-sparkle" />
+          {t('pane.menuClaude')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onAgent}>
+          <span className="codicon codicon-comment-discussion" />
+          {t('pane.menuAgent')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+const SESSION_ICON = {
+  term: 'codicon-terminal',
+  chat: 'codicon-comment-discussion',
+  // TUI のタブと見分けられるよう、タイルのタブ (codicon-terminal) とは変えてある
+  cli: 'codicon-robot',
+} as const;
+
+export default function SidePane({
+  side,
+  root,
+  pane,
+  sessions,
+  actions,
+  onTabCount,
+}: {
+  side: PaneSide;
+  /** worktree パス。 */
+  root: string;
+  pane: PaneState;
+  sessions: TerminalSession[] | null;
+  actions: TileActions;
+  /** タブの枚数が変わった (閉じているペインのボタンに枚数を出すため)。 */
+  onTabCount: (side: PaneSide, count: number) => void;
+}) {
+  const t = useT();
+  const files = usePaneFiles(root, pane.id);
+  const live = useMemo(() => new Map((sessions ?? []).map((s) => [s.id, s])), [sessions]);
+  const viewOf = (id: string) => paneSessionView(id, live, pane.cliViews);
+
+  // セッションの持ち主はレイアウト、ファイルタブの持ち主は files。タブ層から見れば
+  // どちらも「このペインが持っているキー」で、並びと分割はタブ層が決める。
+  const ownedIds = [...pane.sessions, ...files.keys];
+
+  const count = ownedIds.length;
+  const onTabCountRef = useRef(onTabCount);
+  onTabCountRef.current = onTabCount;
+  useEffect(() => {
+    onTabCountRef.current(side, count);
+  }, [side, count]);
+
+  return (
+    <div className={`side-pane side-pane-${side}`}>
+      <SessionTabsPanel
+        scope="pane"
+        root={root}
+        leafId={pane.id}
+        sessions={sessions}
+        ownedIds={ownedIds}
+        // タイルと違い、ペインは「アクティブなセッション」を外へ知らせる相手がいない
+        activeId={null}
+        onActivate={() => {}}
+        visible={pane.open}
+        activateRequest={files.activateRequest}
+        onCloseTab={(id) => {
+          if (fileRefOfKey(id)) {
+            files.remove(id);
+            return Promise.resolve();
+          }
+          return actions.closePaneSession(side, id);
+        }}
+        closeConfirm={(id, session) => {
+          const ref = fileRefOfKey(id);
+          if (ref) {
+            // 未保存の編集があるときだけ確認する (FilesTab と同じ文言)
+            return files.isDirty(id)
+              ? {
+                  title: t('files.discardChangesTitle'),
+                  message: t('files.discardChangesMessage', { name: basename(ref.path) }),
+                  confirmLabel: t('files.discardAndClose'),
+                }
+              : null;
+          }
+          if (!session) return null; // 終了済みのタブは確認なしで閉じる
+          const view = viewOf(id);
+          if (view === 'term') {
+            return {
+              title: t('term.closeTerminalTitle'),
+              message: t('term.closeTerminalMessage'),
+              confirmLabel: t('term.closeConfirm'),
+            };
+          }
+          return {
+            title: t('chat.closeChatTitle'),
+            message: t(view === 'cli' ? 'chat.closeChatMessage' : 'chat.closeChatMessageResumable'),
+            confirmLabel: t('chat.closeConfirm'),
+          };
+        }}
+        tabItem={(id, session) => {
+          const ref = fileRefOfKey(id);
+          if (ref) {
+            return {
+              key: id,
+              scope: 'file',
+              label: basename(ref.path),
+              title: ref.kind === 'preview' ? t('files.previewTabTitle', { path: ref.path }) : ref.path,
+              icon: <span className={`codicon ${ref.kind === 'preview' ? 'codicon-preview' : 'codicon-file'}`} />,
+              dirty: files.isDirty(id),
+              closeTitle: t('common.close'),
+            };
+          }
+          // 種類がまだ分からない (一覧が届く前 / 終了済みで記録も無い) タブは、種類を
+          // 載せられないのでドラッグできない。閉じることはできる
+          const view = viewOf(id);
+          return {
+            key: id,
+            scope: view ?? undefined,
+            label: session?.title ?? t(view === 'term' || view === null ? 'term.endedLabel' : 'chat.endedLabel'),
+            title: session ? `${session.title} — ${session.cwd}` : t('term.sessionEndedTitle'),
+            icon: <span className={`codicon ${SESSION_ICON[view ?? 'term']}`} />,
+            badge: session ? <StatusBadge status={session.status} dot /> : undefined,
+            closeTitle: session
+              ? t(view === 'term' ? 'term.closeTerminalTitle' : 'chat.closeChatTitle')
+              : t('term.closeTabTitle'),
+          };
+        }}
+        // セッションの中身は worktree の層が描く。ここが描くのはファイルタブだけ
+        contentKeyOf={(id) => {
+          if (fileRefOfKey(id)) return null;
+          const view = viewOf(id);
+          return view ? contentKey(view, id) : null;
+        }}
+        renderContent={(id, ctx) =>
+          fileRefOfKey(id) ? files.renderTab(id, { visible: ctx.visible, active: ctx.inActiveGroup }) : null
+        }
+        // 自分以外の、同じ worktree のタブなら種類を問わず受ける (照合は SessionTabsPanel)
+        acceptsForeign={(drag) => drag.sourceLeafId !== pane.id}
+        onForeignDrop={(drag) => {
+          if (drag.scope === 'file') return files.importFrom(drag);
+          // CLI チャットで見せていたタブは、ここでも同じ見せ方にする
+          actions.moveSession(drag.key, { pane: side }, { cli: drag.scope === 'cli' });
+          return true;
+        }}
+        renderActions={(group, { busy, launch }) => {
+          const activeFile = group.activeKey ? fileRefOfKey(group.activeKey) : null;
+          return (
+            <>
+              {activeFile?.kind === 'editor' && isMarkdownPath(activeFile.path) && (
+                <button
+                  className="icon-btn"
+                  title={t('files.openPreview')}
+                  onClick={() =>
+                    launch(group.id, () => {
+                      files.open({ kind: 'preview', path: activeFile.path });
+                      return Promise.resolve();
+                    })
+                  }
+                >
+                  <span className="codicon codicon-open-preview" />
+                </button>
+              )}
+              <NewTabMenu
+                busy={busy}
+                onShell={() => launch(group.id, () => actions.openTerminalInPane(side))}
+                onClaude={() => launch(group.id, () => actions.openTerminalInPane(side, 'claude'))}
+                onAgent={() => launch(group.id, () => actions.openChatInPane(side))}
+              />
+              <button
+                className="icon-btn"
+                title={t('pane.hideTooltip')}
+                onClick={() => actions.setPaneOpen(side, false)}
+              >
+                <span className={`codicon ${side === 'right' ? 'codicon-chevron-right' : 'codicon-chevron-down'}`} />
+              </button>
+            </>
+          );
+        }}
+        renderEmpty={(group, { busy, launch }) => (
+          <>
+            <p>{t('pane.empty')}</p>
+            <div className="term-empty-buttons">
+              <button disabled={busy} onClick={() => launch(group.id, () => actions.openTerminalInPane(side))}>
+                {t('term.newShellButton')}
+              </button>
+              <button
+                className="claude"
+                disabled={busy}
+                onClick={() => launch(group.id, () => actions.openTerminalInPane(side, 'claude'))}
+              >
+                {t('term.launchClaudeButton')}
+              </button>
+              <button
+                className="claude"
+                disabled={busy}
+                onClick={() => launch(group.id, () => actions.openChatInPane(side))}
+              >
+                {t('pane.newAgentButton')}
+              </button>
+            </div>
+          </>
+        )}
+        renderFooter={(group, active) =>
+          group.activeKey && viewOf(group.activeKey) === 'term' ? <TermActivityFooter session={active} /> : null
+        }
+        strings={{ split: t('pane.splitTooltip'), equalize: t('pane.equalizeTooltip') }}
+      />
+      {files.message && <div className="side-pane-msg">{files.message}</div>}
+      {files.overlays}
+    </div>
+  );
+}

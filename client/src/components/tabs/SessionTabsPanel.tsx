@@ -133,6 +133,7 @@ export default function SessionTabsPanel({
   closeConfirm,
   acceptsForeign,
   onForeignDrop,
+  activateRequest,
   barContent,
   strings,
   defaultState,
@@ -190,6 +191,12 @@ export default function SessionTabsPanel({
    * 引き取れなかったら false を返す。
    */
   onForeignDrop?: (drag: TabDrag) => boolean | void;
+  /**
+   * 既にあるタブを前面に出す要求 (`seq` が変わるたびに 1 回)。グループの中の状態は
+   * ここが持っているので、持ち主はこの形でしか頼めない (定義ジャンプで既に開いている
+   * ファイルへ飛ぶ、等)。
+   */
+  activateRequest?: { key: string; seq: number } | null;
   /** タイルヘッダーの主ゾーンへ出す内容 (タブはグループごとに 1 段下がったので空いている)。 */
   barContent?: ReactNode;
   strings: { split: string; equalize: string };
@@ -325,6 +332,16 @@ export default function SessionTabsPanel({
     // ownedIds の内容が変わったときだけ走らせる (配列の identity は毎回変わる)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownedKey, ready]);
+
+  const activateSeq = activateRequest?.seq;
+  useEffect(() => {
+    if (!activateRequest) return;
+    const st = groupsApi.stateRef.current;
+    const group = groupOfSession(st.root, activateRequest.key);
+    // まだツリーに無いタブ (開いた直後) は、上の追従が入れるときに前面へ出す
+    if (group) groupsApi.set(activateSession(st.root, group.id, activateRequest.key), { activate: group.id });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activateSeq]);
 
   // アクティブグループのアクティブタブを所有者 (leaf.activeSession) へ押し上げる。
   // TilePane の集約ステータスと DeckView がこれを見ている。逆向き

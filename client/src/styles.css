@@ -845,11 +845,144 @@ textarea:focus {
 .wt-body {
   flex: 1;
   display: flex;
-  flex-direction: column;
+  /* 横に並ぶのは [中央の列 | 右ペイン]。右ペインは全高で、下ペインは中央の列の中に
+     入る (タイルグリッドの下だけ) */
+  flex-direction: row;
   min-height: 0;
   /* タイルは背景(カンバス)に浮かぶカード。外周の余白はここ、カード間の
      余白はセパレーター幅(12px)が作る */
   padding: 12px;
+}
+.wt-main-col {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wt-center {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+/* ---- 右ペイン / 下ペイン (PaneFrame / SidePane) ----
+   タイルと同じ「カンバスに浮かぶカード」。幅 / 高さは px で持ち (PaneFrame が style で
+   与える)、残りを中央が取る。閉じるときは枠ごと display:none — 中身はマウントしたまま */
+.side-pane-frame {
+  flex: none;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+/* 保存したサイズが今のウィンドウに収まらなくても、中央とハンドル (12px) を残す。
+   中央に残す量は PaneFrame.tsx の CENTER_MIN と揃える */
+.side-pane-frame-right {
+  min-width: 160px;
+  max-width: calc(100% - 252px);
+}
+.side-pane-frame-bottom {
+  min-height: 160px;
+  max-height: calc(100% - 172px);
+}
+.side-pane {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 4px);
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+}
+.side-pane > .term-panel {
+  flex: 1;
+  min-height: 0;
+}
+/* ペインのタブ列は種類が混ざるので、本文の地はタブの中身が自分で持つ
+   (ターミナルは本文の既定 = terminal-bg のまま、チャットとファイルは明るい地) */
+.session-panel-pane .chat-view {
+  background: var(--bg);
+}
+.session-panel-pane .term-host > .editor-group {
+  position: absolute;
+  inset: 0;
+  background: var(--card);
+}
+/* 保存結果などの短い知らせ (ペインにはファイルパネルのタブ列右端が無いので隅に出す) */
+.side-pane-msg {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 5;
+  padding: 3px 10px;
+  font-size: 12px;
+  color: var(--green);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  pointer-events: none;
+}
+/* 中央との境目。カード間の 12px の余白がそのままハンドル (.pane-separator と同じ見た目) */
+.pane-resizer {
+  flex: none;
+  position: relative;
+  touch-action: none;
+}
+.pane-resizer[hidden] {
+  display: none;
+}
+.pane-resizer-right {
+  width: 12px;
+  cursor: col-resize;
+}
+.pane-resizer-bottom {
+  height: 12px;
+  cursor: row-resize;
+}
+.pane-resizer::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: var(--border);
+  transition: background 0.15s;
+}
+.pane-resizer-right::after {
+  width: 4px;
+  height: 48px;
+}
+.pane-resizer-bottom::after {
+  width: 48px;
+  height: 4px;
+}
+.pane-resizer:hover::after,
+.pane-resizer.active::after {
+  background: var(--primary);
+}
+/* ヘッダーの開閉ボタン。閉じているペインにタブがあれば枚数を添える */
+.pane-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.pane-toggle.active {
+  color: var(--primary);
+}
+.pane-toggle-count {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--bg-active);
+  color: var(--fg);
+  font-size: 10px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
 }
 /* ---- resizable panes (react-resizable-panels) ---- */
 

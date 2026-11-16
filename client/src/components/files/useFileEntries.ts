@@ -12,7 +12,13 @@ import { useCallback, useRef, useState } from 'react';
 import type { OnMount } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
 import { api } from '../../api';
-import { hashText, tabKey, type OpenTabRef, type TabKind } from '../../editorState';
+import {
+  hashText,
+  MAX_DRAFT_TEXT_LENGTH,
+  tabKey,
+  type OpenTabRef,
+  type TabKind,
+} from '../../editorState';
 import { bumpGitEpoch } from '../../gitEpoch';
 import { notifyDocumentSaved } from '../../lsp/documents';
 import { useT, type StringKey } from '../../i18n';
@@ -373,6 +379,32 @@ export function useFileEntries(root: string, leafId: string, init: FileEntriesIn
     setEntries((prev) => (prev[key] ? { ...prev, [key]: { ...prev[key], draft: value } } : prev));
   }, []);
 
+  // The unsaved edits to persist for `keys` (the tab keys currently open), keyed
+  // by path. Computed fresh from the live entries on every flush — not read back
+  // out of draftsRef, which only ever holds RESTORED entries not yet reconciled
+  // by loadFile:
+  //   - loaded, editable, dirty entries → the live draft text + a hash of the
+  //     disk content it was based on (baseHash). Skipped over MAX_DRAFT_TEXT_LENGTH
+  //     (sanitizeEditorState would drop it on restore anyway — symmetric by
+  //     construction, both reference the same constant).
+  //   - still-loading entries (file === null) → whatever restored draft
+  //     draftsRef still has pending, carried through as-is.
+  //   - loaded binary/tooLarge/clean entries → omitted entirely.
+  const collectDrafts = useCallback((keys: string[]): Record<string, { text: string; baseHash: string }> => {
+    const drafts: Record<string, { text: string; baseHash: string }> = {};
+    for (const key of keys) {
+      const e = entriesRef.current[key];
+      if (!e || e.kind !== 'editor') continue;
+      if (e.file === null) {
+        const pending = draftsRef.current[e.path];
+        if (pending) drafts[e.path] = pending;
+      } else if (e.file.content !== null && isDirtyEntry(e) && e.draft.length <= MAX_DRAFT_TEXT_LENGTH) {
+        drafts[e.path] = { text: e.draft, baseHash: hashText(e.file.content) };
+      }
+    }
+    return drafts;
+  }, []);
+
   // Path/kind-keyed cleanup for entries whose LAST group reference was removed
   // (close / move-away / eviction). Callers compute the orphan set via
   // editorGroups.orphanedKeysAfter — an entry still referenced by another group
@@ -587,6 +619,7 @@ export function useFileEntries(root: string, leafId: string, init: FileEntriesIn
     applyDiskVersion,
     dismissDiskChange,
     setDraft,
+    collectDrafts,
     disposeKeys,
     save,
     reloadWithEncoding,

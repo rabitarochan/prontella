@@ -8,6 +8,8 @@ export interface WorktreeCommands {
   path: string;
   /** フォーカス中のタイルのターミナルで Claude Code を起動する。 */
   launchClaude: () => void;
+  /** 右ペイン / 下ペインを開閉する。 */
+  togglePane: (side: 'right' | 'bottom') => void;
 }
 
 let active: WorktreeCommands | null = null;

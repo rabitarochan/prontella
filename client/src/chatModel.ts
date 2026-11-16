@@ -43,3 +43,19 @@ export function modelDisplayName(models: AgentModelInfo[], row: AgentModelInfo):
     row.resolvedModel.replace(/^claude-/, '');
   return `${row.displayName.replace(/\s*\([^)]*\)\s*$/, '')} (${actual})`;
 }
+
+/** トークン数の短い表記 (980 / 12.3k / 1.2M)。 */
+export function fmtTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(n);
+}
+
+/**
+ * 会話の圧縮の前後のトークン数 ("33.3k → 13.7k")。
+ * 圧縮後の値は SDK の型では省略可なので、両方そろっているときだけ出す
+ * (片方だけでは「何から何へ」が読めない)。
+ */
+export function compactTokensLabel(pre: number | null, post: number | null): string | null {
+  return pre !== null && post !== null ? `${fmtTokens(pre)} → ${fmtTokens(post)}` : null;
+}

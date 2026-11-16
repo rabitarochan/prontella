@@ -3100,6 +3100,21 @@ button.statusbar-item:hover:not(:disabled) {
 .chat-turn-error {
   color: var(--orange);
 }
+/* 会話の圧縮の境界: 破線の区切りの中央に「圧縮しました · 前 → 後 · 所要時間」。
+   これより上は、モデルの手元では要約に置き換わっている */
+.chat-compact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fg-dim);
+  font-size: 11px;
+}
+.chat-compact::before,
+.chat-compact::after {
+  content: '';
+  flex: 1;
+  border-top: 1px dashed var(--border);
+}
 .chat-error {
   color: var(--red);
   border: 1px solid color-mix(in srgb, var(--red) 40%, var(--border));

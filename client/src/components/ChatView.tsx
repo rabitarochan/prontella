@@ -9,7 +9,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { api } from '../api';
-import { currentModelRow, modelDisplayName } from '../chatModel';
+import { compactTokensLabel, currentModelRow, fmtTokens, modelDisplayName } from '../chatModel';
 import { useT, type StringKey } from '../i18n';
 import { useSubmitKey, type SubmitKeyMode } from '../layout/submitKeyStore';
 import { openLiveSocket, type LinkPhase, type LiveSocket } from '../lib/liveSocket';
@@ -60,11 +60,6 @@ function ModeIcon({ mode }: { mode: UiMode }) {
   return <Icon className="chat-mode-icon" />;
 }
 
-function fmtTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  return String(n);
-}
 
 
 /**
@@ -697,7 +692,7 @@ export default function ChatView({
   useEffect(() => {
     const el = scrollRef.current;
     if (el && stickRef.current) el.scrollTop = el.scrollHeight;
-  }, [events, live, requests]);
+  }, [events, live, requests, meta.compacting]);
 
   // 入力欄の高さを内容に応じて 3〜10 行の範囲で自動調整する。
   // 明示的な改行だけでなく折り返し行にも追従させるため scrollHeight で測る。
@@ -907,6 +902,17 @@ export default function ChatView({
                   </span>
                 </div>
               );
+            case 'compact': {
+              // 会話の圧縮の境界: これより上は、モデルの手元では要約に置き換わっている
+              const tokens = compactTokensLabel(event.preTokens, event.postTokens);
+              return (
+                <div key={i} className="chat-compact" title={t('chat.compactTooltip')}>
+                  <span>{t(event.trigger === 'auto' ? 'chat.compactedAuto' : 'chat.compactedManual')}</span>
+                  {tokens && <span>{t('chat.compactTokens', { range: tokens })}</span>}
+                  {event.durationMs !== null && <span>{(event.durationMs / 1000).toFixed(1)}s</span>}
+                </div>
+              );
+            }
             case 'error':
               return (
                 <div key={i} className="chat-error">
@@ -922,8 +928,13 @@ export default function ChatView({
           live.thinking && <ThinkingBlock key={events.length} text={live.thinking} label={t('chat.thinking')} live />,
         ]}
         {live.text && <div className="chat-live">{live.text}</div>}
-        {status === 'busy' && !live.text && !live.thinking && (
-          <div className="chat-working">✻ {t('chat.working')}</div>
+        {/* 圧縮は待機中にも走るので、状態 (busy) とは独立に出す */}
+        {meta.compacting ? (
+          <div className="chat-working chat-compacting">✻ {t('chat.compacting')}</div>
+        ) : (
+          status === 'busy' && !live.text && !live.thinking && (
+            <div className="chat-working">✻ {t('chat.working')}</div>
+          )
         )}
         {requests.map((req) => {
           // AskUserQuestion = 質問カード (許可ではなく回答を集める)

@@ -25,6 +25,27 @@ describe('rowEvents', () => {
     expect(rowEvents(row, 2)).toEqual([{ kind: 'tool_result', toolUseId: 'tu1', text: 'ok', isError: true, ts: 2 }]);
   });
 
+  it('turns a compact_boundary row into a compact event', () => {
+    // 実測 (2026-11-16、claude 2.1.322): /compact のあとにトランスクリプトへ書かれる行
+    const row = {
+      type: 'system',
+      subtype: 'compact_boundary',
+      content: 'Conversation compacted',
+      isMeta: false,
+      level: 'info',
+      compactMetadata: { trigger: 'manual', preTokens: 33278, durationMs: 4715, postTokens: 13727, cumulativeDroppedTokens: 19551 },
+    };
+    expect(rowEvents(row, 4)).toEqual([
+      { kind: 'compact', trigger: 'manual', preTokens: 33278, postTokens: 13727, durationMs: 4715, ts: 4 },
+    ]);
+  });
+
+  it('ignores other system rows and a compact_boundary row without usable metadata', () => {
+    // 実測: 会話が空のまま /compact すると local_command の行だけが書かれる (境界は無い)
+    expect(rowEvents({ type: 'system', subtype: 'local_command', content: '<local-command-stdout>Not enough messages to compact.</local-command-stdout>' }, 5)).toEqual([]);
+    expect(rowEvents({ type: 'system', subtype: 'compact_boundary' }, 5)).toEqual([]);
+  });
+
   it('ignores the typed prompt (the hook supplies it) and non-message rows', () => {
     expect(rowEvents({ type: 'user', message: { content: 'こんにちは' } }, 3)).toEqual([]);
     expect(rowEvents({ type: 'user', message: { content: [{ type: 'text', text: 'こんにちは' }] } }, 3)).toEqual([]);

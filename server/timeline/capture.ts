@@ -115,6 +115,10 @@ export function readNewBlocks(file: string, offset: number, since: number): { bl
 
 export interface TranscriptRow {
   type?: unknown;
+  /** type が 'system' の行の種別 ('compact_boundary' 等) */
+  subtype?: unknown;
+  /** subtype が 'compact_boundary' の行に付く (trigger / preTokens / postTokens / durationMs) */
+  compactMetadata?: unknown;
   isSidechain?: unknown;
   timestamp?: unknown;
   message?: { content?: unknown; model?: unknown; usage?: unknown };

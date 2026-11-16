@@ -101,3 +101,29 @@
 - supersedes: —
 - result: 単体プローブで既定 0 字 / 要約指定 79 字・219 字。稼働中の 3711 で SDK チャットの thinking
   イベントが 525 字 / 226 字。thinking の off → on 切替後も要約が続くかは未測定。
+
+## 006: 最初のターンより前に model / effort / 許可モードを配る (§8) + トークンなしの検証手段 (§5) + 自動有効化 (§7)
+
+- date: 2026-11-16
+- context: feat/agent-panel。ユーザー要望「Default (recommended) では何で動いているか分からない」
+  「effort を常に表示」「モードの既定を自動に」「リモートコントロールを最初から有効に」。
+  `system/init` は最初のターンまで来ないので、それまで model / effort / モードが null だった。
+- change: §8 を新設、§5 と §7 に 1 項目ずつ追加。
+  Why(§8) = 型定義には `get_settings` の request 型しか無く、メソッドが実行時にあること・
+  `applied` の形・プロンプト無しで呼べること・`setModel` 後に追従することは、叩くまで分からなかった。
+  許可モードの初期値は `initializationResult().current_permission_mode` で測れたが、これは型に無い
+  鍵なので製品では読まず (§3)、頼んだ値を初期表示にして型つきの `system/init` / `system/status` で
+  正す形にした。'default' 行と名前つきの行が同じ `resolvedModel` を持つことも実ペイロードで分かった。
+  Why(§5) = 「指示を送ったときの経路」を実ターンなしで測る手段が無かった。`/usage` を指示として
+  送るとモデルを呼ばずにターンが回る。
+  **退けた案 (§7)**: リモートコントロールを「最初の指示で有効にする」。履歴の記録 (一度も指示して
+  いないセッションは残さない) と揃える狙いで実装し、実測もした (作成後 7 秒 off / 最初の指示の
+  765ms 後に on / 指示そのものは通常どおり処理 / 手動で off にしたものは on に戻さない) が、
+  まだ指示していないタブへスマホから最初の指示を送る使い方が失われるため、ユーザーの判断で
+  作成時の有効化へ戻した (コミット b8084bf → 537ecd8)。
+- supersedes: — (003 の手動切替は残る。作成時の自動有効化を足した)
+- result: 実資格情報のプローブ (プロンプト無し) で、作成 +2.3 秒に model / effort / modelChoice、
+  +3.0 秒に remoteUrl。`setModel('sonnet')` で effort xhigh → medium、SDK 直叩きの
+  `setPermissionMode` が `system/status` 経由で meta に反映。隔離ブラウザーで「Default (Opus)」+
+  medium と「自動」の表示、資格情報なしで自動有効化が失敗しても会話にエラー行が出ないことを確認。
+  **未測定**: 実ターン後の modelChoice の追従、auto モードが使えないアカウント、スマホ側の見え方。

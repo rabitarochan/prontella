@@ -7,10 +7,12 @@ description: >
   TTL)、EXPERIMENTAL API の縮退規律、型定義より広い実ペイロードの扱い、実資格情報が
   要る機能の検証の切り分けまで。加えて Query の options で叩いて初めて分かった型
   (hooks の SessionStart は SDK で発火しない / allowedTools は canUseTool を影にする /
-  createSdkMcpServer の alwaysLoad / 許可要求のグローバル配信)。
+  createSdkMcpServer の alwaysLoad / 許可要求のグローバル配信)、最初のターンより前に
+  model / effort / 許可モードを知る方法 (getSettings / permissionMode / system/status)。
   @anthropic-ai/claude-agent-sdk / query() / Query / usage / rate limit / 使用量 /
   supportedModels / supportedCommands / control request / sdk.d.ts / options.hooks /
-  UserPromptSubmit / mcpServers / createSdkMcpServer / canUseTool / allowedTools に触る
+  UserPromptSubmit / mcpServers / createSdkMcpServer / canUseTool / allowedTools /
+  getSettings / get_settings / effort / permissionMode / モデル表示 / リモートコントロール に触る
   実装・調査タスクを委任するとき、brief の References にこのファイルのパスを入れる。
 ---
 
@@ -112,6 +114,13 @@ prontella が Claude から情報を得る経路は 2 つあり、**設計上の
   出ない)。`schedulePersist` が**実 `~/.prontella/agent-sessions/` に一時レコードを書く**ので、
   最後に必ず `kill()` し、前後のファイル一覧の差が空であることを結果に含める。
   `PRONTELLA_METRICS=off` で起動し、メトリクスの dev ログも書かせない
+- **「指示を送ったとき」の経路は、ローカルコマンドを指示にすればトークンなしで測れる**
+  (2026-11-16 実測、CLI 2.1.322): `/usage` を prompt として送ると、モデルを呼ばずにターンが 1 つ回る
+  (イベントは user → assistant (コマンド出力の合成) → result、status は busy → idle。トランスクリプトに
+  assistant 行は無い)。ただし `system/init` が出て記録が書かれるので、**cwd は `vt/` 配下にし**、
+  最後は `kill(id, { discard: true })` で記録ごと消す。実 `~/.claude/projects/` に cwd のスラッグ名の
+  ディレクトリーが 1 つ増えるので、前後の一覧を比べて自分が作ったものだけ消す。タイムラインは
+  `new TimelineStore(':memory:')` を渡して実 DB に触れない
 
 ## 6. Query の options で測った型 (hooks / mcpServers / canUseTool)
 
@@ -159,3 +168,35 @@ prontella が Claude から情報を得る経路は 2 つあり、**設計上の
 - **未測定**: リモート発の指示の実ペイロード (`origin` / `isReplay` の有無。いまは「uuid が自分のもの
   でない本文つき user」を指示として扱い、`<` 始まりを捨てている)、リモート側の許可回答と
   `canUseTool` の優先関係
+- **セッションの作成時に自動で有効にする** (2026-11-16、ユーザーの判断)。自動経路の失敗は
+  `console.warn` だけにして会話へ出さない — API キー運用では毎セッション失敗するので、出すと全ての
+  会話にエラー行が入る (メニューからの手動切替の失敗は従来どおり出す)。**「最初の指示で有効にする」は
+  採らない**: 開いただけのタブのぶん claude.ai 側にセッションが立つのは避けられるが、まだ指示して
+  いないタブへスマホから最初の指示を送れなくなる (実装・実測のうえで戻した。経緯は harvest 006)
+
+## 8. 最初のターンより前に model / effort / 許可モードを知る
+
+`system/init` は**最初のターンまで来ない**。それに頼ると、指示を送るまで model / effort / モードが
+null のままになる (2026-11-16、SDK 0.3.322 / CLI 2.1.322 で実測)。
+
+- **model と effort は非公開の `q.getSettings()` で読む**。`sdk.d.ts` にあるのは control request の型
+  (`get_settings`) だけでメソッドの宣言は無いが、実行時には存在し、**プロンプト無しで呼べる**。
+  戻りは `{ effective, sources, applied }`、`applied = { model: 解決済み id, effort, ... }`。
+  `setModel` / `applyFlagSettings` の後も追従する (sonnet へ替えると effort が xhigh → medium、
+  明示した effortLevel はモデルを替えても残る)。effort が null = effort を送らないモデル。
+  §2 の縮退規律を当てる (メソッドが無い / 例外 / 形が違う、はどれも「何もしない」。
+  `agentSession.ts` の `readAppliedSettings` / `refreshApplied`)
+- **許可モードは `options.permissionMode` で渡すと起動時点で効く** ('auto' を渡す → 'auto'、
+  渡さない → 'default')。起動直後の値を読む型つきの口は無い (`initializationResult()` の
+  `current_permission_mode` は**型に無い鍵**なので測定にだけ使い、製品では読まない — §3)。
+  **頼んだ値を初期表示にし、`system/init` と `system/status` で正す**。`setPermissionMode` の後は
+  `system/status` に `permissionMode` が載って流れるので、リモート側のモード変更にも追従できる
+- **解決済みの id だけでは、選ばれている一覧の行を決められない**。`supportedModels()` の 'default' 行は
+  `{ value: 'default', resolvedModel: 'claude-fable-5-2', displayName: 'Default (recommended)' }` で、
+  名前つきの行 ('fable') と同じ `resolvedModel` を持つ。選択はサーバーで別に持つ (`meta.modelChoice`。
+  初期値は `effective.model`、無ければ 'default'。`setModel` で更新し、応答の model が選択行の
+  `resolvedModel` と食い違ったら null に落とす)。'default' 行の表示名は、同じ `resolvedModel` を持つ
+  名前つきの行の `displayName` から作る。**`description` は使わない** — 'default' 行ではモデル名
+  ('Fable 5.2') だが他の行では散文で、モデル名が入る契約が無い (`client/src/chatModel.ts`)
+- **未測定**: 実ターン後の `modelChoice` の追従 (`[1m]` つきの行などで応答の model と表記がずれないか)、
+  auto モードが使えないアカウントで `permissionMode: 'auto'` を渡したときの挙動

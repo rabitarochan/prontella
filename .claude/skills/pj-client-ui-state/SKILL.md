@@ -239,12 +239,20 @@ description: prontella のクライアント(React / Monaco / xterm / react-arbo
 - **打ち手**: 再マウントに耐えられない中身は **`TileGrid` と同じ host-div + `createPortal`**
   にする — id ごとに detached な div を 1 つ持ち、中身はそこへポータルし、ジオメトリ側の
   ペインは `appendChild` で**取り込むだけ**にする。分割もグループ間移動も DOM の移動に落ちるので
-  インスタンスは生き残る (`TermPanel` / `TermGroupPane` が実装例)
+  インスタンスは生き残る (`SessionTabsPanel` / `SessionGroupPane` が実装例)
 - **`appendChild` は必ず冪等ガードで包む** (`host.parentElement !== body` のときだけ動かす)。
   同じ親の下でも appendChild は一度切り離して挿し直すため、**フォーカスと選択が黙って落ちる**
   (`TilePane.adoptHost` に同じガードがある理由)。3 秒ポーリング由来の再レンダーで毎回踏む
 - **ポータルの描画順は木の走査順ではなく id で安定ソートする**。DnD の並べ替えで配列の並びが
   変わると、React の再調停で中身が remount されうる (`TileGrid` に同じコメントがある)
+- **host を捨てる基準は、取り込む基準と同じ集合にする**。取り込みが「グループツリーにある id」、
+  掃除が「所有 ID に無い id」だと、所有 ID が一時的に空になる窓 (セッション一覧が届く前) でツリー側の
+  host を捨て、戻ってもツリーは不変なので取り込み直す契機が無く、**タブは戻るのに本文が空のまま残る**
+  (2026-11-16 実測。`.term-host` だけ `isConnected=false`)。掃除は「所有 ID にもツリーにも無い」に揃える。
+  **既存の host 実装を別の入力で再利用するときは、元の利用者で常に真だった前提を先に列挙する**
+  (今回は「所有 ID は最初の描画から確定している」。窓の測り方は `pj-isolated-verify` の到着順の強制)
+- **重なる host は、非アクティブなものを箱ごと `hidden` にする** (layout effect で)。中身の
+  `display:none` だけでは空の箱が上に残り、下のタブの端とスクロールバーへのクリックを吸う
 - **検証**: 「見た目が保たれた」を合格にしない。**DOM ノード参照の同一性 + `isConnected`** を
   操作前後で測り (§2 と同じ discriminator)、さらに**子プロセス側が本当に追従したか**まで測る
   (手順は `pj-isolated-verify` 罠 23)

@@ -3,6 +3,11 @@
 // operations — no React, no Monaco — so this module is vitest-covered
 // (components .tsx are not; see pj-client-ui-state §0).
 //
+// The tree shape and the generic tab ops (activate / insert / close / reorder /
+// move / split) are the shared tab-group core in layout/tabGroups.ts,
+// instantiated here with T = OpenTabRef. What stays in this file is what only a
+// FILE tab needs: path rename/removal, reference counting, eviction.
+//
 // The tree holds TAB REFERENCES only. File runtime state (content / draft /
 // dirty / error) lives in the panel's flat per-key pool: a tab open in two
 // groups shares one pool entry (and one Monaco model), which is what makes
@@ -11,52 +16,30 @@
 // separate counter state to drift out of sync.
 
 import { refKey, tabKey, type OpenTabRef, type TabKind } from '../../editorState';
+import { updateLeafOf, type SplitDir } from '../../layout/splitTree';
 import {
-  equalizeSizesOf,
-  findLeafOf,
-  insertBesideLeaf,
-  leavesOf,
-  newId,
-  normalizeOf,
-  removeLeafOf,
-  setSizesOf,
-  updateLeafOf,
-  type NodeOf,
-  type SplitDir,
-  type SplitOf,
-} from '../../layout/splitTree';
+  createTabGroupOps,
+  type TabGroupNodeOf,
+  type TabGroupOf,
+  type TabGroupSplitOf,
+} from '../../layout/tabGroups';
 
-export interface EditorGroup {
-  type: 'leaf';
-  id: string;
-  /** open tabs in strip order */
-  tabs: OpenTabRef[];
-  /** tabKey(kind, path) of the group's active tab */
-  activeKey: string | null;
-}
+/** tabs: open tabs in strip order / activeKey: tabKey(kind, path) of the active tab */
+export type EditorGroup = TabGroupOf<OpenTabRef>;
+export type GroupSplit = TabGroupSplitOf<OpenTabRef>;
+export type GroupNode = TabGroupNodeOf<OpenTabRef>;
 
-export type GroupSplit = SplitOf<EditorGroup>;
-export type GroupNode = NodeOf<EditorGroup>;
+const ops = createTabGroupOps<OpenTabRef>(refKey);
 
-export function makeGroup(tabs: OpenTabRef[] = [], activeKey: string | null = null): EditorGroup {
-  return { type: 'leaf', id: newId(), tabs, activeKey };
-}
+export const makeGroup = ops.make;
 
 /** All groups in stable tree order. */
-export function allGroups(root: GroupNode | null): EditorGroup[] {
-  return leavesOf<EditorGroup>(root);
-}
+export const allGroups = ops.all;
 
-export function findGroup(root: GroupNode | null, groupId: string): EditorGroup | null {
-  return findLeafOf<EditorGroup>(root, groupId);
-}
+export const findGroup = ops.find;
 
 /** Ids of the groups holding `key`, in tree order. length == the key's ref count. */
-export function groupsWithKey(root: GroupNode, key: string): string[] {
-  return allGroups(root)
-    .filter((g) => g.tabs.some((t) => refKey(t) === key))
-    .map((g) => g.id);
-}
+export const groupsWithKey = ops.holders;
 
 /** Every distinct tab key in the tree, ordered by first appearance. This is the
  *  panel's resource pool key set (models / file entries / drafts follow it). */
@@ -100,62 +83,24 @@ export function orphanedKeysAfter(before: GroupNode, after: GroupNode): string[]
 }
 
 /** Make `key` the group's active tab (no-op when the group doesn't hold it). */
-export function activateTab(root: GroupNode, groupId: string, key: string): GroupNode {
-  return updateLeafOf<EditorGroup>(root, groupId, (g) =>
-    g.activeKey !== key && g.tabs.some((t) => refKey(t) === key) ? { ...g, activeKey: key } : g,
-  );
-}
+export const activateTab = ops.activate;
 
 /** Add `ref` to the group (at the end) and activate it; already open in the
  *  group → just activate. Other groups holding the same key are untouched —
  *  like VS Code, opening a file targets the active group regardless. */
 export function openTabInGroup(root: GroupNode, groupId: string, ref: OpenTabRef): GroupNode {
-  const key = refKey(ref);
-  return updateLeafOf<EditorGroup>(root, groupId, (g) => {
-    if (g.tabs.some((t) => refKey(t) === key)) {
-      return g.activeKey === key ? g : { ...g, activeKey: key };
-    }
-    return { ...g, tabs: [...g.tabs, ref], activeKey: key };
-  });
-}
-
-// Remove one tab from one group, fixing the group's activeKey (right neighbor,
-// else left — same rule as tileTree.removeSession). Does NOT prune the group
-// when it becomes empty; callers decide (pruneEmptyGroups).
-function withTabRemoved(root: GroupNode, groupId: string, key: string): GroupNode {
-  return updateLeafOf<EditorGroup>(root, groupId, (g) => {
-    const idx = g.tabs.findIndex((t) => refKey(t) === key);
-    if (idx === -1) return g;
-    const tabs = g.tabs.filter((t) => refKey(t) !== key);
-    const activeKey =
-      g.activeKey === key
-        ? (tabs[idx] ? refKey(tabs[idx]) : tabs[idx - 1] ? refKey(tabs[idx - 1]) : null)
-        : g.activeKey;
-    return { ...g, tabs, activeKey };
-  });
+  return ops.insert(root, groupId, ref);
 }
 
 /**
  * Drop empty groups, keeping at least one group overall (when every group is
  * empty, the first survives as the placeholder). Never returns null.
  */
-export function pruneEmptyGroups(root: GroupNode): GroupNode {
-  const groups = allGroups(root);
-  const empty = groups.filter((g) => g.tabs.length === 0);
-  const removable = empty.length === groups.length ? empty.slice(1) : empty;
-  let out: GroupNode | null = root;
-  for (const g of removable) {
-    if (!out) break;
-    out = removeLeafOf<EditorGroup>(out, g.id);
-  }
-  return normalizeOf<EditorGroup>(out) ?? makeGroup();
-}
+export const pruneEmptyGroups = ops.pruneEmpty;
 
 /** Close one tab in one group; a group left empty collapses away (unless it is
  *  the panel's last group, which stays as the placeholder). */
-export function closeTabInGroup(root: GroupNode, groupId: string, key: string): GroupNode {
-  return pruneEmptyGroups(withTabRemoved(root, groupId, key));
-}
+export const closeTabInGroup = ops.close;
 
 /** `path` が `base` 自身、または `base + '/'` 配下(= ディレクトリー操作の巻き込み対象)か。 */
 export function pathIsWithin(path: string, base: string): boolean {
@@ -243,35 +188,11 @@ export function renameTabPaths(root: GroupNode, from: string, to: string): Group
 
 /** Reorder within a group. `toIndex` is the insertion index in the strip with
  *  the dragged tab removed (clamped). */
-export function reorderTab(root: GroupNode, groupId: string, key: string, toIndex: number): GroupNode {
-  return updateLeafOf<EditorGroup>(root, groupId, (g) => {
-    const from = g.tabs.findIndex((t) => refKey(t) === key);
-    if (from === -1) return g;
-    const tabs = [...g.tabs];
-    const [ref] = tabs.splice(from, 1);
-    const at = Math.max(0, Math.min(toIndex, tabs.length));
-    tabs.splice(at, 0, ref);
-    return { ...g, tabs };
-  });
-}
+export const reorderTab = ops.reorder;
 
 /** Insert `ref` into a group at `index` (else the end) and activate it; a group
  *  already holding the key just activates it (never duplicates within a group). */
-export function insertTabInGroup(
-  root: GroupNode,
-  groupId: string,
-  ref: OpenTabRef,
-  index?: number,
-): GroupNode {
-  const key = refKey(ref);
-  return updateLeafOf<EditorGroup>(root, groupId, (g) => {
-    if (g.tabs.some((t) => refKey(t) === key)) return { ...g, activeKey: key };
-    const tabs = [...g.tabs];
-    const at = Math.max(0, Math.min(index ?? tabs.length, tabs.length));
-    tabs.splice(at, 0, ref);
-    return { ...g, tabs, activeKey: key };
-  });
-}
+export const insertTabInGroup = ops.insert;
 
 /**
  * Move a tab from `srcGroupId` into `dstGroupId` (at `index`, else the end)
@@ -279,24 +200,7 @@ export function insertTabInGroup(
  * activates the existing tab (never duplicates within a group). A src group
  * left empty collapses away. src === dst degrades to reorderTab.
  */
-export function moveTabToGroup(
-  root: GroupNode,
-  srcGroupId: string,
-  key: string,
-  dstGroupId: string,
-  index?: number,
-): GroupNode {
-  const src = findGroup(root, srcGroupId);
-  const dst = findGroup(root, dstGroupId);
-  if (!src || !dst) return root;
-  const ref = src.tabs.find((t) => refKey(t) === key);
-  if (!ref) return root;
-  if (srcGroupId === dstGroupId) {
-    return index === undefined ? root : reorderTab(root, srcGroupId, key, index);
-  }
-  const out = insertTabInGroup(withTabRemoved(root, srcGroupId, key), dstGroupId, ref, index);
-  return pruneEmptyGroups(out);
-}
+export const moveTabToGroup = ops.move;
 
 /**
  * Create a new group holding `ref` beside `dstGroupId` (edge drop / the split
@@ -313,12 +217,7 @@ export function splitWithTab(
   ref: OpenTabRef,
   source?: { groupId: string },
 ): { root: GroupNode; newGroupId: string | null } {
-  if (!findGroup(root, dstGroupId)) return { root, newGroupId: null };
-  let out: GroupNode = root;
-  if (source) out = withTabRemoved(out, source.groupId, refKey(ref));
-  const group = makeGroup([ref], refKey(ref));
-  out = insertBesideLeaf<EditorGroup>(out, dstGroupId, dir, before, group);
-  return { root: pruneEmptyGroups(out), newGroupId: group.id };
+  return ops.split(root, dstGroupId, dir, before, ref, source);
 }
 
 /**
@@ -345,13 +244,9 @@ export function pickEviction(
   return null;
 }
 
-export function setGroupSizes(root: GroupNode, splitId: string, sizes: number[]): GroupNode {
-  return setSizesOf<EditorGroup>(root, splitId, sizes);
-}
+export const setGroupSizes = ops.setSizes;
 
 /** すべてのエディターグループを均等割りする (split の id は振り直される)。 */
-export function equalizeGroupSizes(root: GroupNode): GroupNode {
-  return equalizeSizesOf<EditorGroup>(root);
-}
+export const equalizeGroupSizes = ops.equalize;
 
 export { tabKey };

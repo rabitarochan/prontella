@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { api } from '../api';
+import { currentModelRow, modelDisplayName } from '../chatModel';
 import { useT, type StringKey } from '../i18n';
 import { useSubmitKey, type SubmitKeyMode } from '../layout/submitKeyStore';
 import { openLiveSocket, type LinkPhase, type LiveSocket } from '../lib/liveSocket';
@@ -836,9 +837,8 @@ export default function ChatView({
   }, [events]);
 
   const modelLabel = meta.model?.replace(/^claude-/, '') ?? null;
-  // 現在のモデルに対応する一覧エントリー (alias の value / 正規 id の resolvedModel 両対応)
-  const currentModel =
-    models.find((m) => m.value === meta.model || m.resolvedModel === meta.model) ?? null;
+  // 現在のモデルに対応する一覧エントリー (決め方は chatModel.ts)
+  const currentModel = currentModelRow(models, meta);
 
   const setModel = (value: string) => {
     if (ended) return;
@@ -1038,7 +1038,8 @@ export default function ChatView({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button className="chat-mode-btn chat-model-btn" title={t('chat.modelTooltip')} disabled={ended}>
-                {currentModel?.displayName ?? modelLabel ?? '…'}
+                {/* 「Default (recommended)」では何で動いているか分からないので、実モデル名と effort を常に出す */}
+                {currentModel ? modelDisplayName(models, currentModel) : (modelLabel ?? '…')}
                 {meta.effort && <span className="chat-model-effort">{meta.effort}</span>}
               </button>
             </DropdownMenuTrigger>
@@ -1047,7 +1048,7 @@ export default function ChatView({
               {models.map((model) => (
                 <DropdownMenuItem key={model.value} onSelect={() => setModel(model.value)}>
                   <span className="chat-model-item">
-                    <span className="chat-model-name">{model.displayName}</span>
+                    <span className="chat-model-name">{modelDisplayName(models, model)}</span>
                     {model.description && (
                       <span className="chat-model-desc">{model.description}</span>
                     )}
@@ -1079,7 +1080,12 @@ export default function ChatView({
             </DropdownMenuContent>
           </DropdownMenu>
         ) : (
-          modelLabel && <span className="chat-statusbar-model">{modelLabel}</span>
+          modelLabel && (
+            <span className="chat-statusbar-model">
+              {modelLabel}
+              {meta.effort && <span className="chat-model-effort">{meta.effort}</span>}
+            </span>
+          )
         )}
         {meta.remoteUrl && (
           <a className="chat-statusbar-model" href={meta.remoteUrl} target="_blank" rel="noreferrer">

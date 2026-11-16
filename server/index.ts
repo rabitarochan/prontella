@@ -537,7 +537,8 @@ app.delete('/api/repos/:id/worktrees', asyncHandler(async (req, res) => {
 async function releaseCwd(dir: string): Promise<void> {
   // ponytail: PTY の kill は ConPTY を閉じるのでシェル配下も落ちるが、detached な孫プロセスや
   // 外部ターミナルの cwd までは追わない。残っていれば従来どおり git のエラーが出る
-  for (const s of [...ptyManager.list(dir), ...agentManager.list(dir)]) ptyManager.kill(s.id) || agentManager.kill(s.id);
+  // chat の再開用の記録も消す (worktree ごと無くなるので再開先が無い)
+  for (const s of [...ptyManager.list(dir), ...agentManager.list(dir)]) ptyManager.kill(s.id) || agentManager.kill(s.id, { discard: true });
   const gone = () => ptyManager.list(dir).length === 0 && agentManager.list(dir).length === 0;
   await Promise.all([lspHost.stopUnder(dir), waitFor(gone, 5_000)]);
 }

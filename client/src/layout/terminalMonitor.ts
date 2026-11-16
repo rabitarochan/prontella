@@ -1,9 +1,9 @@
 import { equalSizes, newId } from './splitTree';
-import { allTermGroups, makeTermGroup, type TermGroupNode } from './termGroups';
-import type { LeafTermState } from './termState';
+import { allSessionGroups, makeSessionGroup, type SessionGroupNode } from './sessionGroups';
+import type { SessionGroupsState } from './sessionGroupsState';
 import type { TerminalSession } from '../types';
 
-/** ターミナルモニターのグループツリー永続化キー (termState は worktree パスで引くので擬似パス)。 */
+/** ターミナルモニターのグループツリー永続化キー (sessionGroupsState は worktree パスで引くので擬似パス)。 */
 export const MONITOR_TERM_ROOT = '__monitor__';
 export const MONITOR_LEAF_ID = 'monitor';
 
@@ -42,9 +42,9 @@ export function sameWorktreeKey(cwd: string): string {
 /**
  * 永続化された状態が無いときの初期構成: worktree ごとに 1 グループ。
  * 3 つまでは横並び、それ以上は ceil(sqrt(n)) 列のグリッド (行の縦分割 × 各行の横分割)。
- * セッションが無ければ null (TermPanel の既定 = 空グループ 1 つ)。
+ * セッションが無ければ null (SessionTabsPanel の既定 = 空グループ 1 つ)。
  */
-export function initialMonitorTermState(entries: MonitorEntry[]): LeafTermState | null {
+export function initialMonitorTermState(entries: MonitorEntry[]): SessionGroupsState | null {
   if (entries.length === 0) return null;
   const byWorktree = new Map<string, string[]>();
   for (const { session } of entries) {
@@ -53,18 +53,18 @@ export function initialMonitorTermState(entries: MonitorEntry[]): LeafTermState 
     if (ids) ids.push(session.id);
     else byWorktree.set(key, [session.id]);
   }
-  const groups = [...byWorktree.values()].map((ids) => makeTermGroup(ids, ids[0]));
+  const groups = [...byWorktree.values()].map((ids) => makeSessionGroup(ids, ids[0]));
   const n = groups.length;
-  const row = (nodes: TermGroupNode[]): TermGroupNode =>
+  const row = (nodes: SessionGroupNode[]): SessionGroupNode =>
     nodes.length === 1
       ? nodes[0]
       : { type: 'split', id: newId(), dir: 'row', sizes: equalSizes(nodes.length), children: nodes };
-  let root: TermGroupNode;
+  let root: SessionGroupNode;
   if (n <= 3) {
     root = row(groups);
   } else {
     const cols = Math.ceil(Math.sqrt(n));
-    const rows: TermGroupNode[] = [];
+    const rows: SessionGroupNode[] = [];
     for (let i = 0; i < n; i += cols) rows.push(row(groups.slice(i, i + cols)));
     root = { type: 'split', id: newId(), dir: 'column', sizes: equalSizes(rows.length), children: rows };
   }
@@ -73,18 +73,18 @@ export function initialMonitorTermState(entries: MonitorEntry[]): LeafTermState 
 
 /**
  * 新しく現れたセッションの受け皿: 同じ worktree のセッションを既に持つグループ。
- * 無ければ null (TermPanel の既定へ)。
+ * 無ければ null (SessionTabsPanel の既定へ)。
  */
 export function monitorGroupFor(
   sessionId: string,
-  root: TermGroupNode,
+  root: SessionGroupNode,
   liveMap: Map<string, TerminalSession>,
 ): string | null {
   const session = liveMap.get(sessionId);
   if (!session) return null;
   const key = sameWorktreeKey(session.cwd);
-  for (const g of allTermGroups(root)) {
-    for (const id of g.sessions) {
+  for (const g of allSessionGroups(root)) {
+    for (const id of g.tabs) {
       const other = liveMap.get(id);
       if (other && id !== sessionId && sameWorktreeKey(other.cwd) === key) return g.id;
     }

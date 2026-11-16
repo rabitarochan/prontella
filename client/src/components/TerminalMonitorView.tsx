@@ -11,7 +11,7 @@ import {
   monitorGroupFor,
   orderMonitorSessions,
 } from '../layout/terminalMonitor';
-import type { TermGroupNode } from '../layout/termGroups';
+import type { SessionGroupNode } from '../layout/sessionGroups';
 import { useDeck } from '../store';
 import type { TerminalSession } from '../types';
 import TermPanel from './TermPanel';
@@ -59,7 +59,7 @@ export default function TerminalMonitorView() {
   const defaultState = useCallback(() => initialMonitorTermState(orderedAtMount), [orderedAtMount]);
 
   const preferGroupFor = useCallback(
-    (id: string, root: TermGroupNode) => monitorGroupFor(id, root, liveMap),
+    (id: string, root: SessionGroupNode) => monitorGroupFor(id, root, liveMap),
     [liveMap],
   );
 

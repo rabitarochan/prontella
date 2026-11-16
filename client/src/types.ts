@@ -385,6 +385,8 @@ export interface AgentSessionMeta {
   thinking: boolean;
   /** リモートコントロール接続中の claude.ai セッション URL (SDK チャットのみ) */
   remoteUrl?: string | null;
+  /** 選んでいるモデル一覧の行 (AgentModelInfo.value)。model は解決済み id。分からなければ null (SDK チャットのみ) */
+  modelChoice?: string | null;
 }
 
 /** コンテキスト使用量 (server/agentSession.ts stats と手動同期) */
@@ -430,4 +432,6 @@ export interface AgentResumableSession {
   title: string;
   cwd: string;
   savedAt: number;
+  /** 最初の指示の先頭 (1 行・80 文字まで)。無ければ空文字 */
+  preview: string;
 }

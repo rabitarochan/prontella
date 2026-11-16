@@ -126,10 +126,6 @@ export default function TilePane({
   // アクティビティバーのセッション数は kind で振り分ける (term = pty / chat = sdk)
   const ptyCount = leaf.sessions.filter((id) => sessionKind(id) !== 'sdk').length;
   const chatCount = leaf.sessions.length - ptyCount;
-  // chat ビューではセッションタブ自体がバーに入る (ドット付き) ため、先頭ゾーンの
-  // 集約カウント / ステータスドットは他ビュー表示中のみ出す。term ビューのタブは
-  // グループごとに 1 段下がった (バーには使用量表示が入る) ので対象外。
-  const tabsInBar = leaf.view === 'chat' || leaf.view === 'cli';
   const current = VIEWS.find((v) => v.view === leaf.view) ?? VIEWS[0];
   const CurrentIcon = current.Icon;
 
@@ -170,10 +166,12 @@ export default function TilePane({
             <span className="tile-drag-handle" title={t('tile.dragHint')}>
               <GripVertical />
             </span>
-            {!tabsInBar && leaf.sessions.length > 0 && (
+            {/* セッションタブはどのビューでもグループごとに 1 段下がっている (バーには
+                使用量表示が入る) ので、集約カウント / ステータスドットは常にここへ出す */}
+            {leaf.sessions.length > 0 && (
               <span className="tile-tab-count">{leaf.sessions.length}</span>
             )}
-            {!tabsInBar && termStatus && <StatusBadge status={termStatus} dot />}
+            {termStatus && <StatusBadge status={termStatus} dot />}
             <span
               className="tile-bar-slot tile-bar-slot-lead"
               ref={(el) => {

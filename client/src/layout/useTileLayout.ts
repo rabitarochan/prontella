@@ -3,7 +3,7 @@ import { useT } from '../i18n';
 import type { TerminalSession } from '../types';
 import { pruneEditorState, TILE_LAYOUT_STORAGE_PREFIX } from '../editorState';
 import { reportTileCount } from '../metrics/core';
-import { pruneTermState } from './termState';
+import { pruneSessionGroupsState } from './sessionGroupsState';
 import {
   adoptSessions,
   appendSession,
@@ -112,11 +112,11 @@ export function useTileLayout(
       // storage full / unavailable — layout just won't persist
     }
     // タイル閉鎖やレイアウト初期化(reset)で消えた leaf の editorState /
-    // termState スライスを回収する
+    // セッショングループ状態のスライスを回収する
     const liveLeafIds = layout.root ? leaves(layout.root).map((l) => l.id) : [];
     reportTileCount(liveLeafIds.length);
     pruneEditorState(worktreePath, liveLeafIds);
-    pruneTermState(worktreePath, liveLeafIds);
+    pruneSessionGroupsState(worktreePath, liveLeafIds);
   }, [worktreePath, layout]);
 
   // Handlers read the latest tree through a ref so rapid successive actions

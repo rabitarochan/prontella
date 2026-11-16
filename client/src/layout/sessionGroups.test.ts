@@ -2,34 +2,34 @@ import { describe, expect, it } from 'vitest';
 import type { SplitDir } from './splitTree';
 import {
   activateSession,
-  allTermGroups,
+  allSessionGroups,
   closeSessionInGroup,
-  findTermGroup,
+  findSessionGroup,
   groupOfSession,
   insertSessionInGroup,
   moveSessionToGroup,
-  pruneEmptyTermGroups,
+  pruneEmptySessionGroups,
   reorderSession,
-  sanitizeTermGroups,
-  setTermGroupSizes,
+  sanitizeSessionGroups,
+  setSessionGroupSizes,
   splitWithSession,
   syncSessions,
-  type TermGroup,
-  type TermGroupNode,
-  type TermGroupSplit,
-} from './termGroups';
+  type SessionGroup,
+  type SessionGroupNode,
+  type SessionGroupSplit,
+} from './sessionGroups';
 
-function group(id: string, sessions: string[], activeId: string | null = null): TermGroup {
-  return { type: 'leaf', id, sessions, activeId: activeId ?? (sessions[sessions.length - 1] ?? null) };
+function group(id: string, tabs: string[], activeKey: string | null = null): SessionGroup {
+  return { type: 'leaf', id, tabs, activeKey: activeKey ?? (tabs[tabs.length - 1] ?? null) };
 }
 
-function split(id: string, dir: SplitDir, children: TermGroupNode[]): TermGroupSplit {
+function split(id: string, dir: SplitDir, children: SessionGroupNode[]): SessionGroupSplit {
   return { type: 'split', id, dir, sizes: children.map(() => 100 / children.length), children };
 }
 
-const groupIds = (root: TermGroupNode) => allTermGroups(root).map((g) => g.id);
-const sessionsOf = (root: TermGroupNode, id: string) => findTermGroup(root, id)?.sessions ?? null;
-const activeOf = (root: TermGroupNode, id: string) => findTermGroup(root, id)?.activeId ?? null;
+const groupIds = (root: SessionGroupNode) => allSessionGroups(root).map((g) => g.id);
+const sessionsOf = (root: SessionGroupNode, id: string) => findSessionGroup(root, id)?.tabs ?? null;
+const activeOf = (root: SessionGroupNode, id: string) => findSessionGroup(root, id)?.activeKey ?? null;
 
 describe('syncSessions', () => {
   it('どのグループにも無い ID を prefer グループの末尾へ足してアクティブにする', () => {
@@ -50,7 +50,7 @@ describe('syncSessions', () => {
     const root = split('s', 'row', [group('A', ['t1', 't2'], 't2'), group('B', ['t3'])]);
     const out = syncSessions(root, ['t1', 't3'], null);
     expect(sessionsOf(out, 'A')).toEqual(['t1']);
-    // activeId は右隣→左隣ルールで生き残りへ引き継ぐ
+    // activeKey は右隣→左隣ルールで生き残りへ引き継ぐ
     expect(activeOf(out, 'A')).toBe('t1');
     expect(sessionsOf(out, 'B')).toEqual(['t3']);
   });
@@ -141,14 +141,14 @@ describe('moveSessionToGroup', () => {
 });
 
 describe('closeSessionInGroup', () => {
-  it('activeId は右隣、なければ左隣へ引き継ぐ', () => {
+  it('activeKey は右隣、なければ左隣へ引き継ぐ', () => {
     const root = group('A', ['t1', 't2', 't3'], 't2');
     expect(activeOf(closeSessionInGroup(root, 'A', 't2'), 'A')).toBe('t3');
     const last = group('A', ['t1', 't2'], 't2');
     expect(activeOf(closeSessionInGroup(last, 'A', 't2'), 'A')).toBe('t1');
   });
 
-  it('アクティブでないタブを閉じても activeId は動かない', () => {
+  it('アクティブでないタブを閉じても activeKey は動かない', () => {
     const root = group('A', ['t1', 't2'], 't2');
     expect(activeOf(closeSessionInGroup(root, 'A', 't1'), 'A')).toBe('t2');
   });
@@ -181,47 +181,72 @@ describe('insertSessionInGroup / activateSession / reorderSession', () => {
   });
 });
 
-describe('pruneEmptyTermGroups / setTermGroupSizes', () => {
+describe('pruneEmptySessionGroups / setSessionGroupSizes', () => {
   it('変化が無ければ同一参照', () => {
     const root = split('s', 'row', [group('A', ['t1']), group('B', ['t2'])]);
-    expect(pruneEmptyTermGroups(root)).toBe(root);
+    expect(pruneEmptySessionGroups(root)).toBe(root);
   });
 
   it('sizes を差し替えられる', () => {
     const root = split('s', 'row', [group('A', ['t1']), group('B', ['t2'])]);
-    const out = setTermGroupSizes(root, 's', [30, 70]) as TermGroupSplit;
+    const out = setSessionGroupSizes(root, 's', [30, 70]) as SessionGroupSplit;
     expect(out.sizes).toEqual([30, 70]);
   });
 });
 
-describe('sanitizeTermGroups', () => {
+describe('sanitizeSessionGroups', () => {
   it('重複したセッション ID は先勝ちで 1 グループだけに残す', () => {
-    const out = sanitizeTermGroups({
+    const out = sanitizeSessionGroups({
       type: 'split',
       id: 's',
       dir: 'row',
       sizes: [50, 50],
       children: [
-        { type: 'leaf', id: 'A', sessions: ['t1', 't2'], activeId: 't1' },
-        { type: 'leaf', id: 'B', sessions: ['t2', 't3'], activeId: 't2' },
+        { type: 'leaf', id: 'A', tabs: ['t1', 't2'], activeKey: 't1' },
+        { type: 'leaf', id: 'B', tabs: ['t2', 't3'], activeKey: 't2' },
       ],
     });
     expect(out).not.toBeNull();
     expect(sessionsOf(out!, 'A')).toEqual(['t1', 't2']);
     expect(sessionsOf(out!, 'B')).toEqual(['t3']);
-    // activeId が消えたら生き残りの末尾へ寄せる
+    // activeKey が消えたら生き残りの末尾へ寄せる
     expect(activeOf(out!, 'B')).toBe('t3');
   });
 
+  it('旧形式 (sessions / activeId — ターミナル専用だった頃の保存データ) も読める', () => {
+    const out = sanitizeSessionGroups({
+      type: 'split',
+      id: 's',
+      dir: 'row',
+      sizes: [30, 70],
+      children: [
+        { type: 'leaf', id: 'A', sessions: ['t1', 't2'], activeId: 't1' },
+        { type: 'leaf', id: 'B', sessions: ['t3'], activeId: 't3' },
+      ],
+    }) as SessionGroupSplit;
+    expect(sessionsOf(out, 'A')).toEqual(['t1', 't2']);
+    expect(activeOf(out, 'A')).toBe('t1');
+    expect(sessionsOf(out, 'B')).toEqual(['t3']);
+    expect(out.sizes).toEqual([30, 70]);
+    // 読んだ結果は新形式だけを持つ (旧フィールドを引きずらない)
+    expect(Object.keys(allSessionGroups(out)[0]).sort()).toEqual(['activeKey', 'id', 'tabs', 'type']);
+  });
+
+  it('新旧両方のフィールドがあれば新形式を採る', () => {
+    const out = sanitizeSessionGroups({ type: 'leaf', id: 'A', tabs: ['n1'], activeKey: 'n1', sessions: ['o1'], activeId: 'o1' });
+    expect(sessionsOf(out!, 'A')).toEqual(['n1']);
+    expect(activeOf(out!, 'A')).toBe('n1');
+  });
+
   it('id の重複は再生成する', () => {
-    const out = sanitizeTermGroups({
+    const out = sanitizeSessionGroups({
       type: 'split',
       id: 'A',
       dir: 'row',
       sizes: [50, 50],
       children: [
-        { type: 'leaf', id: 'A', sessions: ['t1'], activeId: 't1' },
-        { type: 'leaf', id: 'A', sessions: ['t2'], activeId: 't2' },
+        { type: 'leaf', id: 'A', tabs: ['t1'], activeKey: 't1' },
+        { type: 'leaf', id: 'A', tabs: ['t2'], activeKey: 't2' },
       ],
     });
     expect(out).not.toBeNull();
@@ -229,22 +254,22 @@ describe('sanitizeTermGroups', () => {
   });
 
   it('壊れた sizes は等分へ戻す', () => {
-    const out = sanitizeTermGroups({
+    const out = sanitizeSessionGroups({
       type: 'split',
       id: 's',
       dir: 'column',
       sizes: ['x', 3],
       children: [
-        { type: 'leaf', id: 'A', sessions: ['t1'] },
-        { type: 'leaf', id: 'B', sessions: ['t2'] },
+        { type: 'leaf', id: 'A', tabs: ['t1'] },
+        { type: 'leaf', id: 'B', tabs: ['t2'] },
       ],
-    }) as TermGroupSplit;
+    }) as SessionGroupSplit;
     expect(out.sizes).toEqual([50, 50]);
   });
 
   it('leaf でも split でもない値は null', () => {
-    expect(sanitizeTermGroups(null)).toBeNull();
-    expect(sanitizeTermGroups({ type: 'nope' })).toBeNull();
-    expect(sanitizeTermGroups({ type: 'split', id: 's', dir: 'row', children: [] })).toBeNull();
+    expect(sanitizeSessionGroups(null)).toBeNull();
+    expect(sanitizeSessionGroups({ type: 'nope' })).toBeNull();
+    expect(sanitizeSessionGroups({ type: 'split', id: 's', dir: 'row', children: [] })).toBeNull();
   });
 });

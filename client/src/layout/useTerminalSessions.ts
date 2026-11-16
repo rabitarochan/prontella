@@ -85,6 +85,9 @@ export function useTerminalSessions(cwd: string) {
   const create = useCallback(
     async (run?: string, place?: (session: TerminalSession) => void) => {
       const session = await api.createTerminal(cwd, run);
+      // 種類を先に記録する (createAgent と同じ)。place でタイルに入った id が、一覧に
+      // 載るまでの間「種類不明」になり、どのパネルにも出ない瞬間を作らないため
+      recordSessionKinds([session]);
       // Let the caller claim the session (e.g. assign it to a tile) before the
       // reload publishes it — otherwise the layout adoption rule could grab it.
       place?.(session);

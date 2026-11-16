@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TerminalSession } from '../types';
-import { allTermGroups, makeTermGroup, type TermGroupNode } from './termGroups';
+import { allSessionGroups, makeSessionGroup, type SessionGroupNode } from './sessionGroups';
 import {
   initialMonitorTermState,
   monitorGroupFor,
@@ -79,7 +79,7 @@ describe('initialMonitorTermState', () => {
     expect(root.type).toBe('split');
     if (root.type !== 'split') return;
     expect(root.dir).toBe('row');
-    expect(root.children.map((c) => (c.type === 'leaf' ? c.sessions : null))).toEqual([['a1', 'a2'], ['b1'], ['c1']]);
+    expect(root.children.map((c) => (c.type === 'leaf' ? c.tabs : null))).toEqual([['a1', 'a2'], ['b1'], ['c1']]);
     expect(root.sizes.reduce((s, x) => s + x, 0)).toBeCloseTo(100, 6);
     expect(st!.activeGroupId).toBe(root.children[0].id);
   });
@@ -87,7 +87,7 @@ describe('initialMonitorTermState', () => {
   it('collapses to a single group for one worktree', () => {
     const st = initialMonitorTermState([entry('a1', 'A'), entry('a2', 'A')]);
     expect(st!.groups.type).toBe('leaf');
-    if (st!.groups.type === 'leaf') expect(st!.groups.activeId).toBe('a1');
+    if (st!.groups.type === 'leaf') expect(st!.groups.activeKey).toBe('a1');
   });
 
   it('lays out more than 3 worktrees as a grid of rows', () => {
@@ -97,15 +97,15 @@ describe('initialMonitorTermState', () => {
     if (root.type !== 'split') return;
     expect(root.dir).toBe('column');
     expect(root.children).toHaveLength(2); // cols = ceil(sqrt(5)) = 3 → rows: [A,B,C], [D,E]
-    expect(allTermGroups(root).map((g) => g.sessions[0])).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(allSessionGroups(root).map((g) => g.tabs[0])).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 });
 
 describe('monitorGroupFor', () => {
   it('returns the group holding a session of the same worktree', () => {
-    const A = makeTermGroup(['a1'], 'a1');
-    const B = makeTermGroup(['b1'], 'b1');
-    const root: TermGroupNode = { type: 'split', id: 'S', dir: 'row', sizes: [50, 50], children: [A, B] };
+    const A = makeSessionGroup(['a1'], 'a1');
+    const B = makeSessionGroup(['b1'], 'b1');
+    const root: SessionGroupNode = { type: 'split', id: 'S', dir: 'row', sizes: [50, 50], children: [A, B] };
     const live = new Map([
       ['a1', session({ id: 'a1', cwd: 'C:\\A' })],
       ['b1', session({ id: 'b1', cwd: 'C:\\B' })],

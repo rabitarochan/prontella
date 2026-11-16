@@ -16,13 +16,14 @@ import type { MutableRefObject } from 'react';
 import { toggleBreakpointAt } from '../../debug/decorations';
 import { tabKey } from '../../editorState';
 import { useT } from '../../i18n';
-import { zoneFromPoint, type DropZone } from '../../layout/dropZones';
-import { useEditorTabDnd, type EditorTabDrag } from '../../layout/editorTabDnd';
+import type { DropZone } from '../../layout/dropZones';
+import type { TabDrag } from '../../layout/tabDnd';
 import { monacoThemeName } from '../../theme/monacoTheme';
 import { useTheme } from '../../theme/themeStore';
 import MarkdownPreview from '../MarkdownPreview';
+import TabDropOverlay from '../tabs/TabDropOverlay';
 import type { EditorGroup, GroupNode } from './editorGroups';
-import EditorTabsBar from './EditorTabsBar';
+import EditorTabsBar, { acceptsFileTab } from './EditorTabsBar';
 import { EDITOR_OPTIONS } from './monacoSave';
 import type { FileEntry, MonacoEditor } from './useFileEntries';
 
@@ -89,8 +90,8 @@ export interface PaneShared {
   groupCount: number;
   focusGroup: (groupId: string) => void;
   /** タブ DnD の解決 (同一 leaf: 並べ替え/移動/分割。別 leaf: 転送)。 */
-  dropOnTabStrip: (dstGroupId: string, index: number, drag: EditorTabDrag) => void;
-  dropOnEditorZone: (dstGroupId: string, zone: DropZone, drag: EditorTabDrag) => void;
+  dropOnTabStrip: (dstGroupId: string, index: number, drag: TabDrag) => void;
+  dropOnEditorZone: (dstGroupId: string, zone: DropZone, drag: TabDrag) => void;
 }
 
 export default function EditorGroupPane({
@@ -306,13 +307,6 @@ export default function EditorGroupPane({
     if (key) sharedRef.current.setDraft(key, value ?? '');
   };
 
-  // タブ DnD: ドラッグ中は本文全面をオーバーレイで覆い、5 ゾーン
-  // (上下左右 = 分割挿入 / 中央 = このグループへ移動) のインジケーターを出す。
-  // 全面で dragover を受けるので Monaco がイベントを奪うことはない (TilePane と同じ)。
-  const drag = useEditorTabDnd((s) => s.drag);
-  const dndEnd = useEditorTabDnd((s) => s.end);
-  const [dropZone, setDropZone] = useState<DropZone | null>(null);
-
   const active = group.activeKey ? (entries[group.activeKey] ?? null) : null;
   // ディスク突き合わせは通常 10〜30ms で終わるので、そのままオーバーレイを出すと
   // ウィンドウを切り替えるたびにチラつく。遅いときだけ見せる。
@@ -343,30 +337,12 @@ export default function EditorGroupPane({
         />
       )}
       <div className="editor-group-body">
-        {drag !== null && (
-          <div
-            className="editor-drop-overlay"
-            onDragOver={(e) => {
-              e.preventDefault();
-              e.dataTransfer.dropEffect = 'move';
-              const z = zoneFromPoint(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
-              setDropZone((prev) => (prev === z ? prev : z));
-            }}
-            onDragLeave={() => setDropZone(null)}
-            onDrop={(e) => {
-              e.preventDefault();
-              const d = drag;
-              const zone =
-                dropZone ??
-                zoneFromPoint(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
-              setDropZone(null);
-              dndEnd();
-              if (d) sharedRef.current.dropOnEditorZone(groupRef.current.id, zone, d);
-            }}
-          >
-            {dropZone && <div className={`tile-drop-indicator zone-${dropZone}`} />}
-          </div>
-        )}
+        {/* タブ DnD: ドラッグ中は本文全面を 5 ゾーン (上下左右 = 分割挿入 / 中央 = この
+            グループへ移動) のオーバーレイで覆う。Monaco がイベントを奪うことはない */}
+        <TabDropOverlay
+          accepts={acceptsFileTab}
+          onDropZone={(zone, d) => sharedRef.current.dropOnEditorZone(groupRef.current.id, zone, d)}
+        />
         {renderBody(active)}
       </div>
     </section>

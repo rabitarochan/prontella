@@ -411,7 +411,7 @@ export const EDITOR_STATE_STORAGE_PREFIX = 'prontella.editorState.';
 // layout/useTileLayout.ts のレイアウト永続化キー。依存方向を一方向に保つため
 // (useTileLayout.ts → editorState.ts)、定数の定義はこちらに置く。
 export const TILE_LAYOUT_STORAGE_PREFIX = 'prontella.tileLayout.';
-// layout/termState.ts のターミナルグループ永続化キー。TILE_LAYOUT_STORAGE_PREFIX と
+// layout/sessionGroupsState.ts のセッショングループ (ターミナル / エージェント) 永続化キー。TILE_LAYOUT_STORAGE_PREFIX と
 // 同じ理由でこちらに置く (layout/* → editorState.ts の一方向依存を保つため)。
 export const TERM_STATE_STORAGE_PREFIX = 'prontella.termState.';
 // ChangesTab のコミットメッセージ下書き。worktree 単位 (repo 単位ではない — worktree ごとに

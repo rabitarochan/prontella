@@ -46,7 +46,7 @@ import { useAutoReveal } from '../layout/autoRevealStore';
 import { PANE_DEFAULT_PCT, paneSplitSizes } from '../layout/paneWidths';
 import { usePaneWidths } from '../layout/paneWidthStore';
 import type { DropZone } from '../layout/dropZones';
-import type { EditorTabDrag } from '../layout/editorTabDnd';
+import type { TabDrag } from '../layout/tabDnd';
 import {
   activateTab,
   allGroups,
@@ -458,7 +458,7 @@ export default function FilesTab({
   );
 
   /** DnD 中のタブが reveal 待ちなら破棄する (移動先で誤ジャンプしないように)。 */
-  const cancelPendingRevealFor = (drag: EditorTabDrag) => {
+  const cancelPendingRevealFor = (drag: TabDrag) => {
     const p = pendingRevealRef.current;
     if (p && tabKey('editor', p.path) === drag.key) pendingRevealRef.current = null;
   };
@@ -569,7 +569,7 @@ export default function FilesTab({
 
   /** target 側から source を駆動する共通フロー。 */
   const acceptCrossLeafDrop = useCallback(
-    (drag: EditorTabDrag, target: ImportTarget) => {
+    (drag: TabDrag, target: ImportTarget) => {
       const src = getTransferHandle(drag.sourceLeafId);
       if (!src) return;
       const payload = src.exportTab(drag.key);
@@ -591,7 +591,7 @@ export default function FilesTab({
    *  index はドラッグ元タブ込みの並びに対する挿入位置 (同一グループ内で元位置より
    *  右へ挿すときは 1 詰める)。ドロップしたタブは VS Code 同様アクティブになる。 */
   const dropOnTabStrip = useCallback(
-    (dstGroupId: string, index: number, drag: EditorTabDrag) => {
+    (dstGroupId: string, index: number, drag: TabDrag) => {
       if (drag.sourceLeafId !== leafIdRef.current) {
         acceptCrossLeafDrop(drag, { groupId: dstGroupId, index });
         return;
@@ -620,7 +620,7 @@ export default function FilesTab({
 
   /** 本文 5 ゾーンへのドロップ: 中央 = グループへ移動、上下左右 = その方向へ分割作成。 */
   const dropOnEditorZone = useCallback(
-    (dstGroupId: string, zone: DropZone, drag: EditorTabDrag) => {
+    (dstGroupId: string, zone: DropZone, drag: TabDrag) => {
       if (drag.sourceLeafId !== leafIdRef.current) {
         acceptCrossLeafDrop(
           drag,

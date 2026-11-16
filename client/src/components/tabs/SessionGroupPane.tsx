@@ -1,0 +1,115 @@
+// 1 セッショングループ = タブ列 + 本文 (コンテンツ host の受け皿) + フッター。
+// ターミナル / エージェントのどちらのパネルでも同じもの — 中身が xterm なのか
+// チャットなのかは知らない。
+//
+// 本文は「自分のグループが持つ全セッションの host div を appendChild する」だけ。
+// host は SessionTabsPanel が id ごとに 1 つだけ作る安定 DOM ノードで、その中身は
+// createPortal されたコンテンツ。グループ間の移動もタイルの分割も appendChild に
+// よる DOM の移動になるので、コンテンツは remount されない (= WebSocket も
+// スクロールバックも入力中の下書きも無傷)。TileGrid.tsx / TilePane.adoptHost と同じ
+// パターン (pj-client-ui-state §14)。
+
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import type { DropZone } from '../../layout/dropZones';
+import type { SessionGroup } from '../../layout/sessionGroups';
+import type { TabDrag, TabScope } from '../../layout/tabDnd';
+import TabDropOverlay from './TabDropOverlay';
+import TabStrip, { type TabStripItem } from './TabStrip';
+
+export interface SessionGroupCallbacks {
+  onActivate: (sessionId: string) => void;
+  onCloseTab: (sessionId: string) => void;
+  /** ストリップへのドロップ。index はドラッグ元タブ込みの並びに対する挿入位置。 */
+  onDropTab: (index: number, drag: TabDrag) => void;
+  /** 本文 5 ゾーンへのドロップ (中央 = 移動、上下左右 = その方向へ分割作成)。 */
+  onDropZone: (zone: DropZone, drag: TabDrag) => void;
+  onFocusGroup: () => void;
+}
+
+export default function SessionGroupPane({
+  scope,
+  group,
+  leafId,
+  items,
+  isActiveGroup,
+  hostFor,
+  emptyContent,
+  actions,
+  footer,
+  callbacks,
+}: {
+  scope: TabScope;
+  group: SessionGroup;
+  leafId: string;
+  /** group.tabs と同じ並びのタブ表示。 */
+  items: TabStripItem[];
+  isActiveGroup: boolean;
+  /** セッション id → 安定 host div (SessionTabsPanel が所有)。 */
+  hostFor: (sessionId: string) => HTMLDivElement;
+  /** タブが 1 枚も無いグループの本文 (接続中 / 新規作成の案内)。 */
+  emptyContent: ReactNode;
+  /** タブ列の右端のボタン群。 */
+  actions: ReactNode;
+  /** 本文の下に出す帯 (ターミナルのアクティビティバー等)。 */
+  footer?: ReactNode;
+  callbacks: SessionGroupCallbacks;
+}) {
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  // このグループが持つ host を本文へ取り込み、アクティブなタブの host だけを見せる。
+  //
+  // appendChild は同じ親の下でも一度切り離して挿し直すため、フォーカスと選択が
+  // 黙って落ちる — 親が既に自分なら触らない冪等ガードが必須 (TilePane.adoptHost と
+  // 同じ理由)。
+  //
+  // host は全面に重なる (position:absolute; inset:0) ので、非アクティブな host を
+  // 残すと **中身が display:none でも箱だけが上に被さり**、下のアクティブなタブへの
+  // クリックを吸う。host ごと hidden にして当たり判定からも外す。
+  //
+  // layout effect にしているのは、描画より前に済ませるため。passive effect だと、
+  // クリック以外の契機 (タブを閉じて隣がアクティブになる等) でアクティブが替わったとき、
+  // 「前のタブは消えたが次の host はまだ hidden」の 1 フレームが空白で描かれうる。
+  const tabsKey = group.tabs.join(',');
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    for (const id of group.tabs) {
+      const host = hostFor(id);
+      if (host.parentElement !== body) body.appendChild(host);
+      const hidden = id !== group.activeKey;
+      if (host.hidden !== hidden) host.hidden = hidden;
+    }
+    // 他グループへ移った host は、移動先の同じ effect が appendChild で
+    // 引き取る (appendChild は元の親から自動で外す) ので後始末は不要。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabsKey, group.activeKey, hostFor]);
+
+  // 別タイルからのドラッグは受けない (所有権の移転になるためスコープ外)
+  const accepts = (drag: TabDrag) => drag.scope === scope && drag.sourceLeafId === leafId;
+
+  return (
+    <section
+      className={`term-group ${isActiveGroup ? 'active' : ''}`}
+      onMouseDownCapture={callbacks.onFocusGroup}
+    >
+      <TabStrip
+        scope={scope}
+        leafId={leafId}
+        groupId={group.id}
+        items={items}
+        activeKey={group.activeKey}
+        accepts={accepts}
+        onActivate={callbacks.onActivate}
+        onClose={callbacks.onCloseTab}
+        onDropTab={callbacks.onDropTab}
+      >
+        {actions}
+      </TabStrip>
+      <div className="term-group-body" ref={bodyRef}>
+        {group.tabs.length === 0 && <div className="term-empty">{emptyContent}</div>}
+        <TabDropOverlay accepts={accepts} onDropZone={callbacks.onDropZone} />
+      </div>
+      {footer}
+    </section>
+  );
+}

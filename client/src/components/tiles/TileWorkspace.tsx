@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import type { ActiveRepo, TerminalSession, Worktree } from '../../types';
-import { sessionKind } from '../../layout/sessionKinds';
+import { partitionSessions } from '../../layout/sessionKinds';
 import type { LeafNode, TileView } from '../../layout/tileTree';
 import type { TileActions } from '../../layout/useTileLayout';
 import ChatPanel from '../ChatPanel';
@@ -36,6 +36,17 @@ export default function TileWorkspace({
   visitedRef.current.add(leaf.view);
   const visited = visitedRef.current;
 
+  // セッションをターミナル側とエージェント側に分ける (規則と全分岐は partitionSessions)。
+  //
+  // 一覧が届く前 (sessions === null。ページを読み込んだ直後) は種類を決められない —
+  // レジストリーも空なので、全部が 'pty' に落ちる。この分類を各パネルに追従させると、
+  // ターミナル側は SDK セッションを一度取り込んでから外すことになり (アクティブなタブが
+  // 動き、存在しない PTY へ接続しに行く)、エージェント側は復元した分割を畳んでしまう。
+  // そのため届くまでは追従を止める (`ready`)。復元済みのタブはその間も描画される。
+  const ready = sessions !== null;
+  const live = new Map((sessions ?? []).map((s) => [s.id, s]));
+  const { pty: ptyIds, sdk: sdkIds } = partitionSessions(leaf.sessions, live, ready);
+
   return (
     // TileWorkspace is rendered through TileGrid's createPortal (a React sibling of
     // TilePane, not a descendant — React's synthetic events walk the fiber return path,
@@ -60,7 +71,8 @@ export default function TileWorkspace({
             leafId={leaf.id}
             root={worktree.path}
             sessions={sessions}
-            ownedIds={leaf.sessions.filter((id) => sessionKind(id) !== 'sdk')}
+            ownedIds={ptyIds}
+            ready={ready}
             activeId={leaf.activeSession}
             visible={leaf.view === 'term'}
             onActivate={(id) => actions.setActiveSession(leaf.id, id)}
@@ -75,7 +87,7 @@ export default function TileWorkspace({
             leafId={leaf.id}
             root={worktree.path}
             sessions={sessions}
-            ownedIds={leaf.sessions.filter((id) => sessionKind(id) === 'sdk')}
+            ownedIds={sdkIds}
             activeId={leaf.activeSession}
             visible={leaf.view === 'chat'}
             onActivate={(id) => actions.setActiveSession(leaf.id, id)}
@@ -92,7 +104,7 @@ export default function TileWorkspace({
             leafId={leaf.id}
             root={worktree.path}
             sessions={sessions}
-            ownedIds={leaf.sessions.filter((id) => sessionKind(id) !== 'sdk' && sessions?.some((s) => s.id === id && s.claudeDetected))}
+            ownedIds={ptyIds.filter((id) => live.get(id)?.claudeDetected)}
             activeId={leaf.activeSession}
             visible={leaf.view === 'cli'}
             onActivate={(id) => actions.setActiveSession(leaf.id, id)}

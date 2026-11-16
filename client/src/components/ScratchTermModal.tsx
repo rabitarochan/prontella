@@ -20,7 +20,7 @@ import TermPanel from './TermPanel';
  * 消えるため (pj-client-ui-state §14)。
  */
 
-/** グループツリーの永続化キー (termState は worktree パスで引くので擬似パス)。
+/** グループツリーの永続化キー (sessionGroupsState は worktree パスで引くので擬似パス)。
  *  実パス (homeDir) を使わないのは、パス取得前でも復元できるようにするため。 */
 export const SCRATCH_TERM_ROOT = '__scratch__';
 export const SCRATCH_LEAF_ID = 'scratch';

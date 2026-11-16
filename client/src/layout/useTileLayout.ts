@@ -6,6 +6,7 @@ import { reportTileCount } from '../metrics/core';
 import { pruneSessionGroupsState } from './sessionGroupsState';
 import {
   adoptSessions,
+  appendPaneSession,
   appendSession,
   createDefaultLayout,
   equalize as equalizeTree,
@@ -15,17 +16,24 @@ import {
   makeLeaf,
   maximizeLeaf,
   moveLeaf,
+  moveSessionTo,
   normalize,
+  paneIds,
   pruneSessions,
   removeLeaf,
+  removePaneSession,
   removeSession,
   restoreAll,
   sanitize,
+  setPaneOpen as setPaneOpenIn,
+  setPaneSize,
   setSizes,
   splitLeaf,
   swapLeaves,
   toggleMinimize,
   updateLeaf,
+  type PaneSide,
+  type SessionOwner,
   type TileView,
   type TileNode,
   type WorktreeLayout,
@@ -89,6 +97,25 @@ export interface TileActions {
   equalize: () => void;
   /** Back to the default layout (escape hatch for broken layouts). */
   reset: () => void;
+
+  // ---- 右ペイン / 下ペイン (状態は layout.panes) ----
+
+  /** ペインを開く / 閉じる。閉じても中身は生かしたまま隠すだけ (セッションは殺さない)。 */
+  setPaneOpen: (side: PaneSide, open: boolean) => void;
+  togglePane: (side: PaneSide) => void;
+  /** ペインの幅 (right) / 高さ (bottom) を px で保存する。 */
+  resizePane: (side: PaneSide, size: number) => void;
+  /**
+   * セッションタブの持ち主を移す (タブのドラッグ)。タイル ⇔ ペイン、タイル ⇔ タイル、
+   * ペイン ⇔ ペインのどれも同じ操作。`cli` はペインへ移すときの見せ方 (CLI チャット画面)。
+   */
+  moveSession: (sessionId: string, target: SessionOwner, opts?: { cli?: boolean }) => void;
+  /** ペインのセッションタブを閉じる: 生きていれば殺してから所有から外す。 */
+  closePaneSession: (side: PaneSide, sessionId: string) => Promise<void>;
+  /** ペインに新しいターミナルを作る (ペインが閉じていれば開く)。 */
+  openTerminalInPane: (side: PaneSide, run?: string) => Promise<void>;
+  /** ペインに新しいエージェント (SDK チャット) を作る。resume で保存済みセッションを再開。 */
+  openChatInPane: (side: PaneSide, resume?: string) => Promise<void>;
 }
 
 export function useTileLayout(
@@ -115,8 +142,10 @@ export function useTileLayout(
     // セッショングループ状態のスライスを回収する
     const liveLeafIds = layout.root ? leaves(layout.root).map((l) => l.id) : [];
     reportTileCount(liveLeafIds.length);
-    pruneEditorState(worktreePath, liveLeafIds);
-    pruneSessionGroupsState(worktreePath, liveLeafIds);
+    // ペインも leaf と同じ id 空間でスライスを持つ (ファイルタブ / グループ分割)。
+    const liveIds = [...liveLeafIds, ...paneIds(layout)];
+    pruneEditorState(worktreePath, liveIds);
+    pruneSessionGroupsState(worktreePath, liveIds);
   }, [worktreePath, layout]);
 
   // Handlers read the latest tree through a ref so rapid successive actions
@@ -322,6 +351,62 @@ export function useTileLayout(
     setFocusedLeafId(null);
   }, []);
 
+  // ---- 右ペイン / 下ペイン ----
+  // どれも「直前の状態 → 次の状態」の純関数を setLayout へ渡す。layoutRef 経由で
+  // 計算した root を書き戻す形 (update) と違い、ペインと木を同時に書き換えても
+  // 連続操作で互いを上書きしない。
+
+  const setPaneOpen = useCallback((side: PaneSide, open: boolean) => {
+    setLayout((prev) => setPaneOpenIn(prev, side, open));
+  }, []);
+
+  const togglePane = useCallback((side: PaneSide) => {
+    setLayout((prev) => setPaneOpenIn(prev, side, !prev.panes[side].open));
+  }, []);
+
+  const resizePane = useCallback((side: PaneSide, size: number) => {
+    setLayout((prev) => setPaneSize(prev, side, size));
+  }, []);
+
+  const moveSession = useCallback(
+    (sessionId: string, target: SessionOwner, opts?: { cli?: boolean }) => {
+      setLayout((prev) => moveSessionTo(prev, sessionId, target, opts));
+      if ('leafId' in target) setFocusedLeafId(target.leafId);
+    },
+    [],
+  );
+
+  const closePaneSession = useCallback(
+    async (side: PaneSide, sessionId: string) => {
+      if (sessionsRef.current?.some((s) => s.id === sessionId)) {
+        await killSession(sessionId);
+      }
+      setLayout((prev) => removePaneSession(prev, side, sessionId));
+    },
+    [killSession],
+  );
+
+  const openTerminalInPane = useCallback(
+    async (side: PaneSide, run?: string) => {
+      setLayout((prev) => setPaneOpenIn(prev, side, true));
+      await createSession(run, (session) => {
+        // 一覧に載る前に所有を主張する (でないと養子縁組がタイルへ入れてしまう)
+        setLayout((prev) => appendPaneSession(prev, side, session.id));
+      });
+    },
+    [createSession],
+  );
+
+  const openChatInPane = useCallback(
+    async (side: PaneSide, resume?: string) => {
+      setLayout((prev) => setPaneOpenIn(prev, side, true));
+      await createAgentSession((session) => {
+        setLayout((prev) => appendPaneSession(prev, side, session.id));
+      }, resume);
+    },
+    [createAgentSession],
+  );
+
   return {
     layout,
     focusedLeafId,
@@ -339,5 +424,12 @@ export function useTileLayout(
     toggleMaximize,
     equalize,
     reset,
+    setPaneOpen,
+    togglePane,
+    resizePane,
+    moveSession,
+    closePaneSession,
+    openTerminalInPane,
+    openChatInPane,
   };
 }

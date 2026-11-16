@@ -48,9 +48,56 @@ export interface SplitNode {
 
 export type TileNode = LeafNode | SplitNode;
 
+/**
+ * 右ペイン / 下ペイン。タイルグリッドの外側に付く、開閉できる置き場で、
+ * **タイルのビューを切り替えても表示しっぱなしにしたいタブ**をここへ移す。
+ * タイルと違いビューを持たず、種類の混ざったタブ (ターミナル / エージェント /
+ * CLI チャット / ファイル) を 1 つのタブ列に並べる。
+ *
+ * ここが持つのは**セッションの所有**だけ (leaf.sessions と同じ役割)。タブの並び・
+ * 分割はペインのグループツリー (sessionGroupsState のスロット)、ファイルタブは
+ * ペインのファイル状態 (editorState のスライス) が持つ — どちらも `id` がキー。
+ */
+export type PaneSide = 'right' | 'bottom';
+
+export const PANE_SIDES: readonly PaneSide[] = ['right', 'bottom'];
+
+export interface PaneState {
+  /**
+   * leaf.id と同じ空間の id。Monaco のモデル URI・タブ転送レジストリー・永続化
+   * スロットのキーになる。固定文字列にしないのは、複数の worktree を同時に開いたとき
+   * (将来) にこれらのキーが worktree 間で衝突しないようにするため。
+   */
+  id: string;
+  /** 開いているか。閉じても中身 (PTY・会話・未保存の編集) は生かしたまま隠すだけ。 */
+  open: boolean;
+  /** 開いているときの幅 (right) / 高さ (bottom)。px。 */
+  size: number;
+  /** 所有するセッション id。 */
+  sessions: string[];
+  /** sessions のうち、CLI チャット画面で見せる PTY の id (それ以外の PTY は TUI で見せる)。 */
+  cliViews: string[];
+}
+
+export type Panes = Record<PaneSide, PaneState>;
+
+export const PANE_DEFAULT_SIZE: Record<PaneSide, number> = { right: 420, bottom: 280 };
+export const PANE_MIN_SIZE = 160;
+/** 保存値の上限。実際の上限は描画側がコンテナの実寸に合わせて決める。 */
+export const PANE_MAX_SIZE = 4000;
+
+export function makePane(side: PaneSide): PaneState {
+  return { id: newId(), open: false, size: PANE_DEFAULT_SIZE[side], sessions: [], cliViews: [] };
+}
+
+export function defaultPanes(): Panes {
+  return { right: makePane('right'), bottom: makePane('bottom') };
+}
+
 export interface WorktreeLayout {
   version: 2;
   root: TileNode | null;
+  panes: Panes;
 }
 
 export function makeLeaf(view: TileView): LeafNode {
@@ -68,6 +115,7 @@ export function createDefaultLayout(): WorktreeLayout {
       sizes: [62, 38],
       children: [makeLeaf('files'), makeLeaf('term')],
     },
+    panes: defaultPanes(),
   };
 }
 
@@ -200,7 +248,12 @@ export function adoptSessions(
   preferLeafId: string | null,
 ): WorktreeLayout {
   const all = leaves(layout.root);
-  const owned = new Set(all.flatMap((l) => l.sessions));
+  // ペインが所有するセッションも「置き場が決まっている」。数えないと、ペインへ移した
+  // セッションを次のポーリングでタイルへ引き戻してしまう。
+  const owned = new Set([
+    ...all.flatMap((l) => l.sessions),
+    ...PANE_SIDES.flatMap((side) => layout.panes[side].sessions),
+  ]);
   const unplaced = sessions.filter((s) => !owned.has(s.id));
   if (unplaced.length === 0) return layout;
 
@@ -248,15 +301,132 @@ export function pruneSessions(layout: WorktreeLayout, liveIds: string[]): Worktr
     return { ...node, children: node.children.map(rec) };
   };
   const root = layout.root ? rec(layout.root) : null;
-  return changed ? { ...layout, root } : layout;
+  const panes = { ...layout.panes };
+  for (const side of PANE_SIDES) {
+    const pane = panes[side];
+    const sessions = pane.sessions.filter((s) => live.has(s));
+    if (sessions.length === pane.sessions.length) continue;
+    changed = true;
+    panes[side] = { ...pane, sessions, cliViews: pane.cliViews.filter((s) => live.has(s)) };
+  }
+  return changed ? { ...layout, root, panes } : layout;
+}
+
+// --- ペイン / セッションの所有 ---------------------------------------------
+
+/** セッションの持ち主: タイル (leaf) かペイン。 */
+export type SessionOwner = { leafId: string } | { pane: PaneSide };
+
+export function ownerOfSession(layout: WorktreeLayout, sessionId: string): SessionOwner | null {
+  const leaf = leaves(layout.root).find((l) => l.sessions.includes(sessionId));
+  if (leaf) return { leafId: leaf.id };
+  const side = PANE_SIDES.find((s) => layout.panes[s].sessions.includes(sessionId));
+  return side ? { pane: side } : null;
+}
+
+function sameOwner(a: SessionOwner | null, b: SessionOwner): boolean {
+  if (!a) return false;
+  if ('leafId' in a) return 'leafId' in b && a.leafId === b.leafId;
+  return 'pane' in b && a.pane === b.pane;
+}
+
+function updatePane(
+  layout: WorktreeLayout,
+  side: PaneSide,
+  patch: (pane: PaneState) => PaneState,
+): WorktreeLayout {
+  const next = patch(layout.panes[side]);
+  return next === layout.panes[side] ? layout : { ...layout, panes: { ...layout.panes, [side]: next } };
+}
+
+/** ペインの所有にセッションを足す。`cli` = CLI チャット画面で見せる PTY。 */
+export function appendPaneSession(
+  layout: WorktreeLayout,
+  side: PaneSide,
+  sessionId: string,
+  cli = false,
+): WorktreeLayout {
+  return updatePane(layout, side, (pane) => {
+    const has = pane.sessions.includes(sessionId);
+    const hasCli = pane.cliViews.includes(sessionId);
+    if (has && hasCli === cli) return pane;
+    return {
+      ...pane,
+      sessions: has ? pane.sessions : [...pane.sessions, sessionId],
+      cliViews: cli
+        ? hasCli
+          ? pane.cliViews
+          : [...pane.cliViews, sessionId]
+        : pane.cliViews.filter((s) => s !== sessionId),
+    };
+  });
+}
+
+export function removePaneSession(layout: WorktreeLayout, side: PaneSide, sessionId: string): WorktreeLayout {
+  return updatePane(layout, side, (pane) =>
+    pane.sessions.includes(sessionId)
+      ? {
+          ...pane,
+          sessions: pane.sessions.filter((s) => s !== sessionId),
+          cliViews: pane.cliViews.filter((s) => s !== sessionId),
+        }
+      : pane,
+  );
+}
+
+/**
+ * セッションの所有を `target` へ移す (タブのドラッグ)。元の持ち主からは外れる —
+ * 1 セッションの持ち主は常に 1 つ。持ち主がいないセッションはそのまま `target` に入る。
+ *
+ * 何も変わらないとき (既に target が持っている / 行き先の leaf が無い) は同じ参照を返す。
+ * `cli` はペインへ移すときだけ意味を持つ (タイルではビューが見せ方を決める)。
+ */
+export function moveSessionTo(
+  layout: WorktreeLayout,
+  sessionId: string,
+  target: SessionOwner,
+  opts: { cli?: boolean } = {},
+): WorktreeLayout {
+  const from = ownerOfSession(layout, sessionId);
+  if (sameOwner(from, target)) return layout;
+  if ('leafId' in target && !findLeaf(layout.root, target.leafId)) return layout;
+
+  let out = layout;
+  if (from && 'leafId' in from && out.root) {
+    out = { ...out, root: removeSession(out.root, from.leafId, sessionId) };
+  } else if (from && 'pane' in from) {
+    out = removePaneSession(out, from.pane, sessionId);
+  }
+  if ('leafId' in target) {
+    return out.root ? { ...out, root: appendSession(out.root, target.leafId, sessionId) } : out;
+  }
+  return appendPaneSession(out, target.pane, sessionId, opts.cli ?? false);
+}
+
+export function setPaneOpen(layout: WorktreeLayout, side: PaneSide, open: boolean): WorktreeLayout {
+  return updatePane(layout, side, (pane) => (pane.open === open ? pane : { ...pane, open }));
+}
+
+export function clampPaneSize(size: number): number {
+  if (!Number.isFinite(size)) return PANE_MIN_SIZE;
+  return Math.min(PANE_MAX_SIZE, Math.max(PANE_MIN_SIZE, Math.round(size)));
+}
+
+export function setPaneSize(layout: WorktreeLayout, side: PaneSide, size: number): WorktreeLayout {
+  const next = clampPaneSize(size);
+  return updatePane(layout, side, (pane) => (pane.size === next ? pane : { ...pane, size: next }));
+}
+
+/** ペインの id (leaf id と同じ空間。永続化スライスの生存判定に使う)。 */
+export function paneIds(layout: WorktreeLayout): string[] {
+  return PANE_SIDES.map((side) => layout.panes[side].id);
 }
 
 /** Defensive validation for layouts loaded from localStorage. */
 export function sanitize(value: unknown): WorktreeLayout | null {
   if (typeof value !== 'object' || value === null) return null;
-  const v = value as { version?: unknown; root?: unknown };
+  const v = value as { version?: unknown; root?: unknown; panes?: unknown };
   if (v.version !== 2) return null;
-  if (v.root === null) return { version: 2, root: null };
 
   const seenIds = new Set<string>();
   const seenSessions = new Set<string>();
@@ -318,9 +488,45 @@ export function sanitize(value: unknown): WorktreeLayout | null {
     return null;
   };
 
-  const root = sanitizeNode(v.root);
-  if (!root) return null;
-  return { version: 2, root: normalize(root) };
+  // ペインは leaf のあとに検証する: 同じセッションを両方が持っていたら leaf が勝つ。
+  // panes が無い保存データ (ペイン導入前) は既定値で補う。
+  const sanitizePane = (side: PaneSide, raw: unknown): PaneState => {
+    const p = (typeof raw === 'object' && raw !== null ? raw : {}) as {
+      id?: unknown;
+      open?: unknown;
+      size?: unknown;
+      sessions?: unknown;
+      cliViews?: unknown;
+    };
+    const sessions = (Array.isArray(p.sessions) ? p.sessions : []).filter((s): s is string => {
+      if (typeof s !== 'string' || s === '' || seenSessions.has(s)) return false;
+      seenSessions.add(s);
+      return true;
+    });
+    const cliViews = (Array.isArray(p.cliViews) ? p.cliViews : []).filter(
+      (s, i, arr): s is string => typeof s === 'string' && sessions.includes(s) && arr.indexOf(s) === i,
+    );
+    return {
+      id: uniqueId(p.id),
+      open: p.open === true,
+      size: typeof p.size === 'number' ? clampPaneSize(p.size) : PANE_DEFAULT_SIZE[side],
+      sessions,
+      cliViews,
+    };
+  };
+
+  let root: TileNode | null = null;
+  if (v.root !== null) {
+    const parsed = sanitizeNode(v.root);
+    if (!parsed) return null;
+    root = normalize(parsed);
+  }
+  const rawPanes = (typeof v.panes === 'object' && v.panes !== null ? v.panes : {}) as Record<string, unknown>;
+  const panes: Panes = {
+    right: sanitizePane('right', rawPanes.right),
+    bottom: sanitizePane('bottom', rawPanes.bottom),
+  };
+  return { version: 2, root, panes };
 }
 
 // --- 最小化 / 最大化 / 均等割り ------------------------------------------

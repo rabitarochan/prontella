@@ -8,7 +8,8 @@ description: >
   要る機能の検証の切り分けまで。加えて Query の options で叩いて初めて分かった型
   (hooks の SessionStart は SDK で発火しない / allowedTools は canUseTool を影にする /
   createSdkMcpServer の alwaysLoad / 許可要求のグローバル配信)、最初のターンより前に
-  model / effort / 許可モードを知る方法 (getSettings / permissionMode / system/status)。
+  model / effort / 許可モードを知る方法 (getSettings / permissionMode / system/status)、
+  会話の圧縮 (compaction / /compact / compact_boundary / status 'compacting') の追い方。
   @anthropic-ai/claude-agent-sdk / query() / Query / usage / rate limit / 使用量 /
   supportedModels / supportedCommands / control request / sdk.d.ts / options.hooks /
   UserPromptSubmit / mcpServers / createSdkMcpServer / canUseTool / allowedTools /
@@ -200,3 +201,32 @@ null のままになる (2026-11-16、SDK 0.3.322 / CLI 2.1.322 で実測)。
   ('Fable 5.2') だが他の行では散文で、モデル名が入る契約が無い (`client/src/chatModel.ts`)
 - **未測定**: 実ターン後の `modelChoice` の追従 (`[1m]` つきの行などで応答の model と表記がずれないか)、
   auto モードが使えないアカウントで `permissionMode: 'auto'` を渡したときの挙動
+
+## 9. 会話の圧縮 (compaction) はストリームのメッセージで追う
+
+圧縮は CLI が自前で行う (自動 / 待機中 / `/compact`)。deck は何もしなくても動くが、**追わないと
+画面に何も出ない** (2026-11-16、CLI 2.1.322 に `/compact` を送って実測)。
+
+- **流れる順**: `system/status {status:'compacting'}` → `system/status {status:null,
+  compact_result:'success'}` → `system/init` (出し直し) → `system/compact_boundary
+  {compact_metadata: {trigger, pre_tokens, post_tokens, duration_ms}}` → 要約入りの user
+  (`isSynthetic: true`) → `<local-command-stdout>` / `<command-name>` の user → `result`。
+  **最後に `result` が来るので状態は待機へ戻る** — PTY の hook 経路では手動 `/compact` が Stop を出さず
+  PostCompact だけが解除信号になる ([[pj-agent-status-detect]])。同じ操作でも経路で終わり方が違う
+- **`status` は圧縮以外でも流れる**: ターンの開始時に `'requesting'`、`setPermissionMode` の後に
+  `permissionMode` つき。「圧縮中」は **`'compacting'` のときだけ**立て、それ以外の status で降ろす。
+  終了通知の取りこぼしに備えて `compact_boundary` と `result` でも降ろす
+- **会話が空のとき**: `compact_result:'failed'` + `compact_error`、`compact_boundary` は出ない。同じ文言が
+  `model: '<synthetic>'` の assistant として流れ、そのまま表示される。**自前の失敗表示を足すと二重になる**
+- **要約の user メッセージは指示として出さない**。`isSynthetic` で落ちる (`'<'` 始まりの 2 件も同じ)
+- **コンテキスト表示は `post_tokens` で即座に下げる**。応答の usage だけで更新していると、次の応答まで
+  圧縮前の値が残る。`compact_metadata` は型にある鍵だけ読む (`cumulative_dropped_tokens` は型に無い)。
+  CLI のトランスクリプトには同じ中身が camelCase で書かれる (`type:'system'` /
+  `subtype:'compact_boundary'` / `compactMetadata`) ので、CLI ビューも同じ変換を通す (`compactEvent`)
+- **検証**: `/compact` は要約のためにモデルを呼ぶ (§5 のローカルコマンドと違いトークンを使う)。
+  haiku + effort low で「1 ターン + `/compact`」が最小。描画は、生きたセッションの `/ws/agent` ソケットへ
+  実測した形のメッセージを `dispatchEvent(new MessageEvent('message', …))` で流し込めば、資格情報の無い
+  隔離環境でも測れる (`liveSocket` は `ws.onmessage` で受ける)。`/m` は ChatView を単独で出すので、
+  タイルやサイドバーを操作せずに ChatView の描画だけを測る最短の入口になる
+- **未測定**: 自動の圧縮 (`autoCompactWindow` の下限が 10 万トークンで安く起こせない。手動と同じ種類の
+  メッセージで届く前提)、自動の圧縮が失敗したときの表示、待機中の圧縮の最中に指示を送ったとき

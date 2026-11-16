@@ -2668,8 +2668,9 @@ button.statusbar-item:hover:not(:disabled) {
   min-height: 0;
   background: var(--terminal-bg);
 }
-/* セッションごとの安定ホスト。中身は createPortal された XTermView で、
-   表示/非表示は XTermView 側の .xterm-host が持つ */
+/* セッションごとの安定ホスト。中身は createPortal されたコンテンツ (XTermView / ChatView)。
+   全面に重なるので、非アクティブなタブの host は SessionGroupPane が hidden 属性で
+   箱ごと外す (中身側の display:none だけでは空の箱がクリックを吸う) */
 .term-host {
   position: absolute;
   inset: 0;
@@ -2834,10 +2835,12 @@ button.statusbar-item:hover:not(:disabled) {
 
 /* ---- agent panel (Agent SDK セッション — VS Code 拡張風トランスクリプト) ---- */
 
-.chat-body {
-  flex: 1;
-  min-height: 0;
-  position: relative;
+/* エージェント / CLI ビューのタブの層はターミナルと同じ SessionTabsPanel (.term-*)。
+   本文の地色だけチャット用に替える */
+.session-panel-chat .term-body,
+.session-panel-chat .term-group-body,
+.session-panel-cli .term-body,
+.session-panel-cli .term-group-body {
   background: var(--bg);
 }
 .chat-view {
@@ -3497,6 +3500,26 @@ button.statusbar-item:hover:not(:disabled) {
   border-color: var(--primary-dim);
 }
 .chat-resume-discard {
+  color: var(--fg-dim);
+}
+/* 空状態では件数が増えても案内ボタンを押し出さない */
+.term-empty .chat-resume-list {
+  max-height: 55%;
+  overflow-y: auto;
+}
+/* タブ列の「以前のセッション」メニュー (中身は同じ再開リスト) */
+.chat-history-menu {
+  width: min(520px, 90vw);
+  padding: 8px;
+}
+.chat-history-menu .chat-resume-list {
+  margin-top: 0;
+  max-width: none;
+  width: 100%;
+}
+.chat-history-empty {
+  padding: 6px 8px;
+  font-size: 12px;
   color: var(--fg-dim);
 }
 

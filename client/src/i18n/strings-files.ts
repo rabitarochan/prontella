@@ -262,7 +262,7 @@ export const FILES_STRINGS = {
     en: 'Other (free text)',
   },
   'chat.removeImage': { ja: '画像を削除', en: 'Remove image' },
-  'chat.resumeListTitle': { ja: '保存されたセッション', en: 'Saved sessions' },
+  'chat.resumeListTitle': { ja: '以前のセッション', en: 'Previous sessions' },
   'chat.resume': { ja: '再開する', en: 'Resume' },
   'chat.discardRecord': { ja: '破棄', en: 'Discard' },
   'chat.permissionTitle': { ja: 'ツール実行の許可: {tool}', en: 'Tool permission: {tool}' },
@@ -277,7 +277,21 @@ export const FILES_STRINGS = {
   'chat.sessionEndedTitle': { ja: 'セッションは終了しました', en: 'Session has ended' },
   'chat.closeChatTitle': { ja: 'セッションを終了', en: 'Close session' },
   'chat.closeChatMessage': { ja: 'このエージェントセッションを終了しますか?', en: 'Close this agent session?' },
+  'chat.closeChatMessageResumable': {
+    ja: 'このエージェントセッションを終了しますか? やり取りがあれば保存され、あとで「以前のセッション」から再開できます。',
+    en: 'Close this agent session? Any conversation is saved and can be resumed later from "Previous sessions".',
+  },
   'chat.closeConfirm': { ja: '終了する', en: 'Close' },
+  'chat.historyTooltip': { ja: '以前のセッションを再開', en: 'Resume a previous session' },
+  'chat.historyEmpty': { ja: '保存されたセッションはありません', en: 'No saved sessions' },
+  'chat.splitSessionTooltip': {
+    ja: 'アクティブなセッションを右隣へ分割',
+    en: 'Split the active session to the right',
+  },
+  'chat.equalizeGroupsTooltip': {
+    ja: 'セッショングループを均等割り',
+    en: 'Even out the session groups',
+  },
 
   // ---- タイル (TilePane / TileGrid / useTileLayout) ----
   'tile.viewFiles': { ja: 'ファイル', en: 'Files' },

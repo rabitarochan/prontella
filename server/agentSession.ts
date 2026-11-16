@@ -62,6 +62,11 @@ interface PendingPermission {
 // UI から切替を許すモード。bypassPermissions / dontAsk は意図的に出さない
 // (全ツール無確認実行は deck の許可ダイアログ前提と相性が悪く、誤操作リスクが大きい)
 const UI_MODES = new Set<PermissionMode>(['default', 'acceptEdits', 'plan', 'auto']);
+// 新しいセッションの既定モード (2026-11-16、ユーザーの判断)。実測: options で渡すと起動時点で効く
+const DEFAULT_MODE: PermissionMode = 'auto';
+/** 再開用の記録を cwd ごとに何件残すか。タブを閉じても記録を残すので、上限が無いと溜まり続ける */
+const MAX_RECORDS_PER_CWD = 30;
+const PREVIEW_MAX = 80;
 
 export const MAX_EVENTS = 500; // transcript replay cap (PTY の MAX_SCROLLBACK に相当)
 const INPUT_JSON_MAX = 16_384; // tool_use input を構造のままクライアントへ渡す上限
@@ -95,10 +100,48 @@ function loadRecord(deckId: string): AgentSessionRecord | null {
   try {
     const raw = JSON.parse(fs.readFileSync(recordFile(deckId), 'utf8')) as AgentSessionRecord;
     if (typeof raw.sdkSessionId !== 'string' || typeof raw.cwd !== 'string') return null;
-    return { ...raw, events: Array.isArray(raw.events) ? raw.events : [] };
+    // deckId はファイル名が正 (resume / 破棄はファイル名で引く)
+    return { ...raw, deckId, events: Array.isArray(raw.events) ? raw.events : [] };
   } catch {
     return null;
   }
+}
+
+/** 保存済みセッションの見出し: 最初の指示を 1 行にして切り詰める (どれも title が同じで見分けがつかないため)。 */
+export function recordPreview(events: unknown[]): string {
+  for (const event of events) {
+    const e = event as { kind?: unknown; text?: unknown } | null;
+    if (!e || e.kind !== 'user' || typeof e.text !== 'string') continue;
+    const line = e.text.replace(/\s+/g, ' ').trim();
+    if (!line) continue;
+    return line.length <= PREVIEW_MAX ? line : line.slice(0, PREVIEW_MAX - 1) + '…';
+  }
+  return '';
+}
+
+/** 新しい順に keep 件を残したとき、消す記録の deckId。 */
+export function staleRecordIds(records: { deckId: string; savedAt: number }[], keep: number): string[] {
+  return [...records]
+    .sort((a, b) => b.savedAt - a.savedAt)
+    .slice(Math.max(0, keep))
+    .map((r) => r.deckId);
+}
+
+/**
+ * get_settings の応答から読むのは 3 つだけ: いま適用されている model / effort と、設定ファイルの model。
+ * 実測 (2026-11-16、SDK 0.3.322): `{ effective, sources, applied }`、applied = { model, effort, ... }。
+ * effort が null = effort を送らないモデル。形が違えば null (呼び出し側は何もしない)。
+ */
+export function readAppliedSettings(
+  res: unknown,
+): { model: string | null; effort: string | null; settingsModel: string | null } | null {
+  if (typeof res !== 'object' || res === null) return null;
+  const { applied, effective } = res as { applied?: unknown; effective?: unknown };
+  if (typeof applied !== 'object' || applied === null) return null;
+  const a = applied as { model?: unknown; effort?: unknown };
+  const e = (typeof effective === 'object' && effective !== null ? effective : {}) as { model?: unknown };
+  const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
+  return { model: str(a.model), effort: str(a.effort), settingsModel: str(e.model) };
 }
 
 /** 貼り付け画像の形状検証 (信頼できない WS 入力)。 */
@@ -236,6 +279,8 @@ interface AgentSession {
     thinking: boolean;
     /** リモートコントロール接続中なら claude.ai のセッション URL */
     remoteUrl: string | null;
+    /** 選んでいるモデル一覧の行 (models[].value)。model は解決済み id なので、'default' と同じ id の行を区別できない。分からなければ null */
+    modelChoice: string | null;
   };
   /** コンテキスト使用量 (assistant メッセージの usage から実測) */
   stats: { contextTokens: number | null; contextWindow: number | null };
@@ -311,6 +356,7 @@ export class AgentSessionManager {
         // terminalEnv() は env のフルセットを返すのでそのまま渡してよい。deck の
         // 起動元シェル由来の汚染 (NODE_ENV=production 等) を claude に持ち込まないため。
         env: terminalEnv(),
+        permissionMode: DEFAULT_MODE,
         // settingSources は未指定 = CLI と同じ (user/project/local を読む)。
         ...(resume ? { resume: resume.sdkSessionId } : {}),
         // VS Code 拡張と同じ。リモートコントロールで届いた指示を user メッセージとして受け取るため
@@ -333,7 +379,8 @@ export class AgentSessionManager {
       live: { text: '', thinking: '' },
       sentUuids: new Set(),
       reporter: new TurnReporter(this.timeline),
-      meta: { model: null, permissionMode: null, effort: null, thinking: true, remoteUrl: null },
+      // permissionMode は頼んだ値を先に出す (system/init は最初のターンまで来ない)。違っていれば init / status が正す
+      meta: { model: null, permissionMode: DEFAULT_MODE, effort: null, thinking: true, remoteUrl: null, modelChoice: null },
       stats: { contextTokens: null, contextWindow: null },
       subagents: new Map(),
       commands: [],
@@ -366,6 +413,10 @@ export class AgentSessionManager {
     // (副次効果として CLI が先に温まり、初回ターンの体感も速くなる)
     void this.loadCommands(session);
     void this.loadModels(session);
+    // モデルと effort も最初のターンを待たずに出す
+    void this.refreshApplied(session, true);
+    // リモートコントロールは最初から有効 (2026-11-16、ユーザーの判断)。使えない環境では黙って諦める
+    this.setRemote(session, true, true);
     broadcastEvent({ type: 'session', session: this.toInfo(session) });
     return this.toInfo(session);
   }
@@ -444,11 +495,14 @@ export class AgentSessionManager {
     return true;
   }
 
-  kill(id: string): boolean {
+  /**
+   * セッションを終了する。再開用の記録は残す (タブを閉じても後から再開できる)。
+   * discard: true は記録ごと消す (worktree の削除など、再開先が無くなるとき)。
+   */
+  kill(id: string, opts: { discard?: boolean } = {}): boolean {
     const session = this.sessions.get(id);
     if (!session) return false;
-    // タブを閉じる = ユーザーの明示破棄。resume 用の記録も消す
-    session.discard = true;
+    session.discard = opts.discard === true;
     session.input.close();
     try {
       session.q.close();
@@ -505,7 +559,20 @@ export class AgentSessionManager {
   }
 
   /** 再開できる保存済みセッション (稼働中のものは除く)。 */
-  resumable(cwd?: string): { deckId: string; title: string; cwd: string; savedAt: number }[] {
+  resumable(cwd?: string): { deckId: string; title: string; cwd: string; savedAt: number; preview: string }[] {
+    return this.savedRecords(cwd)
+      .map((record) => ({
+        deckId: record.deckId,
+        title: record.title,
+        cwd: record.cwd,
+        savedAt: record.savedAt,
+        preview: recordPreview(record.events),
+      }))
+      .sort((a, b) => b.savedAt - a.savedAt);
+  }
+
+  /** 稼働中でない保存済みの記録 (cwd 指定でその worktree のものだけ)。 */
+  private savedRecords(cwd?: string): AgentSessionRecord[] {
     let files: string[] = [];
     try {
       files = fs.readdirSync(SESSIONS_DIR).filter((f) => f.endsWith('.json'));
@@ -516,20 +583,20 @@ export class AgentSessionManager {
       [...this.sessions.values()].map((s) => s.sdkSessionId).filter(Boolean),
     );
     const target = cwd ? normalizePath(cwd) : null;
-    const records: { deckId: string; title: string; cwd: string; savedAt: number }[] = [];
+    const records: AgentSessionRecord[] = [];
     for (const file of files) {
       const record = loadRecord(path.basename(file, '.json'));
       if (!record) continue;
       if (liveSdkIds.has(record.sdkSessionId)) continue;
       if (target && normalizePath(record.cwd) !== target) continue;
-      records.push({
-        deckId: record.deckId,
-        title: record.title,
-        cwd: record.cwd,
-        savedAt: record.savedAt,
-      });
+      records.push(record);
     }
-    return records.sort((a, b) => b.savedAt - a.savedAt);
+    return records;
+  }
+
+  /** cwd の記録を新しい順に MAX_RECORDS_PER_CWD 件だけ残す (稼働中のセッションの記録は数えないし消さない)。 */
+  private pruneRecords(cwd: string): void {
+    for (const deckId of staleRecordIds(this.savedRecords(cwd), MAX_RECORDS_PER_CWD)) this.discardRecord(deckId);
   }
 
   /** 保存済みセッションを再開する。レコードが無ければ null。 */
@@ -621,8 +688,10 @@ export class AgentSessionManager {
     session.q
       .setModel(model)
       .then(() => {
-        session.meta = { ...session.meta, model };
+        session.meta = { ...session.meta, model, modelChoice: model };
         this.broadcast(session, { type: 'meta', meta: session.meta });
+        // 解決済みの id と、そのモデルでの effort (実測: モデルを変えると既定値へ動く) を取り直す
+        void this.refreshApplied(session);
       })
       .catch((err: unknown) => {
         console.warn('[prontella] setModel failed:', err);
@@ -637,6 +706,8 @@ export class AgentSessionManager {
       .then(() => {
         session.meta = { ...session.meta, effort };
         this.broadcast(session, { type: 'meta', meta: session.meta });
+        // 上限やモデルの対応で丸められた場合に、実際に効いている値へ直す
+        void this.refreshApplied(session);
       })
       .catch((err: unknown) => {
         console.warn('[prontella] setEffort failed:', err);
@@ -663,12 +734,14 @@ export class AgentSessionManager {
    * 実測 (2026-11-11、SDK 0.3.261 / 0.3.322): プロンプト無しで呼べ、{ session_url, ... } が返る。
    * sdk.d.ts に無い非公開 API なので、無ければ「使えない」に倒す ([[pj-agent-sdk-control]] §2)。
    */
-  private setRemote(session: AgentSession, enabled: boolean): void {
+  private setRemote(session: AgentSession, enabled: boolean, silent = false): void {
     const q = session.q as unknown as {
       enableRemoteControl?: (enabled: boolean, name?: string) => Promise<{ session_url?: unknown } | undefined>;
     };
     const fail = (err: unknown) => {
       console.warn('[prontella] enableRemoteControl failed:', err);
+      // 起動時の自動有効化は黙って諦める (API キー運用などで、毎セッションの会話にエラー行を出さない)
+      if (silent) return;
       this.pushEvent(session, {
         kind: 'command_output',
         text: `Remote Control: ${err instanceof Error ? err.message : String(err)}`,
@@ -685,6 +758,35 @@ export class AgentSessionManager {
         this.broadcast(session, { type: 'meta', meta: session.meta });
       })
       .catch(fail);
+  }
+
+  /**
+   * いま効いている model / effort を meta に写す (非公開の get_settings 制御リクエスト)。
+   * 実測 (2026-11-16、SDK 0.3.322): プロンプト無しで呼べ、setModel / applyFlagSettings の後も追従する。
+   * sdk.d.ts に無いメソッドなので、無い・失敗・形が違うはどれも「何もしない」に倒す ([[pj-agent-sdk-control]] §2)。
+   * initial: 選んでいる行 (modelChoice) を設定ファイルの model から決める。無ければ 'default'。
+   */
+  private async refreshApplied(session: AgentSession, initial = false): Promise<void> {
+    const q = session.q as unknown as { getSettings?: () => Promise<unknown> };
+    if (typeof q.getSettings !== 'function') return;
+    let applied: ReturnType<typeof readAppliedSettings>;
+    try {
+      applied = readAppliedSettings(await q.getSettings());
+    } catch {
+      return;
+    }
+    if (!applied || session.exited) return;
+    const prev = session.meta;
+    const next = {
+      ...prev,
+      model: applied.model ?? prev.model,
+      effort: applied.effort,
+      // 先に setModel されていたら触らない
+      modelChoice: initial && prev.modelChoice === null ? (applied.settingsModel ?? 'default') : prev.modelChoice,
+    };
+    if (next.model === prev.model && next.effort === prev.effort && next.modelChoice === prev.modelChoice) return;
+    session.meta = next;
+    this.broadcast(session, { type: 'meta', meta: session.meta });
   }
 
   private broadcastSubagents(session: AgentSession): void {
@@ -875,14 +977,14 @@ export class AgentSessionManager {
         session.persistTimer = null;
       }
       if (session.discard) {
-        // 明示 kill: resume 記録も破棄
+        // 記録ごと破棄 (worktree の削除など)
         try {
           fs.unlinkSync(recordFile(session.id));
         } catch {
           // 未作成なら何もしない
         }
       } else {
-        // 予期しない終了 (エラー等): 記録を残して resume 可能にする
+        // タブを閉じた / 予期しない終了: 記録を残して resume 可能にする
         this.persistNow(session);
       }
       metrics.event(
@@ -893,6 +995,9 @@ export class AgentSessionManager {
       this.broadcast(session, { type: 'exit' });
       for (const ws of session.sockets) ws.close();
       this.sessions.delete(session.id);
+      // 記録を書いたときだけ刈る (sessions から外した後 = 自分の記録も件数に入る)。
+      // 一度も指示していないセッションは記録が無いので、ディスクには触れない
+      if (!session.discard && session.sdkSessionId) this.pruneRecords(session.cwd);
       broadcastEvent({ type: 'removed', id: session.id });
     }
   }
@@ -919,6 +1024,8 @@ export class AgentSessionManager {
             ...session.meta,
             model: typeof msg.model === 'string' ? msg.model : null,
             permissionMode: typeof msg.permissionMode === 'string' ? msg.permissionMode : null,
+            // effort は載らないホストがある (型は optional)。載っていれば null (= 送らない) も含めて採る
+            ...(msg.effort !== undefined ? { effort: typeof msg.effort === 'string' ? msg.effort : null } : {}),
           };
           if (typeof msg.session_id === 'string' && msg.session_id) {
             session.sdkSessionId = msg.session_id;
@@ -927,6 +1034,15 @@ export class AgentSessionManager {
           this.broadcast(session, { type: 'meta', meta: session.meta });
           // コマンド一覧は init の名前配列より説明付きの supportedCommands() を使う
           void this.loadCommands(session);
+          // ターンの合間に外 (リモート等) で変えられた model / effort を拾う
+          void this.refreshApplied(session);
+        } else if (msg.subtype === 'status') {
+          // 実測 (2026-11-16): setPermissionMode の後に permissionMode つきで流れる。
+          // リモート側でモードを変えられたときも、ここで表示を追従させる
+          if (typeof msg.permissionMode === 'string' && msg.permissionMode !== session.meta.permissionMode) {
+            session.meta = { ...session.meta, permissionMode: msg.permissionMode };
+            this.broadcast(session, { type: 'meta', meta: session.meta });
+          }
         } else if (msg.subtype === 'commands_changed') {
           this.setCommands(session, msg.commands);
         } else if ((msg.subtype as string) === 'bridge_state') {
@@ -969,9 +1085,18 @@ export class AgentSessionManager {
       case 'assistant': {
         // 実際に応答したモデルで表示を受動同期する (alias 切替後の正規 id 反映)
         const responseModel = (msg.message as { model?: unknown }).model;
-        if (typeof responseModel === 'string' && responseModel !== session.meta.model) {
-          session.meta = { ...session.meta, model: responseModel };
-          this.broadcast(session, { type: 'meta', meta: session.meta });
+        if (typeof responseModel === 'string') {
+          // 選んでいる行と違うモデルが応答した = 選択は古い (外で切り替えられた等)。行を引けないときは触らない
+          const chosen = session.models.find((m) => m.value === session.meta.modelChoice);
+          const stale = chosen?.resolvedModel !== undefined && chosen.resolvedModel !== responseModel;
+          if (responseModel !== session.meta.model || stale) {
+            session.meta = {
+              ...session.meta,
+              model: responseModel,
+              ...(stale ? { modelChoice: null } : {}),
+            };
+            this.broadcast(session, { type: 'meta', meta: session.meta });
+          }
         }
         // コンテキスト使用量 = この API 呼び出しのプロンプト全量 + 出力
         const usage = (msg.message as {

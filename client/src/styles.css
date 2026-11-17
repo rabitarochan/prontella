@@ -944,11 +944,25 @@ textarea:focus {
   border-radius: 6px;
   flex-shrink: 0;
 }
+/* 右側の操作。ボタンの高さを揃えて固定する: 「エディターで開く」はフォーカスのある
+   タイルがあるときだけ出て、アイコンが SVG (成り行きだと 24px) なので、揃えないと
+   タイルのあるワークスペースと空のワークスペースを切り替えるたびにヘッダーの高さが
+   変わり、下のタイルごと上下に動く (実測 45px ↔ 37px) */
 .ws-header-actions {
   display: flex;
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
+}
+.ws-header-actions .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 27px;
+}
+.ws-header-actions .icon-btn svg {
+  width: 16px;
+  height: 16px;
 }
 /* ワークスペースを重ねて置く。裏に回ったものは外さずに隠すだけ (中身を生かしておく) */
 .ws-stack {
@@ -1026,17 +1040,24 @@ textarea:focus {
   min-height: 0;
 }
 /* 保存したサイズが今のタイルに収まらなくても、ビューとハンドル (7px) を残す。
-   ビューに残す量は PaneFrame.tsx の CENTER_MIN と、下限は tileTree.ts の PANE_MIN_SIZE と揃える。
+   ビューに残す量は PaneFrame.tsx の CENTER_KEEP と、下限は tileTree.ts の PANE_MIN_SIZE と揃える。
+
+   上限は「ビューに 320px (下ペインは 200px) 残す、ただしタイルの半分まで」。固定の 160px
+   だけ残していたときは、タイルを 2〜3 枚並べただけでビューが使えなくなった (幅 596px の
+   タイルで、保存してあった 430px の右ペインが 388px を取り、エディターが 80px)。
+   ペインのサイズは「広い画面で決めた値」を保存しているので、狭いタイルでは半分ずつに
+   落とす — 保存値はそのまま残り、タイルを広げれば元の幅へ戻る。
+
    下限は「120px、ただしタイルの 45% まで」: min は max に勝つので、固定の 120px だと
    小さいタイルでペインがビューを押し潰す (幅 200px のタイルで右ペインを開くとビューが
    32px になり、本体のタブが押せなくなった)。45% なら、どんなに小さくてもビューが半分強残る */
 .side-pane-frame-right {
   min-width: min(120px, 45%);
-  max-width: calc(100% - 167px);
+  max-width: calc(100% - min(327px, 50%));
 }
 .side-pane-frame-bottom {
   min-height: min(120px, 45%);
-  max-height: calc(100% - 107px);
+  max-height: calc(100% - min(207px, 50%));
 }
 .side-pane {
   position: relative;
@@ -1153,17 +1174,6 @@ textarea:focus {
   height: 14px;
   margin: 0 3px;
   background: var(--hairline);
-}
-/* 狭いタイルでは、ペインの開閉と閉じる × を残して、タイルを割る・畳む・広げるボタンを
-   引っ込める。タイルは worktree を並べるほど狭くなり (1680px の画面に 3 枚で 450px)、
-   ヘッダーには持ち主の名前とパネルの操作 (Git の同期ボタン等) も入る。ペインは狭いとき
-   ほど要るので残す。割る / 畳む / 広げるは、タイルを広げてから使えば足りる */
-@container tile (max-width: 520px) {
-  .tile-actions .tile-split-btn,
-  .tile-actions .tile-size-btn,
-  .tile-actions-sep {
-    display: none;
-  }
 }
 /* ---- resizable panes (react-resizable-panels) ---- */
 
@@ -2547,8 +2557,12 @@ button.statusbar-item:hover:not(:disabled) {
     height: 14px;
   }
 }
-/* 狭いタイルでは分割ボタンを落とす (最小化 / 最大化 / クローズを優先) */
-@container tile (max-width: 280px) {
+/* 狭いタイルでは分割ボタンを落として、持ち主の名前に場所を回す (4〜5 枚並べた幅から)。
+   落とすのは分割だけ: 同じ worktree のタイルをもう 1 枚ほしいときは、左の一覧から
+   その worktree を落とせば足りる。最小化 / 最大化 / 閉じるは、ほかに入口が無いので残す。
+   この規則は .tile-actions .icon-btn (display を決めている) より**後ろ**に置くこと —
+   詳細度が同じなので、前に置くと負けて効かない (実測: 前に置いた版は 1px も隠れなかった) */
+@container tile (max-width: 400px) {
   .tile-actions .tile-split-btn {
     display: none;
   }

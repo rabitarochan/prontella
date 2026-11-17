@@ -135,14 +135,17 @@ export default function WorkspaceHeader({ sessions }: { sessions: TerminalSessio
                 )}
                 {attention && <StatusBadge status={attention} dot />}
                 {/* 最後の 1 つは閉じられない (ワークスペースは必ず 1 つある)。
-                    ダブルクリック (名前の変更) の 2 打目が × に当たっても閉じないよう、
-                    × の上のダブルクリックはタブへ渡さない */}
+                    閉じるのは 1 打目だけ: 連打の 2 打目以降 (detail > 1) は捨てる。閉じると
+                    右隣のタブが同じ場所へ詰まるので、捨てないと × のダブルクリックで隣まで
+                    閉じる (空のワークスペースは確認なしで消える。実測 4/4)。キーボードで
+                    押したときは detail が 0。× の上のダブルクリックは、名前の変更にもしない */}
                 {doc.workspaces.length > 1 && !isEditing && (
                   <button
                     className="ws-tab-close"
                     title={t('workspace.close')}
                     onClick={(e) => {
                       e.stopPropagation();
+                      if (e.detail > 1) return;
                       void close(ws);
                     }}
                     onDoubleClick={(e) => e.stopPropagation()}

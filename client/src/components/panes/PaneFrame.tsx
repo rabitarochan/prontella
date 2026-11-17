@@ -10,8 +10,11 @@ import { useRef, useState, type ReactNode } from 'react';
 import { useT } from '../../i18n';
 import { PANE_DEFAULT_SIZE, PANE_MIN_SIZE, type PaneSide } from '../../layout/tileTree';
 
-/** ペインを広げても中央 (タイルのビュー) に残す最小の幅 / 高さ。styles.css の上限と揃える。 */
-const CENTER_MIN: Record<PaneSide, number> = { right: 160, bottom: 100 };
+/**
+ * ペインを広げても中央 (タイルのビュー) に残す幅 / 高さ: この px、ただし「中央 + ペイン」の
+ * 半分まで (狭いタイルでは半分ずつ)。styles.css の上限 (.side-pane-frame-*) と揃える。
+ */
+const CENTER_KEEP: Record<PaneSide, number> = { right: 320, bottom: 200 };
 
 export default function PaneFrame({
   side,
@@ -55,8 +58,11 @@ export default function PaneFrame({
     // 上限を親の寸法から計算で出すのもやめた: 余白やハンドルの幅を引き忘れると CSS の
     // 上限とずれ、広げるつもりのドラッグが保存値を縮める (実測で 420 → 404)。
     // 「いまの大きさ + 中央がまだ譲れるぶん」なら、何を引くかを知らなくて済む。
+    // (CSS の半分はハンドルの幅も含めて数えるので、こちらの上限のほうが数 px 大きい。
+    // 大きいぶんには害がない — 表示は CSS が抑え、次のドラッグは実寸から始まる)
     const from = Math.round(extentOf(frame));
-    const max = Math.max(PANE_MIN_SIZE, from + Math.floor(extentOf(center)) - CENTER_MIN[side]);
+    const room = from + Math.floor(extentOf(center));
+    const max = Math.max(PANE_MIN_SIZE, Math.floor(room - Math.min(CENTER_KEEP[side], room / 2)));
     dragRef.current = { start: posOf(e), from, max, size: from };
     setDragSize(from);
   };

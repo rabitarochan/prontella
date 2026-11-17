@@ -15,7 +15,13 @@ import { pruneSessionGroupsState } from '../layout/sessionGroupsState';
 import { useWorkspaceTiles } from '../layout/useWorkspaceTiles';
 import { useWorkspaceDnd } from '../layout/workspaceDnd';
 import { allLeaves, sliceIdsByRoot } from '../layout/workspaces';
-import { openWorktreeTile, reconcileSessions, savedSliceIds, useWorkspaces } from '../layout/workspacesStore';
+import {
+  openWorktreeTile,
+  reconcileSessions,
+  requestTileFocus,
+  savedSliceIds,
+  useWorkspaces,
+} from '../layout/workspacesStore';
 import { clearActiveWorktreeCommands, setActiveWorktreeCommands } from '../layout/worktreeCommands';
 import { reportTileCount } from '../metrics/core';
 import type { TerminalSession } from '../types';
@@ -55,7 +61,11 @@ function WorkspaceView({
       launchClaude: () => void tilesRef.current.openTerminal('claude'),
       togglePane: (side) => {
         const { focusedLeafId, togglePane } = tilesRef.current;
-        if (focusedLeafId) togglePane(focusedLeafId, side);
+        if (!focusedLeafId) return;
+        togglePane(focusedLeafId, side);
+        // パレットが閉じるとキーボードはどこにも無くなる。開閉したタイルへ返す
+        // (返さないと、ペインを開いた直後の打鍵がどこにも入らない)
+        requestTileFocus();
       },
     });
     return () => clearActiveWorktreeCommands(workspaceId);

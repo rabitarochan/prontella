@@ -43,14 +43,37 @@ function aggregateStatus(leaf: LeafNode, sessions: TerminalSession[] | null): Ag
   return null;
 }
 
+// 打鍵を受ける要素。Monaco (EditContext 版) は .native-edit-context で受ける — 隣にある
+// textarea (.ime-text-area) は IME 用で、そこへ移しても 1 文字も入らない (一覧から
+// エディターのタイルへ移ると、打鍵がどこにも入らなかった)。ターミナル (xterm) と
+// チャットの入力欄、EditContext を使わない Monaco は textarea。
+const TYPING_TARGETS = ['.native-edit-context', 'textarea:not(.ime-text-area)'];
+
+// タイルごとの、最後に打鍵を受けていた要素 (タイルへ戻ってきたとき、そこへ返す)
+const lastTypedIn = new WeakMap<HTMLElement, HTMLElement>();
+
+const isShown = (el: HTMLElement) => el.offsetParent !== null;
+
 /**
- * タイルの中へキーボードの入力先を移す: 見えている入力欄 (ターミナル / エディター /
- * チャット) があればそこ、無ければタイルそのもの。タイルそのものへ移すだけでも、打鍵が
- * 前にいたタイルのターミナルへ入り続けるのは止まる。
+ * タイルの中で打鍵を受ける先: 最後にそのタイルで使っていた入力欄 (ターミナル / エディター /
+ * チャット)、無ければ見えている最初の入力欄 (エディターを先に探す)。
+ */
+function typingTarget(host: HTMLElement): HTMLElement | undefined {
+  const last = lastTypedIn.get(host);
+  if (last && host.contains(last) && isShown(last)) return last;
+  for (const selector of TYPING_TARGETS) {
+    const found = Array.from(host.querySelectorAll<HTMLElement>(selector)).find(isShown);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/**
+ * タイルの中へキーボードの入力先を移す: 入力欄があればそこ、無ければタイルそのもの。
+ * タイルそのものへ移すだけでも、打鍵が前にいたタイルのターミナルへ入り続けるのは止まる。
  */
 function focusInto(host: HTMLElement): void {
-  const input = Array.from(host.querySelectorAll('textarea')).find((el) => el.offsetParent !== null);
-  (input ?? host).focus({ preventScroll: true });
+  (typingTarget(host) ?? host).focus({ preventScroll: true });
 }
 
 /**
@@ -140,9 +163,24 @@ export default function TilePane({
   // textarea can still sit at its position for the OLD width — a plain focus()
   // makes the browser scroll the terminal sideways to reveal it (XTermView has
   // the measured details next to its own focus call).
+  // 入力欄があるときだけ (無いタイルへは移さない — ここは「落ちたフォーカスを返す」処理で、
+  // ほかの場所にあるフォーカスを奪いにいくものではない)
   useEffect(() => {
-    if (focused && !minimized) host.querySelector('textarea')?.focus({ preventScroll: true });
+    if (focused && !minimized) typingTarget(host)?.focus({ preventScroll: true });
   }, []);
+
+  // このタイルで最後に打鍵を受けていた入力欄を覚えておく (focusInto が返す先)。
+  // タイルにはビューのほかに右 / 下のペインもあり、入力欄が複数あるのがふつう
+  useEffect(() => {
+    const remember = (e: FocusEvent) => {
+      const el = e.target;
+      if (el instanceof HTMLElement && TYPING_TARGETS.some((selector) => el.matches(selector))) {
+        lastTypedIn.set(host, el);
+      }
+    };
+    host.addEventListener('focusin', remember);
+    return () => host.removeEventListener('focusin', remember);
+  }, [host]);
 
   // 左の一覧・通知・コマンドパレット・ワークスペースのタブからこのタイルへ移ってきたとき、
   // キーボードの入力先もここへ移す (workspacesStore の focusRequest)。タイルの中を直接
@@ -309,14 +347,14 @@ export default function TilePane({
               <span className="codicon codicon-split-vertical" />
             </button>
             <button
-              className="icon-btn tile-size-btn"
+              className="icon-btn"
               title={t('tile.minimizeTooltip')}
               onClick={() => actions.minimize(leaf.id)}
             >
               <span className="codicon codicon-chrome-minimize" />
             </button>
             <button
-              className="icon-btn tile-size-btn"
+              className="icon-btn"
               title={maximized ? t('tile.restoreTooltip') : t('tile.maximizeTooltip')}
               onClick={() => actions.toggleMaximize(leaf.id)}
             >

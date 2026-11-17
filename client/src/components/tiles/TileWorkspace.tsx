@@ -1,25 +1,37 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { loadLeafEditorState } from '../../editorState';
 import type { ActiveRepo, TerminalSession, Worktree } from '../../types';
 import { partitionSessions } from '../../layout/sessionKinds';
 import type { TabDrag } from '../../layout/tabDnd';
-import type { LeafNode, TileView } from '../../layout/tileTree';
+import { PANE_SIDES, type LeafNode, type PaneSide, type TileView } from '../../layout/tileTree';
 import type { TileActions } from '../../layout/useTileLayout';
 import ChatPanel from '../ChatPanel';
 import DebugTab from '../DebugTab';
+import { distinctRefs } from '../files/editorGroups';
 import FilesTab from '../FilesTab';
 import GitTab from '../GitTab';
+import PaneFrame from '../panes/PaneFrame';
+import SidePane from '../panes/SidePane';
 import { contentKey } from '../tabs/SessionContents';
 import TermPanel from '../TermPanel';
 
 /**
- * A tile's tabbed content: files / git / term, switched by the tile header.
+ * A tile's content: the switchable views (files / git / term / …) plus the
+ * tile's own right and bottom panes.
+ *
+ *   ┌──────────────┬────────┐
+ *   │ ビュー        │ 右     │   右ペインはタイル本文の全高、下ペインはビューの下だけ。
+ *   ├──────────────┤ ペイン │   ビューを切り替えても、ペインに置いたタブは表示されたまま。
+ *   │ 下ペイン      │        │   閉じると中身を生かしたまま隠れる (最小化)。
+ *   └──────────────┴────────┘
+ *
  * Rendered through a portal into a stable, detached host element so tree
  * restructures never remount it (which would reconnect terminal WebSockets /
  * reset Monaco).
  *
  * Views mount lazily on first visit and stay mounted afterwards (hidden with
  * display:none) — switching views must not lose editor drafts, diff tabs, or
- * terminal scrollback.
+ * terminal scrollback. Panes follow the same rule (see `paneMounted`).
  */
 export default function TileWorkspace({
   leaf,
@@ -69,13 +81,70 @@ export default function TileWorkspace({
     return () => el.removeEventListener('mousedown', onMouseDown, true);
   }, []);
 
-  // よそのタイル / ペインのセッションタブを落とされたら、持ち主をこのタイルへ移す。
-  // 同じタイルの別ビューから来たドラッグ (持ち主は既にこのタイル) は受けない。
+  // よそのタイル / ペイン (このタイル自身のペインも「よそ」) のセッションタブを落とされたら、
+  // 持ち主をこのタイルの本体へ移す。同じタイルの別ビューから来たドラッグ (持ち主は既に
+  // このタイルの本体) は受けない。ペインのドラッグは sourceLeafId がペインの id になる。
   const fromElsewhere = (drag: TabDrag) => drag.sourceLeafId !== leaf.id;
   const adopt = (drag: TabDrag) => actions.moveSession(drag.key, { leafId: leaf.id });
 
+  // ペインの中身 (SidePane) は必要になるまで作らない。タイルは何枚も並ぶので、誰も使って
+  // いないペインのぶんまでファイル状態や Git の取得を抱えさせない。
+  //
+  // 必要になる条件は全分岐で次のとおり:
+  //   開いている                 → 中身 (空ならその案内) を見せる
+  //   セッションを持っている     → 閉じていても作る。中身は worktree の層が描いていて、
+  //                                 どのパネルも名乗らなくなると層が捨ててしまう
+  //   保存済みのファイルタブがある → 閉じていても作る (ヘッダーのボタンに枚数を出すため)
+  //   どれでもない               → 作らない
+  // 一度作ったら、以後は外さない (ビューと同じ。閉じても中身を生かすため)。
+  //
+  // 保存済みのファイルタブはマウント時に 1 回だけ調べる。ペインが作られていないあいだは
+  // ドロップ先が無いので、あとから増えることは無い。
+  const [savedFilePanes] = useState(
+    () =>
+      new Set(
+        PANE_SIDES.filter((side) => {
+          const state = loadLeafEditorState(worktree.path, leaf.panes[side].id);
+          return state !== null && distinctRefs(state.groups).length > 0;
+        }),
+      ),
+  );
+  const paneMountedRef = useRef(new Set<PaneSide>());
+  const paneMounted = (side: PaneSide): boolean => {
+    const pane = leaf.panes[side];
+    if (pane.open || pane.sessions.length > 0 || savedFilePanes.has(side)) paneMountedRef.current.add(side);
+    return paneMountedRef.current.has(side);
+  };
+
+  const renderPane = (side: PaneSide) => {
+    const pane = leaf.panes[side];
+    return (
+      <PaneFrame
+        side={side}
+        open={pane.open}
+        size={pane.size}
+        onResize={(size) => actions.resizePane(leaf.id, side, size)}
+      >
+        {paneMounted(side) && (
+          <SidePane
+            leafId={leaf.id}
+            side={side}
+            root={worktree.path}
+            pane={pane}
+            sessions={sessions}
+            actions={actions}
+          />
+        )}
+      </PaneFrame>
+    );
+  };
+
   return (
     <div className="tile-workspace" ref={rootRef}>
+      {/* 並びは [中央の列][ハンドル][右ペイン]、中央の列の中が [ビュー][ハンドル][下ペイン]。
+          PaneFrame はこの順を前提にリサイズの上限を測る */}
+      <div className="tile-center-col">
+      <div className="tile-views">
       {visited.has('files') && (
         <div className="tile-view" style={{ display: leaf.view === 'files' ? undefined : 'none' }}>
           <FilesTab root={worktree.path} leafId={leaf.id} visible={leaf.view === 'files'} />
@@ -156,6 +225,10 @@ export default function TileWorkspace({
           <DebugTab root={worktree.path} leafId={leaf.id} visible={leaf.view === 'debug'} />
         </div>
       )}
+      </div>
+      {renderPane('bottom')}
+      </div>
+      {renderPane('right')}
     </div>
   );
 }

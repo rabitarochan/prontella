@@ -12,7 +12,7 @@ export interface WorktreeCommands {
   path: string;
   /** フォーカス中のタイルのターミナルで Claude Code を起動する。 */
   launchClaude: () => void;
-  /** 右ペイン / 下ペインを開閉する。 */
+  /** フォーカス中のタイルの右ペイン / 下ペインを開閉する (ペインはタイルごと)。 */
   togglePane: (side: 'right' | 'bottom') => void;
 }
 

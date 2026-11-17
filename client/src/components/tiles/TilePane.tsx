@@ -4,9 +4,10 @@ import { useT, type StringKey } from '../../i18n';
 import type { AgentStatus, TerminalSession } from '../../types';
 import { sessionKind } from '../../layout/sessionKinds';
 import { zoneFromPoint } from '../../layout/dropZones';
+import { usePaneTabCounts } from '../../layout/paneTabCounts';
 import { LEAD_SLOT_SUFFIX, useTileBarSlots } from '../../layout/tileBarSlots';
 import { useTileDnd } from '../../layout/tileDnd';
-import type { LeafNode, TileView } from '../../layout/tileTree';
+import { paneSessionIds, type LeafNode, type PaneSide, type TileView } from '../../layout/tileTree';
 import type { TileActions, TileDropZone } from '../../layout/useTileLayout';
 import { useConfirm } from '../ConfirmDialog';
 import StatusBadge from '../StatusBadge';
@@ -20,9 +21,18 @@ const VIEWS: { view: TileView; labelKey: StringKey; Icon: typeof FileText }[] = 
   { view: 'debug', labelKey: 'tile.viewDebug', Icon: Bug },
 ];
 
+/** ペインの開閉ボタン (下 → 右の順。VS Code のレイアウトボタンと同じ並び)。 */
+const PANE_TOGGLES: { side: PaneSide; icon: string; openKey: StringKey; closeKey: StringKey }[] = [
+  { side: 'bottom', icon: 'layout-panel', openKey: 'pane.openBottom', closeKey: 'pane.closeBottom' },
+  { side: 'right', icon: 'layout-sidebar-right', openKey: 'pane.openRight', closeKey: 'pane.closeRight' },
+];
+
 /** タイル内セッションの「最も注意が必要な」ステータス (デッキのカードと同じ優先順)。 */
 function aggregateStatus(leaf: LeafNode, sessions: TerminalSession[] | null): AgentStatus | null {
-  const owned = (sessions ?? []).filter((s) => leaf.sessions.includes(s.id));
+  // ペインに置いたセッションもこのタイルのもの (畳んだタイルのドットで、ペインの
+  // エージェントが確認待ちになったことが分かるように)
+  const ids = new Set([...leaf.sessions, ...paneSessionIds(leaf)]);
+  const owned = (sessions ?? []).filter((s) => ids.has(s.id));
   if (owned.length === 0) return null;
   const order: AgentStatus[] = ['waiting', 'busy', 'idle', 'shell'];
   for (const status of order) {
@@ -61,6 +71,11 @@ export default function TilePane({
   const { confirm: confirmDialog, dialog } = useConfirm();
   const setSlot = useTileBarSlots((s) => s.setSlot);
   const clearSlot = useTileBarSlots((s) => s.clearSlot);
+  // 閉じているペインに置いてあるタブの枚数 (中身は生きている)。ペインの中身が知らせてくる
+  const paneCounts: Record<PaneSide, number> = {
+    right: usePaneTabCounts((s) => s.counts[leaf.panes.right.id] ?? 0),
+    bottom: usePaneTabCounts((s) => s.counts[leaf.panes.bottom.id] ?? 0),
+  };
   // DnD レイアウト再構成: ドラッグ中はドロップ先候補の全タイルに 5 ゾーンの
   // オーバーレイを出す (VS Code のタブ DnD と同じ UX)。
   const draggingId = useTileDnd((s) => s.draggingId);
@@ -197,6 +212,27 @@ export default function TilePane({
             }}
           />
           <span className="tile-actions">
+            {/* このタイルの右ペイン / 下ペインの開閉。パネルを切り替えても表示しておきたい
+                エージェントやターミナルを固定する場所 */}
+            {PANE_TOGGLES.map(({ side, icon, openKey, closeKey }) => {
+              const open = leaf.panes[side].open;
+              const count = paneCounts[side];
+              const label = t(open ? closeKey : openKey);
+              return (
+                <button
+                  key={side}
+                  className={`icon-btn pane-toggle ${open ? 'active' : ''} ${count > 0 ? 'has-tabs' : ''}`}
+                  title={count > 0 ? `${label} — ${t('pane.tabCount', { n: count })}` : label}
+                  aria-pressed={open}
+                  onClick={() => actions.togglePane(leaf.id, side)}
+                >
+                  <span className={`codicon codicon-${icon}${open ? '' : '-off'}`} />
+                  {/* 閉じているあいだも中身は生きている。何枚あるかを見せておく */}
+                  {!open && count > 0 && <span className="pane-toggle-count">{count}</span>}
+                </button>
+              );
+            })}
+            <span className="tile-actions-sep" />
             <button
               className="icon-btn tile-split-btn"
               title={t('tile.splitRightTooltip')}

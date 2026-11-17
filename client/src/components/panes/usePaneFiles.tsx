@@ -1,4 +1,4 @@
-// 右ペイン / 下ペインに置いたファイルタブの持ち主 (ペインに 1 つ)。
+// タイルの右ペイン / 下ペインに置いたファイルタブの持ち主 (ペイン 1 つにつき 1 つ)。
 //
 // FilesTab のうち「開いているファイルの実行時状態」だけを抜き出したもの:
 // 読み込み・編集・保存・未保存の編集の永続化・ディスクとの突き合わせ・別パネルとの
@@ -130,7 +130,7 @@ export interface PaneFiles {
   /** タブを閉じる。確認はしない (未保存の確認は呼び出し側が先に済ませる)。 */
   remove: (key: string) => void;
   /**
-   * よそのファイルパネル (タイルの FilesTab / もう一方のペイン) から落とされたタブを
+   * よそのファイルパネル (タイルの FilesTab / ほかのペイン) から落とされたタブを
    * 引き取る。未保存の編集ごと運び、成立したら元のパネルから外す。
    * 既に同じファイルを開いている / 運べない (未保存の編集が大きすぎる) / 枚数の上限
    * なら false — そのとき元のパネルのタブは無傷で残る。
@@ -145,8 +145,8 @@ export interface PaneFiles {
 }
 
 export function usePaneFiles(root: string, paneId: string): PaneFiles {
-  // Restored exactly once at mount (lazy initializer). WorktreeView は worktree の
-  // 切り替えで key ごと remount するので、root がマウント中に変わることは無い。
+  // Restored exactly once at mount (lazy initializer). WorktreeView は worktree ごとに
+  // key を付けてマウントされるので、root がマウント中に変わることは無い。
   const [initial] = useState(() => {
     const state = loadLeafEditorState(root, paneId);
     return {

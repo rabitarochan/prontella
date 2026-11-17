@@ -1,7 +1,8 @@
-// 右ペイン / 下ペインの中身。タイルグリッドの外側に付く、開閉できる置き場で、
-// **タイルのビューを切り替えても表示しっぱなしにしたいタブ**をここへ移して使う。
+// タイルの右ペイン / 下ペインの中身。タイル 1 枚ごとにその中の右端と下端に付く、開閉できる
+// 置き場で、**タイルのパネルを切り替えても表示しっぱなしにしたいタブ** (エージェントや
+// ターミナル) をここへ移して固定する。
 //
-// タイルと違いビューを持たず、種類の混ざったタブを 1 つのタブ列に並べる:
+// タイルの本体と違いビューを持たず、種類の混ざったタブを 1 つのタブ列に並べる:
 //
 //   ターミナル (TUI)        … キー = セッション id / 中身 = worktree の層が描く XTermView
 //   エージェント (SDK)      … キー = セッション id / 中身 = 同 ChatView
@@ -10,13 +11,13 @@
 //
 // タブの層 (グループ分割・タブ DnD・均等割り・永続化) は全パネル共通の SessionTabsPanel。
 // ここは「タブの種類ごとの見た目と後始末」と「よそのパネルのタブの引き取り方」だけを
-// 差し込む。セッションの中身は worktree の層 (SessionContents) が描くので、タイルから
+// 差し込む。セッションの中身は worktree の層 (SessionContents) が描くので、タイルの本体から
 // ここへ動かしてもターミナルもチャットも作り直されない。
 //
-// 持ち主は 2 つに分かれる (タイルと同じ分業): セッションは tileTree の pane.sessions、
-// ファイルタブはこのペインのファイル状態 (usePaneFiles)。
+// 持ち主は 2 つに分かれる (タイルの本体と同じ分業): セッションは tileTree の
+// leaf.panes[side].sessions、ファイルタブはこのペインのファイル状態 (usePaneFiles)。
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useT } from '../../i18n';
+import { usePaneTabCounts } from '../../layout/paneTabCounts';
 import { fileRefOfKey, paneSessionView } from '../../layout/paneTabs';
 import type { PaneSide, PaneState } from '../../layout/tileTree';
 import type { TileActions } from '../../layout/useTileLayout';
@@ -83,21 +85,21 @@ const SESSION_ICON = {
 } as const;
 
 export default function SidePane({
+  leafId,
   side,
   root,
   pane,
   sessions,
   actions,
-  onTabCount,
 }: {
+  /** このペインが付いているタイル。 */
+  leafId: string;
   side: PaneSide;
   /** worktree パス。 */
   root: string;
   pane: PaneState;
   sessions: TerminalSession[] | null;
   actions: TileActions;
-  /** タブの枚数が変わった (閉じているペインのボタンに枚数を出すため)。 */
-  onTabCount: (side: PaneSide, count: number) => void;
 }) {
   const t = useT();
   const files = usePaneFiles(root, pane.id);
@@ -108,12 +110,15 @@ export default function SidePane({
   // どちらも「このペインが持っているキー」で、並びと分割はタブ層が決める。
   const ownedIds = [...pane.sessions, ...files.keys];
 
+  // タブの枚数をタイルのヘッダー (開閉ボタン) へ知らせる。閉じているあいだも中身は
+  // 生きているので、何枚あるかをボタンに出す。
   const count = ownedIds.length;
-  const onTabCountRef = useRef(onTabCount);
-  onTabCountRef.current = onTabCount;
+  const setCount = usePaneTabCounts((s) => s.setCount);
+  const clearCount = usePaneTabCounts((s) => s.clearCount);
   useEffect(() => {
-    onTabCountRef.current(side, count);
-  }, [side, count]);
+    setCount(pane.id, count);
+  }, [pane.id, count, setCount]);
+  useEffect(() => () => clearCount(pane.id), [pane.id, clearCount]);
 
   return (
     <div className={`side-pane side-pane-${side}`}>
@@ -133,7 +138,7 @@ export default function SidePane({
             files.remove(id);
             return Promise.resolve();
           }
-          return actions.closePaneSession(side, id);
+          return actions.closePaneSession(leafId, side, id);
         }}
         closeConfirm={(id, session) => {
           const ref = fileRefOfKey(id);
@@ -205,7 +210,7 @@ export default function SidePane({
         onForeignDrop={(drag) => {
           if (drag.scope === 'file') return files.importFrom(drag);
           // CLI チャットで見せていたタブは、ここでも同じ見せ方にする
-          actions.moveSession(drag.key, { pane: side }, { cli: drag.scope === 'cli' });
+          actions.moveSession(drag.key, { leafId, pane: side }, { cli: drag.scope === 'cli' });
           return true;
         }}
         renderActions={(group, { busy, launch }) => {
@@ -228,14 +233,14 @@ export default function SidePane({
               )}
               <NewTabMenu
                 busy={busy}
-                onShell={() => launch(group.id, () => actions.openTerminalInPane(side))}
-                onClaude={() => launch(group.id, () => actions.openTerminalInPane(side, 'claude'))}
-                onAgent={() => launch(group.id, () => actions.openChatInPane(side))}
+                onShell={() => launch(group.id, () => actions.openTerminalInPane(leafId, side))}
+                onClaude={() => launch(group.id, () => actions.openTerminalInPane(leafId, side, 'claude'))}
+                onAgent={() => launch(group.id, () => actions.openChatInPane(leafId, side))}
               />
               <button
                 className="icon-btn"
                 title={t('pane.hideTooltip')}
-                onClick={() => actions.setPaneOpen(side, false)}
+                onClick={() => actions.setPaneOpen(leafId, side, false)}
               >
                 <span className={`codicon ${side === 'right' ? 'codicon-chevron-right' : 'codicon-chevron-down'}`} />
               </button>
@@ -246,20 +251,20 @@ export default function SidePane({
           <>
             <p>{t('pane.empty')}</p>
             <div className="term-empty-buttons">
-              <button disabled={busy} onClick={() => launch(group.id, () => actions.openTerminalInPane(side))}>
+              <button disabled={busy} onClick={() => launch(group.id, () => actions.openTerminalInPane(leafId, side))}>
                 {t('term.newShellButton')}
               </button>
               <button
                 className="claude"
                 disabled={busy}
-                onClick={() => launch(group.id, () => actions.openTerminalInPane(side, 'claude'))}
+                onClick={() => launch(group.id, () => actions.openTerminalInPane(leafId, side, 'claude'))}
               >
                 {t('term.launchClaudeButton')}
               </button>
               <button
                 className="claude"
                 disabled={busy}
-                onClick={() => launch(group.id, () => actions.openChatInPane(side))}
+                onClick={() => launch(group.id, () => actions.openChatInPane(leafId, side))}
               >
                 {t('pane.newAgentButton')}
               </button>

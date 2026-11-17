@@ -845,46 +845,32 @@ textarea:focus {
 .wt-body {
   flex: 1;
   display: flex;
-  /* 横に並ぶのは [中央の列 | 右ペイン]。右ペインは全高で、下ペインは中央の列の中に
-     入る (タイルグリッドの下だけ) */
-  flex-direction: row;
+  flex-direction: column;
   min-height: 0;
   /* タイルは背景(カンバス)に浮かぶカード。外周の余白はここ、カード間の
      余白はセパレーター幅(12px)が作る */
   padding: 12px;
 }
-.wt-main-col {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.wt-center {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-}
 
-/* ---- 右ペイン / 下ペイン (PaneFrame / SidePane) ----
-   タイルと同じ「カンバスに浮かぶカード」。幅 / 高さは px で持ち (PaneFrame が style で
-   与える)、残りを中央が取る。閉じるときは枠ごと display:none — 中身はマウントしたまま */
+/* ---- タイルの右ペイン / 下ペイン (PaneFrame / SidePane) ----
+   タイル 1 枚の中の区画で、カードではない (タイルがカード)。幅 / 高さは px で持ち
+   (PaneFrame が style で与える)、残りをビューが取る。閉じるときは枠ごと display:none —
+   中身はマウントしたまま。置き場は .tile-workspace (下のほうの「tile workspace」節) */
 .side-pane-frame {
   flex: none;
   display: flex;
   min-width: 0;
   min-height: 0;
 }
-/* 保存したサイズが今のウィンドウに収まらなくても、中央とハンドル (12px) を残す。
-   中央に残す量は PaneFrame.tsx の CENTER_MIN と揃える */
+/* 保存したサイズが今のタイルに収まらなくても、ビューとハンドル (7px) を残す。
+   ビューに残す量は PaneFrame.tsx の CENTER_MIN と、下限は tileTree.ts の PANE_MIN_SIZE と揃える */
 .side-pane-frame-right {
-  min-width: 160px;
-  max-width: calc(100% - 252px);
+  min-width: 120px;
+  max-width: calc(100% - 167px);
 }
 .side-pane-frame-bottom {
-  min-height: 160px;
-  max-height: calc(100% - 172px);
+  min-height: 120px;
+  max-height: calc(100% - 107px);
 }
 .side-pane {
   position: relative;
@@ -894,10 +880,14 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius) + 4px);
-  box-shadow: var(--card-shadow);
   overflow: hidden;
+}
+/* ビューとペインは地の色が違うことが多い (ターミナルの隣にチャット等) ので、境目に線を引く */
+.side-pane-right {
+  border-left: 1px solid var(--hairline);
+}
+.side-pane-bottom {
+  border-top: 1px solid var(--hairline);
 }
 .side-pane > .term-panel {
   flex: 1;
@@ -927,7 +917,8 @@ textarea:focus {
   border-radius: 6px;
   pointer-events: none;
 }
-/* 中央との境目。カード間の 12px の余白がそのままハンドル (.pane-separator と同じ見た目) */
+/* ビューとの境目のハンドル。タイルの中の境界なので、パネル内の区切り
+   (.pane-separator-inset) と同じ控えめな幅とグリップにする */
 .pane-resizer {
   flex: none;
   position: relative;
@@ -937,11 +928,11 @@ textarea:focus {
   display: none;
 }
 .pane-resizer-right {
-  width: 12px;
+  width: 7px;
   cursor: col-resize;
 }
 .pane-resizer-bottom {
-  height: 12px;
+  height: 7px;
   cursor: row-resize;
 }
 .pane-resizer::after {
@@ -955,34 +946,56 @@ textarea:focus {
   transition: background 0.15s;
 }
 .pane-resizer-right::after {
-  width: 4px;
-  height: 48px;
+  width: 3px;
+  height: 32px;
 }
 .pane-resizer-bottom::after {
-  width: 48px;
-  height: 4px;
+  width: 32px;
+  height: 3px;
 }
 .pane-resizer:hover::after,
 .pane-resizer.active::after {
   background: var(--primary);
 }
-/* ヘッダーの開閉ボタン。閉じているペインにタブがあれば枚数を添える */
-.pane-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+/* タイルのヘッダーにある開閉ボタン。閉じているペインにタブがあれば枚数を隅に添える
+   (アクティビティバーのバッジと同じ寸法。色は控えめ — 件数であって通知ではない) */
+.tile-actions .pane-toggle {
+  position: relative;
 }
 .pane-toggle.active {
   color: var(--primary);
 }
 .pane-toggle-count {
-  padding: 1px 5px;
-  border-radius: 999px;
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 7px;
   background: var(--bg-active);
   color: var(--fg);
-  font-size: 10px;
-  line-height: 1.4;
+  font-size: 9px;
+  line-height: 13px;
+  text-align: center;
   font-variant-numeric: tabular-nums;
+}
+/* ペインの開閉と、タイルそのものの操作 (分割・最小化・閉じる) を分ける線 */
+.tile-actions-sep {
+  align-self: center;
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  background: var(--hairline);
+}
+/* 狭いタイルでは、閉じていて中身も無いペインのボタンを引っ込める (ヘッダーのタブ列に
+   幅を譲る)。開いているペインと、タブが残っているペインのボタンは残す — そこから
+   しか閉じたり中身へ戻ったりできない。開くだけならコマンドパレットからもできる */
+@container tile (max-width: 420px) {
+  .tile-actions .pane-toggle:not(.active):not(.has-tabs),
+  .tile-actions-sep {
+    display: none;
+  }
 }
 /* ---- resizable panes (react-resizable-panels) ---- */
 
@@ -2333,8 +2346,23 @@ button.statusbar-item:hover:not(:disabled) {
   inset: 0;
   overflow: hidden;
 }
+/* タイルの中身: [中央の列 | 右ペイン]。中央の列は [ビュー / 下ペイン]。
+   右ペインはタイル本文の全高、下ペインはビューの下だけ (TileWorkspace.tsx) */
 .tile-workspace {
   height: 100%;
+  display: flex;
+  flex-direction: row;
+}
+.tile-center-col {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tile-views {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }

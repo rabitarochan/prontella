@@ -1,17 +1,17 @@
-// 右ペイン / 下ペインの枠: タイルグリッドとの境目のリサイズハンドルと、中身の入れ物。
+// タイルの右ペイン / 下ペインの枠: ビューとの境目のリサイズハンドルと、中身の入れ物。
 //
 // タイルやエディターグループと違い react-resizable-panels を使わない。ペインは
-// 「px で決まった幅 / 高さを持ち、残りを中央が取る」作りで、開閉は `display` の
+// 「px で決まった幅 / 高さを持ち、残りを中央 (ビュー) が取る」作りで、開閉は `display` の
 // 切り替えだけにしたい — Group にパネルを足したり外したりすると Group ごと
-// remount され (pj-client-ui-state §17b)、その中に置いたタイルグリッドまで巻き添えになる。
+// remount され (pj-client-ui-state §17b)、その中に置いたビューまで巻き添えになる。
 // flex の 1 項目として置けば、開閉もリサイズも中央の React の位置を動かさない。
 
 import { useRef, useState, type ReactNode } from 'react';
 import { useT } from '../../i18n';
 import { PANE_DEFAULT_SIZE, PANE_MIN_SIZE, type PaneSide } from '../../layout/tileTree';
 
-/** ペインを広げても中央 (タイルグリッド) に残す最小の幅 / 高さ。 */
-const CENTER_MIN: Record<PaneSide, number> = { right: 240, bottom: 160 };
+/** ペインを広げても中央 (タイルのビュー) に残す最小の幅 / 高さ。styles.css の上限と揃える。 */
+const CENTER_MIN: Record<PaneSide, number> = { right: 160, bottom: 100 };
 
 export default function PaneFrame({
   side,
@@ -43,7 +43,7 @@ export default function PaneFrame({
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
-    // 並びは [中央][このハンドル][ペインの枠] (下の JSX と、WorktreeView での置き場)
+    // 並びは [中央][このハンドル][ペインの枠] (下の JSX と、TileWorkspace での置き場)
     const center = e.currentTarget.previousElementSibling;
     const frame = e.currentTarget.nextElementSibling;
     if (!center || !frame) return;

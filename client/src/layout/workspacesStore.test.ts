@@ -467,6 +467,59 @@ describe('セッション一覧との突き合わせ', () => {
     expect(where(store.getDoc(), 'live')).toEqual(['1:a:bottom']);
   });
 
+  it('セッションを作っている間は、その worktree の養子縁組を止める (作った側が名乗る前に、別の場所へ入れない)', async () => {
+    const store = await fresh();
+    store.openWorktreeTile(A);
+    store.openWorktreeTile(C);
+    const release = store.holdAdoption('c:\\WT\\a\\'); // パスの表記が違っても同じ worktree
+    // 作成の応答より先に、一覧の更新が届く
+    store.reconcileSessions([session('new', A.root), session('other', C.root)]);
+    expect(where(store.getDoc(), 'new')).toEqual([]); // まだ誰のものでもない
+    expect(where(store.getDoc(), 'other')).toEqual(['1:c']); // 別の worktree は止めない
+    store.adoptPending();
+    expect(where(store.getDoc(), 'new')).toEqual([]); // 入れ直しでも入らない
+    // 作った側が名乗る (ここでは右ペイン)
+    const doc = store.getDoc();
+    const tile = leaves(activeWorkspace(doc).root).find((l) => l.root === A.root)!;
+    const { claimSession } = await import('./workspaces');
+    store.applyDoc((d) => claimSession(d, d.activeId, 'new', { leafId: tile.id, pane: 'right' }));
+    release();
+    expect(where(store.getDoc(), 'new')).toEqual(['1:a:right']); // 再開しても動かない
+  });
+
+  it('養子縁組を再開したとき、待たせていたぶん (その間に外から作られたもの) を入れる。重ねて止めたら、全部が終わるまで待つ', async () => {
+    const store = await fresh();
+    store.openWorktreeTile(A);
+    const first = store.holdAdoption(A.root);
+    const second = store.holdAdoption(A.root);
+    store.reconcileSessions([session('outside', A.root)]);
+    first();
+    first(); // 何度呼んでも 1 回ぶん
+    expect(where(store.getDoc(), 'outside')).toEqual([]); // もう 1 つが作成中
+    second();
+    expect(where(store.getDoc(), 'outside')).toEqual(['1:a']);
+  });
+
+  it('フォーカスのあるタイルをファイルのパネルにする (ファイル検索の入口)。ほかのタイルは触らない', async () => {
+    const store = await fresh();
+    store.openWorktreeTile(A);
+    store.openWorktreeTile(C);
+    const views = () => leaves(activeWorkspace(store.getDoc()).root).map((l) => `${name(l.root)}:${l.view}`);
+    store.applyDoc((d) => ({
+      ...d,
+      workspaces: d.workspaces.map((w) => {
+        if (w.id !== d.activeId || w.root?.type !== 'split') return w;
+        return { ...w, root: { ...w.root, children: w.root.children.map((c) => ({ ...c, view: 'git' }) as TileNode) } };
+      }),
+    }));
+    expect(views()).toEqual(['a:git', 'c:git']);
+    store.showFilesInFocusedTile(); // フォーカスは最後に開いた c
+    expect(views()).toEqual(['a:git', 'c:files']);
+    const before = store.getDoc();
+    store.showFilesInFocusedTile();
+    expect(store.getDoc()).toBe(before); // 既にファイルのパネルなら何もしない
+  });
+
   it('ワークスペースを閉じても、そこにあったセッションは同じ worktree のタイルへ移る', async () => {
     const store = await fresh();
     store.openWorktreeTile(A);

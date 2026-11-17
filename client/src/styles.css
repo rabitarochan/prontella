@@ -1154,12 +1154,13 @@ textarea:focus {
   margin: 0 3px;
   background: var(--hairline);
 }
-/* 狭いタイルでは、ペインの開閉を残して、タイルを割るボタンのほうを引っ込める。
-   タイルは worktree を並べるほど狭くなるが、そのタイルでエージェントやターミナルを
-   固定するペインは、狭いときほど要る。狭いタイルをさらに割ることはまず無い
-   (割りたければ広げてから) */
-@container tile (max-width: 460px) {
+/* 狭いタイルでは、ペインの開閉と閉じる × を残して、タイルを割る・畳む・広げるボタンを
+   引っ込める。タイルは worktree を並べるほど狭くなり (1680px の画面に 3 枚で 450px)、
+   ヘッダーには持ち主の名前とパネルの操作 (Git の同期ボタン等) も入る。ペインは狭いとき
+   ほど要るので残す。割る / 畳む / 広げるは、タイルを広げてから使えば足りる */
+@container tile (max-width: 520px) {
   .tile-actions .tile-split-btn,
+  .tile-actions .tile-size-btn,
   .tile-actions-sep {
     display: none;
   }
@@ -1490,6 +1491,9 @@ button.statusbar-item:hover:not(:disabled) {
   align-items: center;
   gap: 2px;
   padding: 0 4px;
+  /* 入りきらない中身は切る。切らないと、狭いタイルで右隣のボタン (ペインの開閉・閉じる) に
+     重なり、どちらも押しにくくなる (Git の同期ボタンで実測) */
+  overflow: hidden;
 }
 /* 先頭ゾーン内スロット: ツリー切替 + ツリー操作 (右寄せは .side-switch-actions) */
 .tile-bar-slot-lead {
@@ -2294,8 +2298,15 @@ button.statusbar-item:hover:not(:disabled) {
 .tile-pane.dragging {
   opacity: 0.5;
 }
+/* フォーカスのあるタイル = キー入力とコマンド (Ctrl+P / コマンドパレット) の宛先。
+   別々の worktree のタイルが並ぶので、どれが宛先かを取り違えないよう、はっきり示す:
+   枠をアクセント色にして外側に 1px 足す (暗い配色では、枠の色を混ぜるだけだと
+   見分けがつかなかった) */
 .tile-pane.focused {
-  border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
+  border-color: var(--primary);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--primary) 45%, transparent),
+    var(--card-shadow);
 }
 /* タイルバー: モックアップの .tile-bar (26px 要素 + 極薄の下罫線)。
    余白は先頭ゾーン / アクション側が持つ (files ビューのゾーン分割のため) */
@@ -2450,11 +2461,16 @@ button.statusbar-item:hover:not(:disabled) {
   display: inline-flex;
   align-items: baseline;
   gap: 5px;
-  min-width: 0;
-  max-width: 280px;
+  /* 幅が足りなければ縮んで省略記号になる。0 までは縮めない — 名前が消えると、
+     並んだタイルがどの worktree か分からなくなる */
+  flex: 0 1 auto;
+  min-width: 56px;
+  max-width: 320px;
   white-space: nowrap;
 }
 .tile-owner-repo {
+  /* 縮めるときは repo 名から先に (ブランチ名のほうが、同じ repo の worktree を見分ける) */
+  flex: 0 3 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2470,14 +2486,13 @@ button.statusbar-item:hover:not(:disabled) {
   text-overflow: ellipsis;
   font-weight: 600;
 }
-/* 狭いタイルでは repo 名を落としてブランチ名だけにする (全体はツールチップで読める) */
-@container tile (max-width: 560px) {
+/* ごく狭いタイルでだけ、repo 名を落としてブランチ名だけにする (全体はツールチップで読める)。
+   ふつうの狭さでは落とさない: 3 枚並べた程度 (各 450px) で落とすと、別々の repo の
+   タイルがどれも「main」になって見分けがつかない */
+@container tile (max-width: 300px) {
   .tile-owner-repo,
   .tile-owner-sep {
     display: none;
-  }
-  .tile-owner {
-    max-width: 160px;
   }
 }
 .tile-actions {
@@ -3098,10 +3113,20 @@ button.statusbar-item:hover:not(:disabled) {
 }
 .term-empty p {
   margin: 0;
+  padding: 0 12px;
+  text-align: center;
 }
+/* 狭い場所 (タイルの中のペイン等) では折り返して縦に並ぶ。ボタンの文字は折り返させない —
+   折り返すと、ボタンが 1 文字幅の縦長になる */
 .term-empty-buttons {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
+  padding: 0 12px;
+}
+.term-empty-buttons button {
+  white-space: nowrap;
 }
 .term-empty-buttons .claude {
   color: var(--primary);

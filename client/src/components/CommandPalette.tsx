@@ -8,12 +8,13 @@ import { enterMonitor, enterTimeline, enterVnc, exitMonitor, exitTimeline, exitV
 import { useMonitorView } from '../layout/monitorViewStore';
 import { useTimelineView } from '../layout/timelineViewStore';
 import { useScratchTerm } from '../layout/scratchTermStore';
-import { getFocusedOwner, openWorktreeTile } from '../layout/workspacesStore';
+import { openWorktreeTile } from '../layout/workspacesStore';
 import { getActiveWorktreeCommands } from '../layout/worktreeCommands';
 import { useVncView } from '../layout/vncViewStore';
 import { setMetricsTier, useMetricsConfig } from '../metrics';
 import { isActive } from '../repoSections';
-import { getActiveFilesTab, type FilesTabHandle } from '../search/registry';
+import { hasFocusedWorktree, withFocusedFilesTab } from '../search/focusedFilesTab';
+import type { FilesTabHandle } from '../search/registry';
 import { useDeck } from '../store';
 import { useTheme } from '../theme/themeStore';
 import type { ActiveRepo } from '../types';
@@ -117,15 +118,15 @@ export default function CommandPalette({
         },
       );
     }
-    // フォーカスのあるタイルの worktree のファイルビューが相手 (上の wtCommands と同じ宛先)
-    const filesTab = getActiveFilesTab(getFocusedOwner()?.root);
-    if (filesTab) {
+    // フォーカスのあるタイルの worktree のファイルビューが相手 (上の wtCommands と同じ宛先)。
+    // そのタイルが別のパネルを出していれば、ファイルのパネルに切り替えてから開く
+    if (hasFocusedWorktree()) {
       all.push({
         id: 'cmd:quickopen',
         section: 'commands',
         icon: 'search',
         label: t('palette.quickOpen'),
-        run: () => onOpenQuickOpen(filesTab),
+        run: () => void withFocusedFilesTab(onOpenQuickOpen),
       });
     }
     for (const repo of repos.filter(isActive)) {

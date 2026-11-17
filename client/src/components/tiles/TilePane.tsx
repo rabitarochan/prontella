@@ -203,8 +203,13 @@ export default function TilePane({
         minimized ? 'minimized' : ''
       }`}
       // mousedown ではなく pointerdown: メニューのボタンは pointerdown を止めるので
-      // mousedown が出ない (TileWorkspace の同じリスナーの注記を参照)
+      // mousedown が出ない (TileWorkspace の同じリスナーの注記を参照)。
+      // focus も拾う: Tab キーでヘッダーやアイコン列のボタンへ移ったときも、このタイルを
+      // フォーカス中にする (中身の側は TileWorkspace が拾う。ここへは届かない — 中身は
+      // ポータルで描いていて、React のイベントはこの要素を通らない)。拾わないと、
+      // キーボードはこのタイルにあるのに、コマンドパレットのコマンドが前のタイルに効く
       onPointerDownCapture={() => actions.focusLeaf(leaf.id)}
+      onFocusCapture={() => actions.focusLeaf(leaf.id)}
     >
       <header
         className="tile-header"
@@ -304,14 +309,14 @@ export default function TilePane({
               <span className="codicon codicon-split-vertical" />
             </button>
             <button
-              className="icon-btn"
+              className="icon-btn tile-size-btn"
               title={t('tile.minimizeTooltip')}
               onClick={() => actions.minimize(leaf.id)}
             >
               <span className="codicon codicon-chrome-minimize" />
             </button>
             <button
-              className="icon-btn"
+              className="icon-btn tile-size-btn"
               title={maximized ? t('tile.restoreTooltip') : t('tile.maximizeTooltip')}
               onClick={() => actions.toggleMaximize(leaf.id)}
             >

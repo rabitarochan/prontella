@@ -313,12 +313,43 @@ export function useFocusedRoot(): string | null {
 
 // --- セッション一覧との突き合わせ ---------------------------------------------------
 
+// いまセッションを作っている最中の worktree (正規化したパス → 作成中の数)。
+const creating = new Map<string, number>();
+
+/**
+ * その worktree でセッションを作るあいだ、養子縁組を止める。返り値を呼ぶと再開する
+ * (何度呼んでもよい)。
+ *
+ * サーバーは作成の応答より先に一覧の更新を配る。止めないと、作った側が置き場を名乗る前に
+ * 養子縁組がそのセッションをタイルの本体へ入れてしまう。持ち主はすぐ正しい場所へ移るが、
+ * その一瞬に本体のタブ列で新しいタブが前面に出て入力を取り、移された直後に元のタブが
+ * 取り返す — ペインに作ったターミナルへ打ったつもりのキーが、本体の別のターミナルへ入る
+ * (実測 11/11)。作っている間だけ待たせれば、セッションは最初から名乗った場所に現れる。
+ */
+export function holdAdoption(root: string): () => void {
+  const key = normPath(root);
+  creating.set(key, (creating.get(key) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const left = (creating.get(key) ?? 1) - 1;
+    if (left <= 0) creating.delete(key);
+    else creating.set(key, left);
+    // 待たせていたぶん (同じ worktree で、ちょうどその間に外から作られたもの) を入れる
+    adoptPending();
+  };
+}
+
 /** セッションを「どの worktree のものか」で、文書にあるタイルの root へ対応づける。 */
 function located(doc: WorkspacesDoc, sessions: TerminalSession[]) {
   // パスの表記ゆれ (区切り文字・大文字小文字) を吸収して突き合わせ、タイルが持つ表記を返す
   const roots = new Map(allLeaves(doc).map((l) => [normPath(l.root), l.root]));
   return sessions.flatMap((s) => {
-    const root = roots.get(normPath(s.cwd));
+    const key = normPath(s.cwd);
+    // 作成中の worktree のぶんは、作った側が名乗り終えるまで待たせる (holdAdoption)
+    if (creating.has(key)) return [];
+    const root = roots.get(key);
     return root === undefined ? [] : [{ id: s.id, kind: s.kind, root }];
   });
 }
@@ -466,6 +497,21 @@ export function dropWorktreeTile(
   if (consume) removeKey(savedKey(owner.root));
   adoptPending();
   requestTileFocus();
+}
+
+/**
+ * フォーカスのあるタイルをファイルのパネルにする。フォーカスのあるタイルが無い / 既に
+ * ファイルのパネルなら何もしない。ファイル検索 (Ctrl+P / Ctrl+Shift+F) を、Git や
+ * エージェントのパネルを出しているタイルからも使えるようにするための入口。
+ */
+export function showFilesInFocusedTile(): void {
+  applyDoc((doc) => {
+    if (!doc.shown) return doc;
+    const ws = activeWorkspace(doc);
+    const leaf = focusedLeaf(ws);
+    if (!leaf || leaf.view === 'files') return doc;
+    return updateTree(doc, ws.id, (root) => root && mapLeaves(root, (l) => (l.id === leaf.id ? { ...l, view: 'files' } : l)));
+  });
 }
 
 /** ワークスペースを切り替える (ヘッダーのタブ)。 */

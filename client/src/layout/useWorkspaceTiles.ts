@@ -42,7 +42,14 @@ import {
   updateWorkspace,
   type WorkspacesDoc,
 } from './workspaces';
-import { adoptPending, applyDoc, dropWorktreeTile, getDoc, useWorkspaces } from './workspacesStore';
+import {
+  adoptPending,
+  applyDoc,
+  dropWorktreeTile,
+  getDoc,
+  holdAdoption,
+  useWorkspaces,
+} from './workspacesStore';
 
 export function useWorkspaceTiles(workspaceId: string, sessions: TerminalSession[] | null): TileActions {
   const t = useT();
@@ -107,6 +114,27 @@ export function useWorkspaceTiles(workspaceId: string, sessions: TerminalSession
       return (leafId ? findLeaf(ws.root, leafId) : null) ?? focusedLeaf(ws);
     };
 
+    /**
+     * worktree `cwd` にセッションを作って、`owner` のものにする。作っている間は、その
+     * worktree の養子縁組を止めておく (holdAdoption — 作ったセッションが、名乗る前に
+     * 別の場所へ一度入るのを防ぐ)。
+     */
+    const createFor = async (
+      cwd: string,
+      owner: SessionOwner,
+      create: (place: (s: TerminalSession) => void) => Promise<unknown>,
+    ) => {
+      const release = holdAdoption(cwd);
+      try {
+        await create((session) => {
+          claim(owner)(session);
+          release();
+        });
+      } finally {
+        release(); // 作成に失敗しても、止めたままにしない
+      }
+    };
+
     const open = async (view: 'term' | 'cli' | 'chat', leafId: string | undefined, create: (cwd: string, place: (s: TerminalSession) => void) => Promise<unknown>) => {
       const target = targetLeaf(leafId);
       if (!target) return;
@@ -114,7 +142,7 @@ export function useWorkspaceTiles(workspaceId: string, sessions: TerminalSession
       applyDoc((doc) =>
         focusOf(target.id)(treeOf((r) => updateLeaf(r, target.id, (l) => (l.view === view ? l : { ...l, view })))(doc)),
       );
-      await create(target.root, claim({ leafId: target.id }));
+      await createFor(target.root, { leafId: target.id }, (place) => create(target.root, place));
     };
 
     const actions: Omit<TileActions, 'layout' | 'focusedLeafId'> = {
@@ -232,14 +260,14 @@ export function useWorkspaceTiles(workspaceId: string, sessions: TerminalSession
         const leaf = findLeaf(current()?.root ?? null, leafId);
         if (!leaf) return;
         applyDoc(layoutOf((l) => setPaneOpenIn(l, leafId, side, true)));
-        await createTerminalIn(leaf.root, run, claim({ leafId, pane: side }));
+        await createFor(leaf.root, { leafId, pane: side }, (place) => createTerminalIn(leaf.root, run, place));
       },
 
       openChatInPane: async (leafId, side, resume) => {
         const leaf = findLeaf(current()?.root ?? null, leafId);
         if (!leaf) return;
         applyDoc(layoutOf((l) => setPaneOpenIn(l, leafId, side, true)));
-        await createAgentIn(leaf.root, claim({ leafId, pane: side }), resume);
+        await createFor(leaf.root, { leafId, pane: side }, (place) => createAgentIn(leaf.root, place, resume));
       },
     };
     return actions;

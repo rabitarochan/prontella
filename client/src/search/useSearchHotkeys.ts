@@ -1,14 +1,16 @@
 import { useEffect } from 'react';
-import { getFocusedOwner } from '../layout/workspacesStore';
-import { getActiveFilesTab, type FilesTabHandle } from './registry';
+import { withFocusedFilesTab } from './focusedFilesTab';
+import type { FilesTabHandle } from './registry';
 
 /**
- * VS Code-style search hotkeys, window-wide while some files view is visible:
+ * VS Code-style search hotkeys, window-wide while a workspace is on screen:
  *   Ctrl+P       → Quick Open (fuzzy file name search)
  *   Ctrl+Shift+F → text search panel in the target FilesTab
  * Captured before Monaco (which binds neither chord); plain Ctrl+F stays
  * Monaco's find. With a terminal focused the keys pass through to the shell,
- * and with no files view visible the browser defaults (print) stay intact.
+ * and with no workspace on screen the browser defaults (print) stay intact.
+ * The target is the focused tile's worktree; a tile showing another panel
+ * (Git, agent, …) is switched to its files panel first (withFocusedFilesTab).
  */
 export function useSearchHotkeys(openQuickOpen: (target: FilesTabHandle) => void): void {
   useEffect(() => {
@@ -19,13 +21,13 @@ export function useSearchHotkeys(openQuickOpen: (target: FilesTabHandle) => void
       const isTextSearch = key === 'f' && e.shiftKey;
       if (!isQuickOpen && !isTextSearch) return;
       if ((e.target as HTMLElement | null)?.closest?.('.xterm')) return;
-      // フォーカスのあるタイルの worktree のファイルビューが相手
-      const tab = getActiveFilesTab(getFocusedOwner()?.root);
-      if (!tab) return;
+      const handled = withFocusedFilesTab((tab) => {
+        if (isQuickOpen) openQuickOpen(tab);
+        else tab.showSearchPanel();
+      });
+      if (!handled) return;
       e.preventDefault(); // suppress Chrome's print dialog for Ctrl+P
       e.stopPropagation();
-      if (isQuickOpen) openQuickOpen(tab);
-      else tab.showSearchPanel();
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);

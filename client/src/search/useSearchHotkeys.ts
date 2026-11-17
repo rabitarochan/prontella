@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useDeck } from '../store';
 import { getActiveFilesTab, type FilesTabHandle } from './registry';
 
 /**
@@ -18,7 +19,8 @@ export function useSearchHotkeys(openQuickOpen: (target: FilesTabHandle) => void
       const isTextSearch = key === 'f' && e.shiftKey;
       if (!isQuickOpen && !isTextSearch) return;
       if ((e.target as HTMLElement | null)?.closest?.('.xterm')) return;
-      const tab = getActiveFilesTab();
+      // 並んでいる worktree 画面のうち、フォーカスのある画面のファイルビューが相手
+      const tab = getActiveFilesTab(useDeck.getState().selected?.worktreePath);
       if (!tab) return;
       e.preventDefault(); // suppress Chrome's print dialog for Ctrl+P
       e.stopPropagation();

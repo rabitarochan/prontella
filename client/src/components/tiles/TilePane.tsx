@@ -48,6 +48,7 @@ function aggregateStatus(leaf: LeafNode, sessions: TerminalSession[] | null): Ag
  * appendChild of the already-parented host is just a move.
  */
 export default function TilePane({
+  root,
   leaf,
   sessions,
   focused,
@@ -56,6 +57,8 @@ export default function TilePane({
   actions,
   host,
 }: {
+  /** worktree パス (タイルのドラッグを、同じ worktree 画面の中に限るため)。 */
+  root: string;
   leaf: LeafNode;
   sessions: TerminalSession[] | null;
   focused: boolean;
@@ -79,11 +82,14 @@ export default function TilePane({
   // DnD レイアウト再構成: ドラッグ中はドロップ先候補の全タイルに 5 ゾーンの
   // オーバーレイを出す (VS Code のタブ DnD と同じ UX)。
   const draggingId = useTileDnd((s) => s.draggingId);
+  const draggingRoot = useTileDnd((s) => s.root);
   const dndStart = useTileDnd((s) => s.start);
   const dndEnd = useTileDnd((s) => s.end);
   const [dropZone, setDropZone] = useState<TileDropZone | null>(null);
   const isDragSource = draggingId === leaf.id;
-  const isDropTarget = draggingId !== null && !isDragSource;
+  // 落とし先になるのは同じ worktree のタイルだけ。worktree 画面は並べて開けるが、
+  // タイルは自分の worktree の木の中でしか動かせない
+  const isDropTarget = draggingId !== null && !isDragSource && draggingRoot === root;
 
   const onHeaderDragStart = (e: React.DragEvent) => {
     const el = e.target as HTMLElement;
@@ -100,7 +106,7 @@ export default function TilePane({
     // Firefox はデータ 0 個だとドラッグ自体を開始しない
     e.dataTransfer.setData('text/plain', leaf.id);
     e.dataTransfer.effectAllowed = 'move';
-    dndStart(leaf.id);
+    dndStart(leaf.id, root);
   };
 
   const zoneFromEvent = (e: React.DragEvent): TileDropZone =>

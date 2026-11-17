@@ -169,6 +169,16 @@ const CORE_STRINGS = {
 
   // ---- ワークツリービュー ----
   'wt.equalizeLayout': { ja: 'パネルを均等割り', en: 'Even out panels' },
+  'workspace.closeView': {
+    ja: 'この画面を閉じる (ターミナルやエージェントは動き続けます)',
+    en: 'Close this view (terminals and agents keep running)',
+  },
+  'workspace.dragHint': { ja: 'ドラッグして画面を並べ替え', en: 'Drag to rearrange views' },
+  'workspace.dropToOpen': { ja: 'ここに落として開く', en: 'Drop here to open' },
+  'workspace.rowHint': {
+    ja: 'クリックで開く / ドラッグして好きな場所へ並べる',
+    en: 'Click to open, or drag to place it where you want',
+  },
 
   // ---- テーマ ----
   'theme.light': { ja: 'ライト', en: 'Light' },

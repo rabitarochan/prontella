@@ -1,5 +1,18 @@
 import { create } from 'zustand';
 import { api } from './api';
+import {
+  closeWorktree as closeInWorkspace,
+  dropWorktree as dropInWorkspace,
+  findWorkspaceLeaf,
+  neighborOfWorktree,
+  openWorktree,
+  pruneWorkspace,
+  sanitizeWorkspace,
+  setWorkspaceSizes,
+  workspaceLeaves,
+  type WorkspaceDropZone,
+  type WorkspaceNode,
+} from './layout/workspaceTree';
 import { metrics } from './metrics/core';
 import { applyRepoMeta, applyRepoMoveLocally, isActive } from './repoSections';
 import type { Repo, RepoGroup, RepoLayoutResponse, RepoMove } from './types';
@@ -14,7 +27,21 @@ interface DeckState {
   /** サイドバーのグループ定義 (配列順 = 表示順)。repos と同じ refresh() で取り直す。 */
   groups: RepoGroup[];
   loaded: boolean;
+  /**
+   * フォーカスのある worktree 画面。null = ワークスペースを離れている (デッキ / モニター /
+   * タイムライン / VNC を表示中)。
+   */
   selected: Selection | null;
+  /**
+   * 並べて開いている worktree 画面の配置 (layout/workspaceTree.ts)。`selected` はこの中の
+   * 1 つを指す。`selected` が null のあいだも配置は残っていて、どれかの worktree を選ぶと
+   * 並びごと戻る。
+   *
+   * 一覧から消えた worktree (外で削除された等) の画面もここには残りうる — 描画する側が
+   * いま存在するものだけに絞る。一時的に取得できなかっただけなら、戻ってきたときに
+   * 画面も戻る (`selected` を無効なまま残しているのと同じ扱い)。
+   */
+  workspace: WorkspaceNode | null;
   error: string | null;
   /**
    * repos を取り直す。
@@ -25,7 +52,28 @@ interface DeckState {
    * 表示する。既定 (false) は常に新規取得。
    */
   refresh: (opts?: { reuseInFlight?: boolean }) => Promise<void>;
+  /**
+   * worktree を選ぶ (一覧のクリック・通知・コマンドパレット・画面の中のクリック)。
+   * まだ並んでいなければ、フォーカス中の画面の右隣へ新しく並べる。既に並んでいれば
+   * その画面へフォーカスを移すだけ。null はワークスペースを離れる (配置は残る)。
+   */
   select: (selection: Selection | null) => void;
+  /**
+   * worktree を、並んでいる画面 `targetPath` の `zone` へ落とす (一覧や画面ヘッダーからの
+   * ドラッグ)。上下左右 = 隣へ分割して入れる / center = その画面と入れ替える。
+   * 落とした worktree へフォーカスを移す。
+   */
+  dropWorktree: (selection: Selection, targetPath: string, zone: WorkspaceDropZone) => void;
+  /**
+   * 並んでいる画面を閉じる。フォーカス中の画面だったら隣へ移し、最後の 1 つだったら
+   * ワークスペースを離れる。閉じても worktree のターミナルやエージェントは動き続け、
+   * 開いていたファイルと未保存の編集も保存されている (選び直せば戻る)。
+   */
+  closeWorktree: (worktreePath: string) => void;
+  /** その repo の画面を全部閉じる (repo の削除・アーカイブ)。 */
+  closeWorktreesOf: (repoId: string) => void;
+  /** 画面どうしの境目を動かした結果を保存する。 */
+  resizeWorkspace: (splitId: string, sizes: number[]) => void;
   setError: (error: string | null) => void;
   /**
    * 楽観更新する。失敗したら退避しておいた直前の配列に戻し setError する。
@@ -48,6 +96,41 @@ interface DeckState {
 }
 
 const SELECTED_STORAGE_KEY = 'prontella.selected';
+const WORKSPACE_STORAGE_KEY = 'prontella.workspace';
+
+function persist(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // storage unavailable — 状態はメモリ上でのみ有効になる
+  }
+}
+
+function sameSelection(a: Selection | null, b: Selection | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.repoId === b.repoId && a.worktreePath === b.worktreePath;
+}
+
+/**
+ * 初回ロード成功時のみ呼ばれる。保存してある画面の並びを、取得済みの repos に照らして
+ * 復元する。起動時に存在しない worktree は並びから外す。
+ *
+ * `selected` (復元済みの選択) が並びに無ければ足す — 並びを保存していなかった頃の
+ * データは選択 1 件だけなので、それが 1 画面の並びになる。
+ */
+function restoreWorkspace(repos: Repo[], selected: Selection | null): WorkspaceNode | null {
+  let saved: WorkspaceNode | null = null;
+  try {
+    const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
+    if (raw !== null) saved = sanitizeWorkspace(JSON.parse(raw));
+  } catch {
+    // 壊れた JSON / storage unavailable — 並びなしから始める
+  }
+  let workspace = pruneWorkspace(saved, (leaf) => findSelection(repos, leaf) !== null);
+  if (selected) workspace = openWorktree(workspace, selected, null);
+  persist(WORKSPACE_STORAGE_KEY, workspace);
+  return workspace;
+}
 
 function isSelectionLike(value: unknown): value is Selection {
   return (
@@ -169,6 +252,7 @@ export const useDeck = create<DeckState>((set, get) => ({
   groups: [],
   loaded: false,
   selected: null,
+  workspace: null,
   error: null,
   refresh: async (opts) => {
     // 進行中の取得への相乗りは opt-in。ポーラー以外 (変異直後の refresh) が
@@ -197,7 +281,15 @@ export const useDeck = create<DeckState>((set, get) => ({
         set((state) => {
           if (!restoreAttempted && state.selected === null) {
             restoreAttempted = true;
-            return { repos, groups, loaded: true, error: null, selected: restoreSelection(repos) };
+            const selected = restoreSelection(repos);
+            return {
+              repos,
+              groups,
+              loaded: true,
+              error: null,
+              selected,
+              workspace: restoreWorkspace(repos, selected),
+            };
           }
           return { repos, groups, loaded: true, error: null };
         });
@@ -220,13 +312,53 @@ export const useDeck = create<DeckState>((set, get) => ({
     return tracked;
   },
   select: (selected) => {
-    try {
-      // null も保存する(明示的に Deck 一覧に戻った状態をリロード後も再現するため)
-      localStorage.setItem(SELECTED_STORAGE_KEY, JSON.stringify(selected));
-    } catch {
-      // storage unavailable — 選択状態はメモリ上でのみ有効になる
+    const state = get();
+    // 並んでいなければ、フォーカス中の画面の右隣へ足す (既に並んでいれば同じ参照が返る)
+    const workspace = selected
+      ? openWorktree(state.workspace, selected, state.selected?.worktreePath ?? null)
+      : state.workspace;
+    // 画面の中をクリックするたびに呼ばれる。何も変わらないなら保存も再描画もしない
+    if (workspace === state.workspace && sameSelection(state.selected, selected)) return;
+    // null も保存する(明示的に Deck 一覧に戻った状態をリロード後も再現するため)
+    persist(SELECTED_STORAGE_KEY, selected);
+    if (workspace !== state.workspace) persist(WORKSPACE_STORAGE_KEY, workspace);
+    set({ selected, workspace });
+  },
+  dropWorktree: (selection, targetPath, zone) => {
+    const state = get();
+    const workspace = dropInWorkspace(state.workspace, selection, targetPath, zone);
+    if (workspace === state.workspace && sameSelection(state.selected, selection)) return;
+    persist(SELECTED_STORAGE_KEY, selection);
+    persist(WORKSPACE_STORAGE_KEY, workspace);
+    set({ selected: selection, workspace });
+  },
+  closeWorktree: (worktreePath) => {
+    const state = get();
+    if (!findWorkspaceLeaf(state.workspace, worktreePath)) return;
+    const workspace = closeInWorkspace(state.workspace, worktreePath);
+    let selected = state.selected;
+    if (selected?.worktreePath === worktreePath) {
+      const next = neighborOfWorktree(state.workspace, worktreePath);
+      selected = next ? { repoId: next.repoId, worktreePath: next.worktreePath } : null;
+      persist(SELECTED_STORAGE_KEY, selected);
     }
-    set({ selected });
+    persist(WORKSPACE_STORAGE_KEY, workspace);
+    set({ selected, workspace });
+  },
+  closeWorktreesOf: (repoId) => {
+    // 1 つずつ閉じる: フォーカスは毎回隣へ移り、最後はその repo でない画面 (無ければ null) に落ち着く
+    for (const leaf of workspaceLeaves(get().workspace)) {
+      if (leaf.repoId === repoId) get().closeWorktree(leaf.worktreePath);
+    }
+    // 並びには無いが選択だけが残っている場合 (並びを保存していなかった頃の状態など) も外す
+    if (get().selected?.repoId === repoId) get().select(null);
+  },
+  resizeWorkspace: (splitId, sizes) => {
+    const state = get();
+    if (!state.workspace) return;
+    const workspace = setWorkspaceSizes(state.workspace, splitId, sizes);
+    persist(WORKSPACE_STORAGE_KEY, workspace);
+    set({ workspace });
   },
   setError: (error) => set({ error }),
   reorderRepos: async (order, move) => {

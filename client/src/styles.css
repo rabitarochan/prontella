@@ -593,6 +593,14 @@ textarea:focus {
   background: color-mix(in srgb, var(--primary) 14%, transparent);
   color: var(--fg);
 }
+/* 画面として並んでいるが、フォーカスは別の画面にある worktree */
+.wt-row.open:not(.active) {
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+  color: var(--fg);
+}
+.wt-row.dragging {
+  opacity: 0.45;
+}
 .wt-branch {
   flex: 1;
   overflow: hidden;
@@ -803,12 +811,152 @@ textarea:focus {
 
 /* ---- worktree view ---- */
 
+/* ---- 並べて開いた worktree 画面 (WorkspaceGrid) ----
+   分割の木を Group / Panel に写したジオメトリの中に、worktree 画面 (.wt-view) の
+   安定 host (.ws-host) を取り込む。タイルのグリッド (.tile-grid 以下) と同じ組み立て */
+.ws-grid {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.ws-group {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.ws-panel {
+  display: flex;
+}
+.ws-panel > * {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+/* 画面 1 つぶんの枠。ドラッグ中の落とし先オーバーレイ (.tile-drop-overlay) の基準 */
+.ws-slot {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.ws-slot-body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.ws-host {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+/* 画面どうしの境目は 1px の線。隣り合う画面はどちらも同じカンバス色なので、線が無いと
+   どこまでがどの worktree か分からない。掴める幅はライブラリーが広げる (.pane-separator-inset
+   の注記と同じ)。ホバー / ドラッグ中は 3px のアクセント色に太らせる */
+.ws-separator {
+  position: relative;
+  background: var(--border);
+}
+.ws-separator-h {
+  width: 1px;
+}
+.ws-separator-v {
+  height: 1px;
+}
+.ws-separator::after {
+  content: '';
+  position: absolute;
+  z-index: 5;
+  background: transparent;
+  transition: background 0.15s;
+}
+.ws-separator-h::after {
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  right: -1px;
+}
+.ws-separator-v::after {
+  left: 0;
+  right: 0;
+  top: -1px;
+  bottom: -1px;
+}
+.ws-separator:hover::after,
+.ws-separator[data-separator='active']::after,
+.ws-separator[data-separator='focus']::after {
+  background: var(--primary);
+}
+/* ワークスペースを表示していないとき (デッキ等) の落とし先。一覧から worktree を
+   ドラッグしているあいだだけメイン領域を覆う */
+.ws-open-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  color: var(--fg-dim);
+  font-size: 13px;
+}
+.ws-open-drop > span {
+  padding: 10px 18px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  pointer-events: none;
+}
+.ws-open-drop.over > span {
+  border-color: var(--primary);
+  color: var(--fg);
+}
+
 .wt-view {
   display: flex;
   flex-direction: column;
   height: 100%;
   /* カンバス: アプリ地 (--bg) より一段明るい地にカードが浮かぶ (モックアップの .work-main) */
   background: var(--canvas);
+}
+/* 並べて開いているとき、フォーカスのある画面を上端の線で示す (キー入力やコマンドパレットの
+   宛先)。フォーカスの無い画面は見出しとタイルのフォーカス枠を控えめにする。
+   画面が 1 つだけのときは何も足さない — 見た目は並べる前と同じ */
+.ws-multi .wt-view {
+  box-shadow: inset 0 2px 0 transparent;
+}
+.ws-multi .wt-view.focused {
+  box-shadow: inset 0 2px 0 var(--primary);
+}
+.ws-multi .wt-view:not(.focused) .wt-header-branch {
+  color: var(--fg-dim);
+}
+.ws-multi .wt-view:not(.focused) .tile-pane.focused {
+  border-color: var(--border);
+}
+/* 画面ごと動かす持ち手 (タイルの .tile-drag-handle と同じ見た目)。動かす先が無い
+   1 画面のときは出さない */
+.wt-drag-handle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  flex-shrink: 0;
+  color: var(--fg-dim);
+  opacity: 0.6;
+  cursor: grab;
+}
+.wt-drag-handle svg {
+  width: 13px;
+  height: 13px;
+}
+.wt-drag-handle:hover {
+  opacity: 1;
+}
+.ws-multi .wt-drag-handle {
+  display: inline-flex;
 }
 /* ヘッダーはカンバス上のパンくず (repo / branch / 状態)。面も罫線も持たない */
 .wt-header {

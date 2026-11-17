@@ -40,11 +40,14 @@ export default function SplitPanel({
   id,
   initialSize,
   fixedPx,
+  minSize = '120px',
   className,
   style,
   children,
 }: {
   id: string;
+  /** ドラッグで縮められる下限 (既定 120px)。中身が大きい区画 (worktree 画面) は広めに取る。 */
+  minSize?: string;
   /** 省略すると Panel は defaultSize 無しになり、**残りを兄弟と等分**で受け取る
    *  (react-resizable-panels の既定レイアウト計算)。畳まれた兄弟がいる Group で
    *  展開中のペインに使う — px と % を兄弟で混ぜずに合計 100% を保てる。 */
@@ -64,7 +67,7 @@ export default function SplitPanel({
     <Panel
       id={panelId(id)}
       defaultSize={fixed ?? frozen.initialSize}
-      minSize={fixed ?? '120px'}
+      minSize={fixed ?? minSize}
       maxSize={fixed ?? undefined}
       className={className}
       style={{ overflow: 'hidden', ...style }}

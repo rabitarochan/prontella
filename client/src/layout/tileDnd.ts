@@ -6,15 +6,21 @@ import { create } from 'zustand';
  * 表示切替で再描画される必要があるため、モジュール変数ではなく zustand で持つ。
  * dataTransfer.getData は dragover 中に読めない (protected mode) ため、判定は
  * 常にこのストアを正とする。
+ *
+ * `root` (worktree のパス) も一緒に持つ: worktree 画面は並べて開けるので、別の画面の
+ * タイルは落とし先にしない (タイルは自分の worktree の木の中でしか動かせない)。
  */
 interface TileDndState {
   draggingId: string | null;
-  start: (leafId: string) => void;
+  /** ドラッグ中のタイルが属する worktree。 */
+  root: string | null;
+  start: (leafId: string, root: string) => void;
   end: () => void;
 }
 
 export const useTileDnd = create<TileDndState>((set) => ({
   draggingId: null,
-  start: (leafId) => set({ draggingId: leafId }),
-  end: () => set({ draggingId: null }),
+  root: null,
+  start: (leafId, root) => set({ draggingId: leafId, root }),
+  end: () => set({ draggingId: null, root: null }),
 }));

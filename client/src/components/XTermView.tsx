@@ -110,6 +110,11 @@ export default function XTermView({
   const claimRef = useRef<(() => void) | null>(null);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
+  // 見えるようになった瞬間の値だけを使う (下の effect)。依存に入れると、autoFocus が
+  // 真になっただけで — worktree 画面をクリックしてフォーカスが移っただけで — 見えている
+  // ターミナル全部が focus() を呼び、いまクリックしたエディターから入力を奪う。
+  const autoFocusRef = useRef(autoFocus);
+  autoFocusRef.current = autoFocus;
   // 非表示中に保留した出力を書き出す入口 (mount effect が差す)。
   const flushDeferredRef = useRef<(() => void) | null>(null);
 
@@ -421,8 +426,8 @@ export default function XTermView({
     // textarea を見せようとして .xterm-container を横スクロールし、画面全体が左へずれた
     // まま残る (2026-11-17 実測: scrollLeft 108〜247、Enter を打つまで直らない)。
     // xterm 自身の term.focus() も preventScroll 付きで呼んでいる。
-    if (autoFocus) containerRef.current?.querySelector('textarea')?.focus({ preventScroll: true });
-  }, [visible, autoFocus]);
+    if (autoFocusRef.current) containerRef.current?.querySelector('textarea')?.focus({ preventScroll: true });
+  }, [visible]);
 
   // ページがアクティブになったとき / 表示に戻ったときに自分の寸法を取り返す
   // (枠が可視のときだけ。枠が 0 の間は主張しても意味がない)。

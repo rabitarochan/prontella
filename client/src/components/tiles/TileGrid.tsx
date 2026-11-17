@@ -64,6 +64,7 @@ export default function TileGrid({
     if (node.type === 'leaf') {
       return (
         <TilePane
+          root={worktree.path}
           leaf={node}
           sessions={sessions}
           focused={actions.focusedLeafId === node.id}

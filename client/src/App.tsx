@@ -14,7 +14,7 @@ import ScratchTermModal from './components/ScratchTermModal';
 import TerminalMonitorView from './components/TerminalMonitorView';
 import TimelineView from './components/TimelineView';
 import VncView from './components/VncView';
-import WorktreeView from './components/WorktreeView';
+import WorkspaceGrid, { WorkspaceOpenDropOverlay } from './components/WorkspaceGrid';
 import { useMonitorView } from './layout/monitorViewStore';
 import { useScratchTerm } from './layout/scratchTermStore';
 import { useTimelineView } from './layout/timelineViewStore';
@@ -165,7 +165,9 @@ export default function App() {
         {!loaded ? (
           <div className="placeholder">{t('common.loading')}</div>
         ) : current ? (
-          <WorktreeView key={current.worktree.path} repo={current.repo} worktree={current.worktree} />
+          // 並べて開いた worktree 画面。`current` はそのうちフォーカスのある 1 つで、
+          // null のあいだ (デッキ等を表示中) はグリッドごと外す — 並びは store に残る
+          <WorkspaceGrid />
         ) : vncActive ? null : monitorActive ? (
           <TerminalMonitorView />
         ) : timelineActive ? (
@@ -173,10 +175,13 @@ export default function App() {
         ) : (
           <DeckView />
         )}
-        {/* VNC ビューは worktree 切替 (WorktreeView の key remount) の影響を受けない
-            main 直下の兄弟に置き、一度入ったらモードを抜けても unmount しない
+        {/* VNC ビューは worktree 画面の出し入れの影響を受けない main 直下の兄弟に置き、
+            一度入ったらモードを抜けても unmount しない
             (display:none 保持が RFB 接続の生存条件)。 */}
         {vncVisited && <VncView visible={vncVisible} />}
+        {/* ワークスペースを出していないあいだの、一覧からのドラッグの落とし先
+            (出しているあいだは各 worktree 画面が落とし先になる) */}
+        {loaded && !current && <WorkspaceOpenDropOverlay />}
       </main>
       {quickOpenTarget && (
         <QuickOpenModal target={quickOpenTarget} onClose={() => setQuickOpenTarget(null)} />

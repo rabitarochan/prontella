@@ -315,6 +315,9 @@ export function useTileLayout(
     (srcId: string, targetId: string, zone: TileDropZone) => {
       const root = layoutRef.current.root;
       if (!root || srcId === targetId) return;
+      // 自分の木に無いタイルは動かせない (落とし先は同じ worktree に限ってあるが、
+      // ここでも確かめる — 通すとフォーカスが存在しないタイルを指す)
+      if (!findLeaf(root, srcId) || !findLeaf(root, targetId)) return;
       if (zone === 'center') {
         update(swapLeaves(root, srcId, targetId));
       } else {

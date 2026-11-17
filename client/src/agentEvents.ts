@@ -5,6 +5,7 @@ import { chime, desktopNotify } from './notify';
 import { openLiveSocket } from './lib/liveSocket';
 import { resolveAgentStatus } from './agentStatus';
 import { useScratchTerm } from './layout/scratchTermStore';
+import { workspaceLeaves } from './layout/workspaceTree';
 import { locateSession, normPath } from './sessionLocate';
 import { useDeck } from './store';
 import { useTimeline } from './timeline/timelineStore';
@@ -147,11 +148,17 @@ function focusSession(session: TerminalSession): void {
 
 function notify(kind: 'waiting' | 'done', session: TerminalSession): void {
   const { desktopEnabled, soundEnabled } = useAgentEvents.getState();
-  // タブが見えていて該当 worktree を開いているなら、目の前の出来事なので通知しない
+  // タブが見えていて該当 worktree を開いているなら、目の前の出来事なので通知しない。
+  // 「開いている」= 画面として並べている worktree のどれか (フォーカス中の 1 つに限らない)。
+  // selected が null のあいだ (デッキ等) はワークスペースを出していないので、並びは数えない
   if (!document.hidden) {
     const hit = findWorktree(session.cwd);
-    const selected = useDeck.getState().selected;
-    if (hit && selected && normPath(selected.worktreePath) === normPath(hit.worktree.path)) return;
+    const { selected, workspace } = useDeck.getState();
+    if (hit && selected) {
+      const target = normPath(hit.worktree.path);
+      const shown = [selected.worktreePath, ...workspaceLeaves(workspace).map((l) => l.worktreePath)];
+      if (shown.some((p) => normPath(p) === target)) return;
+    }
   }
   const label = sessionLabel(session);
   if (soundEnabled) chime(kind);

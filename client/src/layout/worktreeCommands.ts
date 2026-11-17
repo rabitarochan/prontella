@@ -1,12 +1,11 @@
 /**
- * 表示中の WorktreeView が提供するコマンドのレジストリ。search/registry.ts の
+ * フォーカスのある WorktreeView が提供するコマンドのレジストリ。search/registry.ts の
  * FilesTabHandle と同じ流儀のモジュール状態 — コマンドパレットだけが読む。
- * WorktreeView は同時に 1 つしかマウントされない (App が key={path} で切替) ため
- * 単一スロットでよい。
  *
- * ⚠ 複数の worktree を同時に並べて開くようになったら、この前提は崩れる (後から
- * マウントした側だけが登録され、パレットのコマンドがそちらにしか届かない)。
- * そのときは「フォーカス中のワークスペース」を返す形に変える。
+ * worktree 画面は並べて開けるが、スロットは 1 つ: コマンドの宛先は「いまフォーカスの
+ * ある画面」なので、その画面だけが登録する (WorktreeView の `focused`)。フォーカスが
+ * 移ると、前の画面が外して次の画面が入れる。外すときは path を照合するので、順序が
+ * 前後しても次の画面の登録を消さない。
  */
 export interface WorktreeCommands {
   path: string;

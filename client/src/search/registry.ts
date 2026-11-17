@@ -39,12 +39,19 @@ export function touchFilesTab(id: string): void {
   touchedAt.set(id, Date.now());
 }
 
-/** Most recently touched visible FilesTab, else the first visible one. */
-export function getActiveFilesTab(): FilesTabHandle | null {
+/**
+ * Most recently touched visible FilesTab, else the first visible one.
+ *
+ * `root` を渡すと、その worktree の FilesTab に限る。worktree 画面は並べて開けるので、
+ * 呼び出し側は「いまフォーカスのある worktree」を渡す — 渡さないと、Git パネルや
+ * チャットにいるときの Ctrl+P が、最後にファイルを触った別の worktree で開く。
+ */
+export function getActiveFilesTab(root?: string | null): FilesTabHandle | null {
   let best: FilesTabHandle | null = null;
   let bestTouched = -1;
   for (const handle of handles.values()) {
     if (!handle.isVisible()) continue;
+    if (root != null && handle.root !== root) continue;
     const touched = touchedAt.get(handle.id) ?? 0;
     if (best === null || touched > bestTouched) {
       best = handle;

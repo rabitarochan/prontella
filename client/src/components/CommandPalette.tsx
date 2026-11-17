@@ -116,7 +116,8 @@ export default function CommandPalette({
         },
       );
     }
-    const filesTab = getActiveFilesTab();
+    // フォーカスのある worktree 画面のファイルビューが相手 (上の wtCommands と同じ宛先)
+    const filesTab = getActiveFilesTab(useDeck.getState().selected?.worktreePath);
     if (filesTab) {
       all.push({
         id: 'cmd:quickopen',

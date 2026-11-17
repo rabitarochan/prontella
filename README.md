@@ -41,6 +41,10 @@ There are two ways to start Claude Code, and **both keep using your subscription
   The "Layout" dropdown in the Add worktree dialog switches that default to `../<repo>=<branch>` (the **ghq** layout,
   where worktrees sit next to the repository inside `<ghq root>/<host>/<user>/`). The choice is remembered in
   `~/.prontella/config.json`; the default is unchanged, so nothing moves unless you pick it.
+- **Several worktrees side by side**: clicking a worktree in the sidebar adds its view next to the ones already open
+  (or focuses it if it is already there); dragging it from the sidebar drops it where you want — an edge of a view
+  splits there, the middle swaps. Views can be resized, rearranged by their grip, and closed; closing only removes the
+  view, the worktree's terminals and agents keep running. The arrangement is restored on reload.
 - The worktree view is a VS Code-style tile layout (split, drag to resize, persisted per worktree).
   **Each tile has two levels of tabs**: the tile header switches between Files / Git / Terminal, and state survives switching.
   - **Files**: a file tree (react-arborist + VS Code codicons) plus a Monaco editor with a tab per open file (Ctrl+S to save).

@@ -80,15 +80,27 @@ function SessionContent({
   root,
   session,
   state,
+  focused,
 }: {
   view: SessionContentView;
   id: string;
   root: string;
   session: TerminalSession | null;
   state: SessionContentState;
+  focused: boolean;
 }) {
   if (view === 'term') {
-    return <XTermView id={id} claudeMode={session?.claudeDetected ?? false} visible={state.visible} />;
+    return (
+      <XTermView
+        id={id}
+        claudeMode={session?.claudeDetected ?? false}
+        visible={state.visible}
+        // 見えるようになったターミナルが入力を取りにいくのは、フォーカスのある worktree
+        // 画面の中だけ。並べて開いた別の画面で作業しているときに、こちらの画面へ遅れて
+        // 届いたセッションがキー入力を横取りしないように
+        autoFocus={focused}
+      />
+    );
   }
   return <ChatView id={id} root={root} visible={state.visible} />;
 }
@@ -96,11 +108,14 @@ function SessionContent({
 export function SessionContentsProvider({
   root,
   sessions,
+  focused,
   children,
 }: {
   /** worktree パス (チャットの相対リンク解決用)。 */
   root: string;
   sessions: TerminalSession[] | null;
+  /** この worktree 画面にフォーカスがあるか (並べて開いた画面のうちの 1 つ)。 */
+  focused: boolean;
   children: ReactNode;
 }) {
   const hostsRef = useRef(new Map<string, HTMLDivElement>());
@@ -190,6 +205,7 @@ export function SessionContentsProvider({
             root={root}
             session={live.get(id) ?? null}
             state={states.get(key) ?? HIDDEN}
+            focused={focused}
           />,
           layer.hostFor(key),
           key,

@@ -4,6 +4,8 @@ import { agentStatusOf, loadPref, savePref, useAgentStatusResolver } from '../ag
 import { useT } from '../i18n';
 import { beginRepoMutation, useDeck } from '../store';
 import { removeWorktreeLocalState } from '../editorState';
+import { useWorkspaceDnd, WORKSPACE_DRAG_MIME } from '../layout/workspaceDnd';
+import { workspaceLeaves } from '../layout/workspaceTree';
 import {
   ARCHIVED_SECTION,
   PINNED_SECTION,
@@ -89,7 +91,10 @@ export default function Sidebar() {
     repos,
     groups,
     selected,
+    workspace,
     select,
+    closeWorktree,
+    closeWorktreesOf,
     refresh,
     setError,
     reorderRepos,
@@ -111,6 +116,14 @@ export default function Sidebar() {
   // .dragging / .drop-* の描画用 (ドラッグ中の対象そのものはモジュール変数 dragging が正)
   const [dragState, setDragState] = useState<Dragging | null>(null);
   const [indicator, setIndicator] = useState<Indicator | null>(null);
+  // worktree 行のドラッグ (メイン領域へ落として画面を並べる)。repo / グループの並べ替えとは
+  // 別物で、落とし先もこの一覧の外にある (WorkspaceGrid) — 上の dragging には入れない
+  const wsDragging = useWorkspaceDnd((s) => s.dragging);
+  const wsDragStart = useWorkspaceDnd((s) => s.start);
+  const wsDragEnd = useWorkspaceDnd((s) => s.end);
+  // 画面として並んでいる worktree。ワークスペースを離れているあいだ (デッキ等) も並びは
+  // 残っているので印を出す — どれかを選ぶと、印の付いた画面がまとめて戻る
+  const openPaths = new Set(workspaceLeaves(workspace).map((l) => l.worktreePath));
 
   useEffect(() => {
     return () => {
@@ -253,7 +266,8 @@ export default function Sidebar() {
     if (!ok) return;
     beginRepoMutation();
     await api.removeRepo(repo.id);
-    if (selected?.repoId === repo.id) select(null);
+    // この repo の画面を全部閉じる (並んでいるのはフォーカス中の 1 つとは限らない)
+    closeWorktreesOf(repo.id);
     await refresh();
   };
 
@@ -267,11 +281,13 @@ export default function Sidebar() {
     if (!ok) return;
     try {
       await api.removeWorktree(repo.id, path, false);
-      // select(null) は WorktreeView を unmount させ、FilesTab の cleanup flush が
+      // 画面を閉じると WorktreeView が unmount され、FilesTab の cleanup flush が
       // editorState キーを再生成してしまう。その flush は refresh() のネットワーク
-      // 往復中にコミットされるため、ローカル掃除は select → refresh の後(最後)に
+      // 往復中にコミットされるため、ローカル掃除は 閉じる → refresh の後(最後)に
       // 行う必要がある。順序を変えると削除したはずのキーが復活する。
-      if (selected?.worktreePath === path) select(null);
+      // 閉じるのは「並んでいれば」— フォーカス中の画面とは限らない。閉じずに refresh へ
+      // 進むと、一覧から消えた時点で unmount されて同じ flush が掃除と競う。
+      closeWorktree(path);
       await refresh();
       removeWorktreeLocalState(path);
     } catch (e) {
@@ -290,18 +306,18 @@ export default function Sidebar() {
         } catch (err) {
           setError(err instanceof Error ? err.message : String(err));
         }
-        // 通常パスと同じ順序制約(select → refresh → ローカル掃除)。失敗時は
-        // worktree がまだ存在するので選択解除もローカル掃除も行わない。
-        if (succeeded && selected?.worktreePath === path) select(null);
+        // 通常パスと同じ順序制約(閉じる → refresh → ローカル掃除)。失敗時は
+        // worktree がまだ存在するので画面もローカルの状態も残す。
+        if (succeeded) closeWorktree(path);
         await refresh();
         if (succeeded) removeWorktreeLocalState(path);
       }
     }
   };
 
-  // 選択中 repo のアーカイブは既存 removeRepo と同じ順序にする: API → select(null) → refresh()
+  // 画面を開いている repo のアーカイブは removeRepo と同じ順序にする: API → 画面を閉じる → refresh()
   // (setRepoArchived 自体は成功しても needsRefresh を返さない — アーカイブへの変換はローカルの
-  // applyRepoMeta だけで完結する — ので、選択解除後の再描画のために refresh() をここで呼ぶ)。
+  // applyRepoMeta だけで完結する — ので、閉じたあとの再描画のために refresh() をここで呼ぶ)。
   const archiveRepo = async (repo: ActiveRepo) => {
     const hasBusyAgent = repo.worktrees.some((wt) => {
       const status = agentStatusOf(wt);
@@ -315,10 +331,11 @@ export default function Sidebar() {
       });
       if (!ok) return;
     }
-    const wasSelected = selected?.repoId === repo.id;
+    const wasOpen =
+      selected?.repoId === repo.id || workspaceLeaves(workspace).some((l) => l.repoId === repo.id);
     const ok = await setRepoArchived(repo.id, true);
-    if (ok && wasSelected) {
-      select(null);
+    if (ok && wasOpen) {
+      closeWorktreesOf(repo.id);
       await refresh();
     }
   };
@@ -576,11 +593,26 @@ export default function Sidebar() {
         const dirty =
           (wt.status?.staged ?? 0) + (wt.status?.unstaged ?? 0) + (wt.status?.untracked ?? 0);
         return (
+          // クリック = 画面を開く (並んでいなければ足し、並んでいればそこへフォーカス)。
+          // ドラッグ = メイン領域の好きな場所へ落として並べる (落とし先は WorkspaceGrid)
           <div
             key={wt.path}
-            className={`wt-row ${active ? 'active' : ''}`}
+            className={`wt-row ${active ? 'active' : ''} ${openPaths.has(wt.path) ? 'open' : ''} ${
+              wsDragging?.worktreePath === wt.path ? 'dragging' : ''
+            }`}
             onClick={() => select({ repoId: repo.id, worktreePath: wt.path })}
-            title={wt.path}
+            title={`${wt.path}\n${t('workspace.rowHint')}`}
+            draggable
+            onDragStart={(e) => {
+              // カードも draggable (repo の並べ替え)。行から始めたドラッグをそちらに拾わせない
+              e.stopPropagation();
+              // dragover 中は getData が読めない (protected mode) ため値は使わないが、
+              // Firefox はデータ 0 個だとドラッグ自体を開始しない
+              e.dataTransfer.setData(WORKSPACE_DRAG_MIME, wt.path);
+              e.dataTransfer.effectAllowed = 'move';
+              wsDragStart({ repoId: repo.id, worktreePath: wt.path });
+            }}
+            onDragEnd={wsDragEnd}
           >
             <StatusBadge status={agentStatus(wt)} dot />
             <span className="wt-branch">

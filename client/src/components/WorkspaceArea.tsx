@@ -130,17 +130,27 @@ export default function WorkspaceArea() {
     reportTileCount(allLeaves(doc).length);
   }, [doc]);
 
+  // 画面はタブの並び (doc.workspaces) ではなく、id の順で置く。画面は同じ場所に重ねて
+  // あるので、並びは見た目に関係ない。タブの並びに合わせると、タブを並べ替えるたびに
+  // React が画面を一覧の中で動かす。動かされた部品は、開発モード (StrictMode) では effect を
+  // 片付けて作り直される — エディターのライブラリー (@monaco-editor/react) は片付けで
+  // エディターを破棄したまま作り直さず、破棄済みのエディターを触って画面ごと落ちる
+  // (「InstantiationService has been disposed」。先頭へ動かすと、動かしていない画面まで
+  // 全部が動いた扱いになる)。本番でも、動かせば DOM から一度外れてフォーカスが落ちる。
+  // タイルの中身を id の順で描いている (TileGrid) のと同じ理由。
+  const pages = doc.workspaces
+    .filter((w) => visitedRef.current.has(w.id))
+    .sort((a, b) => a.id.localeCompare(b.id));
+
   return (
     <div className="ws-area">
       <WorkspaceHeader sessions={sessions} />
       <div className="ws-stack">
-        {doc.workspaces
-          .filter((w) => visitedRef.current.has(w.id))
-          .map((w) => (
-            <div key={w.id} className="ws-page" data-workspace={w.id} hidden={w.id !== doc.activeId}>
-              <WorkspaceView workspaceId={w.id} sessions={sessions} visible={w.id === doc.activeId} />
-            </div>
-          ))}
+        {pages.map((w) => (
+          <div key={w.id} className="ws-page" data-workspace={w.id} hidden={w.id !== doc.activeId}>
+            <WorkspaceView workspaceId={w.id} sessions={sessions} visible={w.id === doc.activeId} />
+          </div>
+        ))}
       </div>
     </div>
   );

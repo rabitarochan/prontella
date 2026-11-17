@@ -196,8 +196,17 @@ test('ワークスペースのタブを、ドラッグして左右に並べ替�
   await switchWorkspace(page, 2);
   const other = await openWorktree(page, 'india');
   await openFile(other, 'a.txt');
+  // タブを並べ替えても、画面 (.ws-page) の DOM での並びは変えない。開発モードの React は、
+  // 一覧の中で動いた部品の effect を片付けて作り直す。エディターのライブラリーはそれに
+  // 耐えず、破棄したエディターを触って画面ごと落ちた (本番ビルドでは起きないので、ここでは
+  // 並びが動かないことを見る)
+  const pageOrder = () =>
+    page.locator('.ws-page').evaluateAll((els) => els.map((el) => el.getAttribute('data-workspace')));
+  const before = await pageOrder();
+  expect(before).toHaveLength(3);
   await tabs.nth(2).dragTo(tabs.nth(0), { targetPosition: { x: 4, y: 10 } });
   await expect.poll(names).toEqual(['2', '3', '1']);
+  expect(await pageOrder()).toEqual(before);
   await expect.poll(() => editorText(tileOf(page, 'india'))).toContain('india');
   await switchWorkspace(page, 2);
   await expect.poll(() => editorText(tileOf(page, 'hotel'))).toContain('hotel');

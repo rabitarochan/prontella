@@ -1040,7 +1040,8 @@ textarea:focus {
   min-height: 0;
 }
 /* 保存したサイズが今のタイルに収まらなくても、ビューとハンドル (7px) を残す。
-   ビューに残す量は PaneFrame.tsx の CENTER_KEEP と、下限は tileTree.ts の PANE_MIN_SIZE と揃える。
+   上限を決めるのはここだけ (PaneFrame.tsx は計算せず、離したときの実寸を保存する)。
+   下限は tileTree.ts の PANE_MIN_SIZE と揃える。
 
    上限は「ビューに 320px (下ペインは 200px) 残す、ただしタイルの半分まで」。固定の 160px
    だけ残していたときは、タイルを 2〜3 枚並べただけでビューが使えなくなった (幅 596px の

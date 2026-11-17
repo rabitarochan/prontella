@@ -256,6 +256,11 @@ export default function CommandPalette({
       setSelected((s) => (s + delta + items.length) % items.length);
     } else if (e.key === 'Enter') {
       if (e.nativeEvent.isComposing || e.keyCode === 229) return; // IME confirm
+      // このキーはここで終わらせる。実行したコマンドはキーボードの入力先をタイルへ移す
+      // (worktree へ移る / ペインを開閉する) ので、終わらせないと、同じ Enter の続き
+      // (keypress) が移った先に届く — ターミナルなら打ちかけのコマンドが実行され、
+      // エディターなら改行が入る (実測 3/3)
+      e.preventDefault();
       runItem(items[selected]);
     } else if (e.key === 'Escape') {
       onClose();

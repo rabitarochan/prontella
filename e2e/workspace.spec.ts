@@ -20,8 +20,18 @@ import {
   workspaceTabs,
 } from './support';
 
+// 画面で捕まえられなかった例外は、どのテストでも不合格にする。React の木ごと落ちて画面が
+// 真っ白 (ダークなら真っ黒) になる類の不具合は、操作の結果だけ見ていると気づけない
+let pageErrors: string[] = [];
+
 test.beforeEach(async ({ page }) => {
+  pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.stack ?? error.message));
   await page.goto('/');
+});
+
+test.afterEach(() => {
+  expect(pageErrors).toEqual([]);
 });
 
 test('ペインで作ったターミナルに、直後の打鍵が入る (本体のターミナルへ入らない)', async ({ page }) => {
@@ -147,8 +157,10 @@ test('設定で、一覧のクリックを「その worktree の画面へ切り�
 });
 
 test('ワークスペースのタブを、ドラッグして左右に並べ替えられる', async ({ page }) => {
-  // 何か開くまではデッキが出ていて、ワークスペースのヘッダーが無い
-  await openWorktree(page, 'hotel');
+  // 「1」でファイルを開いておく (何か開くまではデッキが出ていて、ヘッダーも無い)。
+  // 並べ替えると画面の中身が DOM の中で動く。エディターがそれに耐えることも見る
+  const tile = await openWorktree(page, 'hotel');
+  await openFile(tile, 'a.txt');
   await addWorkspace(page);
   await addWorkspace(page);
   const tabs = workspaceTabs(page);
@@ -168,6 +180,29 @@ test('ワークスペースのタブを、ドラッグして左右に並べ替�
   const last = await tabs.nth(2).boundingBox();
   await tabs.nth(0).dragTo(tabs.nth(2), { targetPosition: { x: (last?.width ?? 72) - 4, y: 10 } });
   await expect.poll(names).toEqual(['1', '2', '3']);
+
+  // ファイルを開いている「1」を出したまま、ほかのタブを先頭へ動かす。エディターは生きている
+  await switchWorkspace(page, 0);
+  // エディターに印を付けておく。並べ替えで作り直されたら、印は消える
+  const kept = tileOf(page, 'hotel').locator('.monaco-editor').first();
+  await expect(kept).toBeVisible();
+  await kept.evaluate((el) => el.setAttribute('data-e2e-kept', '1'));
+  await tabs.nth(2).dragTo(tabs.nth(0), { targetPosition: { x: 4, y: 10 } });
+  await expect.poll(names).toEqual(['3', '1', '2']);
+  await expect.poll(() => editorText(tileOf(page, 'hotel'))).toContain('hotel');
+
+  // 別のワークスペース (「2」) でもファイルを開いて、それを先頭へ動かす。裏に回っている
+  // エディターも、表示中のエディターも、DOM の中を動く
+  await switchWorkspace(page, 2);
+  const other = await openWorktree(page, 'india');
+  await openFile(other, 'a.txt');
+  await tabs.nth(2).dragTo(tabs.nth(0), { targetPosition: { x: 4, y: 10 } });
+  await expect.poll(names).toEqual(['2', '3', '1']);
+  await expect.poll(() => editorText(tileOf(page, 'india'))).toContain('india');
+  await switchWorkspace(page, 2);
+  await expect.poll(() => editorText(tileOf(page, 'hotel'))).toContain('hotel');
+  // 並べ替えても、最初のエディターは同じもの (作り直されていない)
+  await expect(tileOf(page, 'hotel').locator('.monaco-editor[data-e2e-kept]')).toHaveCount(1);
 });
 
 test('上限に張り付いた右ペインの境目を広げる方向へ引いても、保存した幅が縮まない', async ({ page }) => {

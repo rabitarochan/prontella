@@ -10,6 +10,7 @@ import {
   claimSession,
   closeLeaf,
   closeLeavesWhere,
+  detachLeavesWhere,
   dropWorktree,
   emptyDoc,
   focusedLeaf,
@@ -218,6 +219,28 @@ describe('openWorktree (一覧のクリック)', () => {
     expectValid(doc);
   });
 
+  it('タイル一式を入れたときも、まとまりを 1 つぶんとして行を等分にする (中の比率は保つ)', () => {
+    const sizesOf = (node: TileNode | null) => (node?.type === 'split' ? node.sizes.map((s) => Math.round(s)) : []);
+    // 縦に 62/38 で積んだ一式を、[a b] の行へ入れる → 行は 3 等分、一式の中は 62/38 のまま
+    const saved: TileNode = {
+      type: 'split',
+      id: 'saved',
+      dir: 'column',
+      sizes: [62, 38],
+      children: [leaf('c1', C), leaf('c2', C, 'git')],
+    };
+    const root = activeWorkspace(openWorktree(opened(A, B), C, saved)).root;
+    expect(shape(root)).toBe('[a b {c c}]');
+    expect(sizesOf(root)).toEqual([33, 33, 33]);
+    expect(sizesOf(root?.type === 'split' ? root.children[2] : null)).toEqual([62, 38]);
+
+    // 一式が行と同じ向き (横並び) なら 1 段にまとまり、それぞれが 1 つぶんになる
+    const flat: TileNode = { ...saved, dir: 'row' };
+    const merged = activeWorkspace(openWorktree(opened(A, B), C, flat)).root;
+    expect(shape(merged)).toBe('[a b c c]');
+    expect(sizesOf(merged)).toEqual([25, 25, 25, 25]);
+  });
+
   it('タイル一式を渡すと、新しいタイルの代わりにそれが入る (以前の保存データの引き継ぎ)', () => {
     const saved = split('column', leaf('old1', B), leaf('old2', B, 'git'));
     const doc = openWorktree(opened(A), B, saved);
@@ -314,6 +337,60 @@ describe('closeLeaf / closeLeavesWhere', () => {
     expect(view(out).tabs).toEqual(['1:a', '*2:c']);
     expect(closeLeavesWhere(out, (l) => l.root === B.root)).toBe(out);
     expectValid(out);
+  });
+});
+
+describe('detachLeavesWhere (外して取っておく)', () => {
+  const ids = (node: TileNode | null | undefined) => leaves(node ?? null).map((l) => l.id);
+
+  it('条件に合うタイルを外し、worktree ごとの木にして返す。並びの形と id はそのまま', () => {
+    const tree = split('row', leaf('a1', A), split('column', leaf('b1', B), leaf('b2', B, 'git')), leaf('c1', C));
+    const base = emptyDoc();
+    const doc = setShown(updateTree(base, base.activeId, () => tree), true);
+    const out = detachLeavesWhere(doc, (l) => l.root === B.root);
+    expect(view(out.doc).tabs).toEqual(['*1:[a c]']);
+    expect([...out.detached.keys()]).toEqual([B.root]);
+    const kept = out.detached.get(B.root)!;
+    expect(ids(kept)).toEqual(['b1', 'b2']);
+    expect(kept.type === 'split' && kept.dir).toBe('column');
+    expectValid(out.doc);
+  });
+
+  it('1 つのワークスペースに離れて並んでいた同じ worktree のタイルも、1 つの木にまとまる', () => {
+    const tree = split('row', leaf('a1', A), leaf('b1', B), leaf('a2', A));
+    const base = emptyDoc();
+    const doc = updateTree(base, base.activeId, () => tree);
+    const out = detachLeavesWhere(doc, (l) => l.root === A.root);
+    expect(ids(out.detached.get(A.root))).toEqual(['a1', 'a2']);
+    expect(view(out.doc).tabs).toEqual(['*1:b']);
+  });
+
+  it('別々のワークスペースにあった同じ worktree のタイルは、横に並べて 1 つにする', () => {
+    let doc = opened(A, B);
+    doc = addWorkspace(doc);
+    doc = openWorktree(openWorktree(doc, B), C);
+    const bIds = allLeaves(doc)
+      .filter((l) => l.root === B.root)
+      .map((l) => l.id);
+    const out = detachLeavesWhere(doc, (l) => l.root === B.root);
+    expect(view(out.doc).tabs).toEqual(['1:a', '*2:c']);
+    const kept = out.detached.get(B.root)!;
+    expect(ids(kept)).toEqual(bIds);
+    expect(kept.type === 'split' && kept.dir).toBe('row');
+  });
+
+  it('複数の worktree を一度に外すと、worktree ごとに分かれる', () => {
+    const doc = opened(A, B, C);
+    const out = detachLeavesWhere(doc, (l) => l.root !== B.root);
+    expect([...out.detached.keys()].sort()).toEqual([A.root, C.root]);
+    expect(view(out.doc).tabs).toEqual(['*1:b']);
+  });
+
+  it('合うタイルが無ければ、文書は同じ参照で、取っておくものも無い', () => {
+    const doc = opened(A, B);
+    const out = detachLeavesWhere(doc, () => false);
+    expect(out.doc).toBe(doc);
+    expect(out.detached.size).toBe(0);
   });
 });
 

@@ -15,7 +15,7 @@ import { pruneSessionGroupsState } from '../layout/sessionGroupsState';
 import { useWorkspaceTiles } from '../layout/useWorkspaceTiles';
 import { useWorkspaceDnd } from '../layout/workspaceDnd';
 import { allLeaves, sliceIdsByRoot } from '../layout/workspaces';
-import { openWorktreeTile, reconcileSessions, useWorkspaces } from '../layout/workspacesStore';
+import { openWorktreeTile, reconcileSessions, savedSliceIds, useWorkspaces } from '../layout/workspacesStore';
 import { clearActiveWorktreeCommands, setActiveWorktreeCommands } from '../layout/worktreeCommands';
 import { reportTileCount } from '../metrics/core';
 import type { TerminalSession } from '../types';
@@ -99,8 +99,12 @@ export default function WorkspaceArea() {
   //
   // 触るのは、タイルの顔ぶれが変わった worktree だけ (フォーカスの移動や境目のドラッグの
   // たびに保存データを読み直さない)。文書にタイルが 1 枚も無い worktree は、前回までに
-  // タイルがあった場合だけ対象にする — まだ取り込んでいない以前の版の保存データを、
-  // 「持ち主がいない」と見なして捨てないため。
+  // タイルがあった場合だけ対象にする。
+  //
+  // 残すのは、文書にあるタイルのぶんと、**画面から外して取ってあるタイル**のぶん
+  // (ワークスペースを閉じた / repo をアーカイブしたときのタイル。workspacesStore の
+  // parkTilesWhere)。後者を捨てると、取っておいた意味が無くなる — 開き直しても、開いていた
+  // ファイルと未保存の編集が戻らない。
   const prevSliceIdsRef = useRef<Map<string, string[]> | null>(null);
   useEffect(() => {
     const next = sliceIdsByRoot(doc);
@@ -109,8 +113,9 @@ export default function WorkspaceArea() {
     for (const root of new Set([...(prev?.keys() ?? []), ...next.keys()])) {
       const ids = next.get(root) ?? [];
       if (prev && sameIds(prev.get(root), ids)) continue;
-      pruneEditorState(root, ids);
-      pruneSessionGroupsState(root, ids);
+      const keep = [...ids, ...savedSliceIds(root)];
+      pruneEditorState(root, keep);
+      pruneSessionGroupsState(root, keep);
     }
     reportTileCount(allLeaves(doc).length);
   }, [doc]);

@@ -266,7 +266,159 @@ describe('worktree を初めて開くときの引き継ぎ', () => {
   });
 });
 
+describe('画面から外したタイルを取っておく (ワークスペースを閉じる / repo をアーカイブ・外す)', () => {
+  const parkedOf = (root: string) => JSON.parse(storage.get(`prontella.tileLayout.${root}`) ?? 'null');
+  const tileIds = (doc: WorkspacesDoc) => doc.workspaces.map((w) => leaves(w.root).map((l) => l.id));
+
+  it('ワークスペースを閉じても、同じ worktree を開けば同じタイルが戻る (id がそのまま = 中身も戻る)', async () => {
+    const store = await fresh();
+    store.openWorktreeTile(A);
+    const first = store.getDoc().activeId;
+    const [tile] = leaves(activeWorkspace(store.getDoc()).root);
+    store.reconcileSessions([session('s1', A.root)]);
+    store.createWorkspace();
+
+    store.closeWorkspace(first);
+    expect(view(store.getDoc()).tabs).toEqual(['*2:∅']);
+    expect(parkedOf(A.root)).toMatchObject({ parked: true });
+    // 取っておいたタイルの id は、保存スライスを捨てない側 (WorkspaceArea) に伝わる
+    expect(store.savedSliceIds(A.root)).toEqual([tile.id, tile.panes.right.id, tile.panes.bottom.id]);
+
+    store.openWorktreeTile(A);
+    const [back] = leaves(activeWorkspace(store.getDoc()).root);
+    expect(back.id).toBe(tile.id);
+    expect(back.panes.right.id).toBe(tile.panes.right.id);
+    expect(back.sessions).toEqual(['s1']);
+    expect(parkedOf(A.root)).toBeNull();
+    expect(store.savedSliceIds(A.root)).toEqual([]);
+  });
+
+  it('repo を外して登録し直すと repo の id が変わるが、パスが同じならタイルは戻り、id は新しいほうに揃う', async () => {
+    const store = await fresh();
+    store.openWorktreeTile(A);
+    const [tile] = leaves(activeWorkspace(store.getDoc()).root);
+    store.parkTilesWhere((leaf) => leaf.repoId === A.repoId);
+    expect(view(store.getDoc()).tabs).toEqual(['*1:∅']);
+    store.openWorktreeTile({ repoId: 'r1-again', root: A.root });
+    const [back] = leaves(activeWorkspace(store.getDoc()).root);
+    expect(back).toMatchObject({ id: tile.id, repoId: 'r1-again', root: A.root });
+  });
+
+  it('取っておいた間に終わったセッションは、戻すときに落とす', async () => {
+    const store = await fresh();
+    store.openWorktreeTile(A);
+    store.reconcileSessions([session('s1', A.root), session('s2', A.root)]);
+    store.parkTilesWhere((leaf) => leaf.root === A.root);
+    store.reconcileSessions([session('s2', A.root)]); // s1 が終わった
+    store.openWorktreeTile(A);
+    expect(leaves(activeWorkspace(store.getDoc()).root)[0].sessions).toEqual(['s2']);
+  });
+
+  it('同じ worktree のタイルがほかに残っていても、取っておいたタイルは次に並べるときに戻る', async () => {
+    const store = await fresh();
+    store.openWorktreeTile(A);
+    const first = store.getDoc().activeId;
+    const parkedId = leaves(activeWorkspace(store.getDoc()).root)[0].id;
+    store.createWorkspace();
+    store.openWorktreeTile(A);
+    const second = store.getDoc().activeId;
+    const stayingId = leaves(activeWorkspace(store.getDoc()).root)[0].id;
+    store.closeWorkspace(first);
+    // クリックは、表示中のワークスペースに既にあるタイルへフォーカスするだけ (取り置きは使わない)
+    store.openWorktreeTile(A);
+    expect(tileIds(store.getDoc())).toEqual([[stayingId]]);
+    expect(parkedOf(A.root)).not.toBeNull();
+    // ドラッグして落とす = 新しく並べる → 取っておいたタイルが入る
+    store.dropWorktreeTile(second, A, stayingId, 'right');
+    expect(tileIds(store.getDoc())).toEqual([[stayingId, parkedId]]);
+    expect(parkedOf(A.root)).toBeNull();
+  });
+
+  it('続けて閉じると、取り置きは足し合わされる', async () => {
+    const store = await fresh();
+    store.openWorktreeTile(A);
+    const first = store.getDoc().activeId;
+    const x = leaves(activeWorkspace(store.getDoc()).root)[0].id;
+    store.createWorkspace();
+    store.openWorktreeTile(A);
+    const second = store.getDoc().activeId;
+    const y = leaves(activeWorkspace(store.getDoc()).root)[0].id;
+    store.createWorkspace();
+    store.closeWorkspace(first);
+    store.closeWorkspace(second);
+    store.openWorktreeTile(A);
+    expect(tileIds(store.getDoc())).toEqual([[x, y]]);
+  });
+
+  it('取っておいたタイルが持っていたセッションを別のタイルが引き取っていたら、戻したとき二重にならない', async () => {
+    const store = await fresh();
+    store.openWorktreeTile(A);
+    const first = store.getDoc().activeId;
+    store.createWorkspace();
+    store.openWorktreeTile(A);
+    store.reconcileSessions([session('s1', A.root)]); // 表示中 (2) のタイルが持つ
+    const second = store.getDoc().activeId;
+    store.switchWorkspace(first);
+    store.closeWorkspace(second); // s1 を持ったタイルを取っておく → s1 は 1 のタイルが引き取る
+    expect(where(store.getDoc(), 's1')).toEqual(['1:a']);
+    const doc = store.getDoc();
+    store.dropWorktreeTile(doc.activeId, A, leaves(activeWorkspace(doc).root)[0].id, 'right');
+    expect(where(store.getDoc(), 's1')).toEqual(['1:a']);
+    expect(leaves(activeWorkspace(store.getDoc()).root)).toHaveLength(2);
+  });
+
+  it('タイルを閉じて捨てる操作 (worktree の削除) は、取っておかない', async () => {
+    const store = await fresh();
+    store.openWorktreeTile(A);
+    store.closeTilesWhere((leaf) => leaf.root === A.root);
+    expect(parkedOf(A.root)).toBeNull();
+    store.openWorktreeTile(A);
+    expect(leaves(activeWorkspace(store.getDoc()).root)).toHaveLength(1);
+  });
+
+  it('読めない保存データは、その worktree を開くときに消す (残り続けない)', async () => {
+    storage.set(`prontella.tileLayout.${A.root}`, '{not json');
+    storage.set(`prontella.tileLayout.${B.root}`, JSON.stringify({ version: 2, root: null }));
+    storage.set(`prontella.tileLayout.${C.root}`, JSON.stringify({ version: 3, root: oldLeaf('x', 'files') }));
+    const store = await fresh();
+    for (const owner of [A, B, C]) {
+      store.openWorktreeTile(owner);
+      expect(storage.has(`prontella.tileLayout.${owner.root}`)).toBe(false);
+    }
+    expect(view(store.getDoc()).tabs).toEqual(['*1:[a b c]']);
+  });
+});
+
 describe('セッション一覧との突き合わせ', () => {
+  it('最初の突き合わせでセッションが全部落ちて空になったペインは、閉じる', async () => {
+    setSelected(A);
+    setOld(A.root, oldDefault('a', ['dead1', 'dead2'])); // 引き継ぐと、下ペインに開いたターミナルになる
+    const store = await fresh();
+    expect(leaves(activeWorkspace(store.getDoc()).root)[0].panes.bottom).toMatchObject({ open: true });
+    store.reconcileSessions([]);
+    expect(leaves(activeWorkspace(store.getDoc()).root)[0].panes.bottom).toMatchObject({ open: false, sessions: [] });
+  });
+
+  it('空になっても、ファイルタブが置いてあるペインは閉じない。もともと空で開いてあったペインも触らない', async () => {
+    setSelected(A);
+    setOld(A.root, {
+      version: 2,
+      root: {
+        ...oldLeaf('a-files', 'files'),
+        panes: {
+          right: { id: 'a-right', open: true, size: 300, sessions: [], cliViews: [] }, // もともと空
+          bottom: { id: 'a-bottom', open: true, size: 200, sessions: ['dead'], cliViews: [] },
+        },
+      },
+    });
+    setFileTab(A.root, 'a-bottom', 'notes.md');
+    const store = await fresh();
+    store.reconcileSessions([]);
+    const [tile] = leaves(activeWorkspace(store.getDoc()).root);
+    expect(tile.panes.bottom).toMatchObject({ open: true, sessions: [] });
+    expect(tile.panes.right.open).toBe(true);
+  });
+
   it('同じ worktree のタイルへ入れる。パスの表記 (区切り文字・大文字小文字) が違っても同じ worktree', async () => {
     const store = await fresh();
     store.openWorktreeTile(A);
@@ -352,6 +504,49 @@ describe('その場所へ移る (通知・ベル・タイムラインからの�
     expect(view(store.getDoc())).toMatchObject({ tabs: ['*1:a', '2:∅'], focus: 'a' });
     store.revealInWorkspace(C);
     expect(view(store.getDoc())).toMatchObject({ tabs: ['*1:[a c]', '2:∅'], focus: 'c' });
+  });
+
+  it('閉じたワークスペースにあったエージェントのセッションへ移ると、取っておいたタイルが戻って、そこで見える', async () => {
+    const store = await fresh();
+    const kinds = await import('./sessionKinds');
+    kinds.recordSessionKinds([{ id: 'chat1', kind: 'sdk' }]);
+    store.openWorktreeTile(A);
+    const first = store.getDoc().activeId;
+    // タイルをエージェントのビューにして、セッションを持たせる
+    const tile = leaves(activeWorkspace(store.getDoc()).root)[0];
+    store.applyDoc((d) => ({
+      ...d,
+      workspaces: d.workspaces.map((w) => (w.id === first ? { ...w, root: { ...tile, view: 'chat' } } : w)),
+    }));
+    store.reconcileSessions([session('chat1', A.root, 'sdk')]);
+    expect(where(store.getDoc(), 'chat1')).toEqual(['1:a']);
+    store.createWorkspace();
+    store.closeWorkspace(first);
+    expect(where(store.getDoc(), 'chat1')).toEqual([]);
+
+    store.revealInWorkspace(A, 'chat1');
+    const [back] = leaves(activeWorkspace(store.getDoc()).root);
+    expect(back).toMatchObject({ id: tile.id, view: 'chat', activeSession: 'chat1' });
+    expect(view(store.getDoc())).toMatchObject({ tabs: ['*2:a'], focus: 'a', shown: true });
+  });
+
+  it('誰も持っていないエージェントのセッションへ移ると、見にきたタイルが持って、エージェントのビューで見せる', async () => {
+    const store = await fresh();
+    const kinds = await import('./sessionKinds');
+    kinds.recordSessionKinds([{ id: 'chat1', kind: 'sdk' }]);
+    store.openWorktreeTile(A); // ファイルのビュー。エージェントのセッションの受け皿が無い
+    store.reconcileSessions([session('chat1', A.root, 'sdk')]);
+    expect(where(store.getDoc(), 'chat1')).toEqual([]);
+    store.revealInWorkspace(A, 'chat1');
+    expect(leaves(activeWorkspace(store.getDoc()).root)[0]).toMatchObject({
+      view: 'chat',
+      sessions: ['chat1'],
+      activeSession: 'chat1',
+    });
+    // 別の worktree のセッションを、見にきたタイルへ入れたりはしない
+    store.reconcileSessions([session('chat1', A.root, 'sdk'), session('other', C.root, 'sdk')]);
+    store.revealInWorkspace(A, 'other');
+    expect(where(store.getDoc(), 'other')).toEqual([]);
   });
 
   it('移ったら、キーボードの入力先も移すよう頼む (タイルの中を直接押したときとは違い、ブラウザーは移してくれない)', async () => {

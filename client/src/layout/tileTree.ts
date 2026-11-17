@@ -190,20 +190,30 @@ export function insertSubtree(
 }
 
 /**
- * `leafId` を直接の子に持つ分割の取り分を、等分にする。タイルを 1 枚足した直後に使う —
+ * 足したばかりの `added` (タイル 1 枚、またはタイル一式) が入った分割の取り分を、等分にする。
  * insertSubtree は隣の取り分を半分もらうので、同じ行へ足し続けると 50 / 25 / 12.5 … と
  * 後から足したものほど細くなる。並べる操作では、その行を分け直すほうが自然。
  * (分割の子が変わると Group ごと作り直されるので、取り分は木から読み直される。)
+ *
+ * `added` が分割で、入れた先と同じ向きだった場合は normalize が 1 段にまとめていて
+ * `added` 自身は木に残っていない。そのときは、その先頭のタイルがいる分割を等分にする
+ * (まとめられた子が、それぞれ 1 つぶんとして数えられる)。
  */
-export function equalizeSiblingsOf(root: TileNode, leafId: string): TileNode {
-  const rec = (node: TileNode): TileNode => {
-    if (node.type === 'leaf') return node;
-    if (node.children.some((c) => c.type === 'leaf' && c.id === leafId)) {
-      return { ...node, sizes: equalSizes(node.children.length) };
-    }
-    return { ...node, children: node.children.map(rec) };
+export function equalizeSiblingsOf(root: TileNode, added: TileNode): TileNode {
+  const equalizeParentOf = (childId: string): TileNode | null => {
+    let hit = false;
+    const rec = (node: TileNode): TileNode => {
+      if (node.type === 'leaf') return node;
+      if (node.children.some((c) => c.id === childId)) {
+        hit = true;
+        return { ...node, sizes: equalSizes(node.children.length) };
+      }
+      return { ...node, children: node.children.map(rec) };
+    };
+    const out = rec(root);
+    return hit ? out : null;
   };
-  return rec(root);
+  return equalizeParentOf(added.id) ?? equalizeParentOf(leaves(added)[0].id) ?? root;
 }
 
 /** Remove a leaf; collapses now-single-child splits. Returns null when empty. */
@@ -719,7 +729,8 @@ function respawnSplitIds(node: TileNode): TileNode {
   return { ...node, id: newId(), children: node.children.map(respawnSplitIds) };
 }
 
-function mapLeaves(node: TileNode, fn: (leaf: LeafNode) => LeafNode): TileNode {
+/** 全タイルを書き換える (並びの形と分割の id はそのまま)。 */
+export function mapLeaves(node: TileNode, fn: (leaf: LeafNode) => LeafNode): TileNode {
   if (node.type === 'leaf') return fn(node);
   return { ...node, children: node.children.map((c) => mapLeaves(c, fn)) };
 }

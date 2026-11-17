@@ -1,5 +1,6 @@
-// ワークスペースの文書 (layout/workspaces.ts) の置き場: 保存・復元と、以前の版の保存データの
-// 引き継ぎ、セッション一覧との突き合わせ。文書の規則そのものは workspaces.ts の純関数。
+// ワークスペースの文書 (layout/workspaces.ts) の置き場: 保存・復元と、画面から外したタイルの
+// 取り置き、以前の版の保存データの引き継ぎ、セッション一覧との突き合わせ。文書の規則
+// そのものは workspaces.ts の純関数。
 //
 // 文書を書き換える入口は applyDoc だけ。書き換えたら保存する。
 // (開いているファイルなど worktree ごとの保存スライスの掃除は、ここではなく表示側
@@ -15,9 +16,14 @@ import { knownSessionKind } from './sessionKinds';
 import { newId } from './splitTree';
 import {
   DEFAULT_TILE_VIEW,
+  findLeaf,
   leaves,
+  mapLeaves,
   PANE_SIDES,
+  pruneSessions,
+  restoreAll,
   sanitize,
+  setPaneOpen,
   type LeafNode,
   type TileNode,
   type TileOwner,
@@ -28,10 +34,15 @@ import {
   addWorkspace,
   adoptAll,
   allLeaves,
+  claimSession,
   closeLeavesWhere,
+  detachLeavesWhere,
   dropWorktree,
   emptyDoc,
+  findWorkspace,
+  focusedLeaf,
   focusedOwner,
+  joinTrees,
   migrateLegacy,
   openWorktree,
   ownedSessionIds,
@@ -41,6 +52,7 @@ import {
   revealWorktree,
   sanitizeDoc,
   setShown,
+  updateTree,
   type WorkspacesDoc,
 } from './workspaces';
 
@@ -75,36 +87,84 @@ function persist(doc: WorkspacesDoc): void {
   }
 }
 
-// --- 以前の版の保存データ -----------------------------------------------------------
+// --- セッション一覧 (突き合わせ用に覚えておく) --------------------------------------
+
+let lastSessions: TerminalSession[] | null = null;
+let prunedOnce = false;
+
+// --- worktree ごとに取ってあるタイル一式 --------------------------------------------
+//
+// `prontella.tileLayout.<worktree のパス>` には、その worktree の「いま画面に無いタイル」が
+// 入っている。次にその worktree のタイルを作るときに、新しいタイルの代わりにこれを入れる。
+// 中身は 2 種類:
+//
+// - **取っておいたタイル** (`parked: true`): ワークスペースを閉じた / repo をアーカイブした /
+//   デッキから外したときに、画面から外したタイル。タイルの id がそのままなので、戻せば
+//   開いていたファイル・未保存の編集・タブの並び・セッションの持ち主がそのまま戻る。
+//   タイルの × で閉じたものは取っておかない (そのタイルを要らないと言っている)。
+// - **以前の版の並び** (印なし): レイアウトを worktree ごとに保存していた頃のデータ。
+//   タイルは持ち主を持たず、worktree を開くと専用のタイルが何枚も並ぶ形だった。
+//   いまの形 (タイル 1 枚 = worktree、常に見せたいものはペイン) に寄せてから入れる
+//   (legacyLayout.ts)。
+
+function savedKey(root: string): string {
+  return TILE_LAYOUT_STORAGE_PREFIX + root;
+}
+
+type Saved =
+  | { kind: 'none' } // 何も取っていない
+  | { kind: 'broken' } // あるが読めない / 中身が無い (消してよい)
+  | { kind: 'tiles'; tree: TileNode; parked: boolean };
 
 /**
- * その worktree の、以前の版が保存していたタイル一式 (いまの形に寄せたもの)。無ければ null。
- * 読むだけで、保存データは消さない (消すのは、文書に入ったあとの呼び出し側)。
- *
  * `seenIds` / `seenSessions`: いまの文書が既に使っている id と、持っているセッション。
- * 引き継ぐ側がそれらと重ならないようにする。
+ * 読んだ側がそれらと重ならないようにする (取っておいた間に、別のタイルが同じセッションを
+ * 引き取っていることがある)。
  */
-function readLegacySubtree(
-  owner: TileOwner,
-  seenIds: Set<string>,
-  seenSessions: Set<string>,
-): TileNode | null {
-  let raw = readJson(TILE_LAYOUT_STORAGE_PREFIX + owner.root);
+function readSaved(owner: TileOwner, seenIds: Set<string>, seenSessions: Set<string>): Saved {
+  let raw: unknown;
+  try {
+    const text = localStorage.getItem(savedKey(owner.root));
+    if (text === null) return { kind: 'none' };
+    raw = JSON.parse(text);
+  } catch {
+    return { kind: 'broken' };
+  }
+  if (typeof raw !== 'object' || raw === null) return { kind: 'broken' };
+  const v = raw as { root?: unknown; panes?: unknown; parked?: unknown };
   // タイルを全部閉じて、worktree に 1 組だったペインだけを残した形 (試作版の一時期に
   // あり得た: root が null で panes がある)。ペインの持ち主になるタイルを 1 枚立てる —
   // 立てないとペインが捨てられ、そこに置いたファイルタブと未保存の編集が、持ち主の id を
   // 失って確認なしに消える。立てておけば sanitize がそのタイルのペインとして引き継ぐ
-  if (typeof raw === 'object' && raw !== null) {
-    const v = raw as { root?: unknown; panes?: unknown };
-    if (v.root === null && typeof v.panes === 'object' && v.panes !== null) {
-      raw = { ...v, root: { type: 'leaf', id: newId(), view: DEFAULT_TILE_VIEW, sessions: [], activeSession: null } };
-    }
+  if (v.root === null && typeof v.panes === 'object' && v.panes !== null) {
+    raw = { ...v, root: { type: 'leaf', id: newId(), view: DEFAULT_TILE_VIEW, sessions: [], activeSession: null } };
   }
   const layout = sanitize(raw, { fallback: owner, seenIds, seenSessions });
-  if (!layout?.root) return null;
+  if (!layout?.root) return { kind: 'broken' };
+  if (v.parked === true) return { kind: 'tiles', tree: layout.root, parked: true };
   const sliceIds = leaves(layout.root).flatMap((l) => [l.id, ...PANE_SIDES.map((side) => l.panes[side].id)]);
   const withTabs = sliceIdsWithOpenTabs(owner.root, sliceIds);
-  return foldLegacyLayout(layout.root, (sliceId) => withTabs.has(sliceId));
+  return {
+    kind: 'tiles',
+    tree: foldLegacyLayout(layout.root, (sliceId) => withTabs.has(sliceId)),
+    parked: false,
+  };
+}
+
+/** 取っておいたタイルを、いまの持ち主といまのセッションに合わせる。 */
+function adapt(tree: TileNode, owner: TileOwner): TileNode {
+  // repo を登録し直すと id が変わる。タイルはパスを基点に動くので、id は開いた側に揃える
+  let out = mapLeaves(tree, (l) =>
+    l.repoId === owner.repoId && l.root === owner.root ? l : { ...l, repoId: owner.repoId, root: owner.root },
+  );
+  // 取っておいた間に終わったセッションは落とす。最初の突き合わせより前 (読み込み直後) は
+  // 一覧がまだ無いので落とさない — その突き合わせが落とす
+  if (prunedOnce && lastSessions) {
+    out = pruneSessions({ version: 2, root: out }, lastSessions.map((s) => s.id)).root ?? out;
+  }
+  // 全部が畳まれた (ヘッダーだけの) 状態では戻さない
+  if (leaves(out).every((l) => l.minimized)) out = restoreAll(out);
+  return out;
 }
 
 function idsOf(doc: WorkspacesDoc): Set<string> {
@@ -115,13 +175,46 @@ function idsOf(doc: WorkspacesDoc): Set<string> {
 }
 
 /**
- * worktree を初めてタイルにするときに引き継ぐタイル一式。その worktree のタイルが
- * どこかのワークスペースに既にあれば null (保存データはそのとき取り込み済み)。
+ * これからその worktree のタイルを新しく入れる、というときに使う取り置き。
+ * `consume` が真なら、文書へ入れたあとに保存データを消す (2 度入れない / 読めないものを
+ * 残さない)。
+ *
+ * 取っておいたタイルは、その worktree のタイルがほかに残っていても戻す。以前の版の並びは、
+ * その worktree のタイルがどこにも無いときだけ引き継ぐ (あるなら、とうに取り込んだあと)。
  */
-function legacySubtreeFor(doc: WorkspacesDoc, owner: TileOwner): TileNode | null {
-  if (allLeaves(doc).some((l) => l.root === owner.root)) return null;
-  return readLegacySubtree(owner, idsOf(doc), ownedSessionIds(doc));
+function takeSaved(doc: WorkspacesDoc, owner: TileOwner): { subtree: TileNode | null; consume: boolean } {
+  const saved = readSaved(owner, idsOf(doc), ownedSessionIds(doc));
+  if (saved.kind === 'none') return { subtree: null, consume: false };
+  if (saved.kind === 'broken') return { subtree: null, consume: true };
+  if (!saved.parked && allLeaves(doc).some((l) => l.root === owner.root)) return { subtree: null, consume: false };
+  return { subtree: adapt(saved.tree, owner), consume: true };
 }
+
+/** 画面から外したタイルを取っておく。既に取ってあるものがあれば、横に足す。 */
+function writeParked(root: string, tree: TileNode): void {
+  const prev = readJson(savedKey(root));
+  let merged = tree;
+  if (typeof prev === 'object' && prev !== null && (prev as { parked?: unknown }).parked === true) {
+    const old = sanitize(prev)?.root;
+    if (old) merged = joinTrees(old, tree);
+  }
+  try {
+    localStorage.setItem(savedKey(root), JSON.stringify({ version: 2, parked: true, root: merged }));
+  } catch {
+    // storage full / unavailable — 取り置きはできない (タイルは閉じるだけになる)
+  }
+}
+
+/**
+ * その worktree の、取ってあるタイルとペインの id。保存スライスの掃除 (WorkspaceArea) が
+ * 「持ち主がいない」と見なして捨てないために使う。
+ */
+export function savedSliceIds(root: string): string[] {
+  const tree = sanitize(readJson(savedKey(root)), { fallback: { repoId: '-', root } })?.root ?? null;
+  return leaves(tree).flatMap((l) => [l.id, ...PANE_SIDES.map((side) => l.panes[side].id)]);
+}
+
+// --- 最初の読み込み -----------------------------------------------------------------
 
 function isOwnerLike(value: unknown): value is { repoId: string; worktreePath: string } {
   if (typeof value !== 'object' || value === null) return false;
@@ -148,20 +241,20 @@ function migrate(): WorkspacesDoc {
 
   const seenIds = new Set<string>();
   const seenSessions = new Set<string>();
-  const taken: string[] = [];
+  const consumed: string[] = [];
   const doc = migrateLegacy({
     open,
     focused,
     subtreeOf: (owner) => {
-      const subtree = readLegacySubtree(owner, seenIds, seenSessions);
-      if (subtree) taken.push(owner.root);
-      return subtree;
+      const saved = readSaved(owner, seenIds, seenSessions);
+      if (saved.kind !== 'none') consumed.push(owner.root);
+      return saved.kind === 'tiles' ? adapt(saved.tree, owner) : null;
     },
   });
   // 取り込んだものは消す (残すと、タイルを全部閉じたあとに開き直したとき、古い並びが
   // もう一度入ってくる)。ほかの worktree の保存データは、開くときまで残しておく。
   persist(doc);
-  for (const root of taken) removeKey(TILE_LAYOUT_STORAGE_PREFIX + root);
+  for (const root of consumed) removeKey(savedKey(root));
   removeKey(LEGACY_SELECTED_KEY);
   removeKey(LEGACY_VIEWS_KEY);
   return doc;
@@ -220,9 +313,6 @@ export function useFocusedRoot(): string | null {
 
 // --- セッション一覧との突き合わせ ---------------------------------------------------
 
-let lastSessions: TerminalSession[] | null = null;
-let prunedOnce = false;
-
 /** セッションを「どの worktree のものか」で、文書にあるタイルの root へ対応づける。 */
 function located(doc: WorkspacesDoc, sessions: TerminalSession[]) {
   // パスの表記ゆれ (区切り文字・大文字小文字) を吸収して突き合わせ、タイルが持つ表記を返す
@@ -231,6 +321,35 @@ function located(doc: WorkspacesDoc, sessions: TerminalSession[]) {
     const root = roots.get(normPath(s.cwd));
     return root === undefined ? [] : [{ id: s.id, kind: s.kind, root }];
   });
+}
+
+/**
+ * 最初の突き合わせでセッションが全部落ちて空になったペインを、閉じる。
+ *
+ * 以前の版の並びを引き継ぐと、ターミナルのタイルは「下ペインに開いたターミナル」になる。
+ * ところが引き継ぐ時点ではセッションの生死が分からず、サーバーを入れ替えたあとは全部
+ * 終わっているのが普通 — そのままだと、空のペインが開いたタイルが並ぶ。
+ * ファイルタブが置いてあるペインと、もともと空で開いてあったペインは触らない。
+ */
+function closePanesEmptiedByPrune(before: WorkspacesDoc, after: WorkspacesDoc): WorkspacesDoc {
+  let out = after;
+  for (const ws of after.workspaces) {
+    const was = findWorkspace(before, ws.id);
+    for (const leaf of leaves(ws.root)) {
+      const old = findLeaf(was?.root ?? null, leaf.id);
+      if (!old) continue;
+      const emptied = PANE_SIDES.filter(
+        (side) => leaf.panes[side].open && leaf.panes[side].sessions.length === 0 && old.panes[side].sessions.length > 0,
+      );
+      if (emptied.length === 0) continue;
+      const withTabs = sliceIdsWithOpenTabs(leaf.root, emptied.map((side) => leaf.panes[side].id));
+      for (const side of emptied) {
+        if (withTabs.has(leaf.panes[side].id)) continue;
+        out = updateTree(out, ws.id, (root) => setPaneOpen({ version: 2, root }, leaf.id, side, false).root);
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -244,14 +363,14 @@ export function reconcileSessions(sessions: TerminalSession[]): void {
   const prune = !prunedOnce;
   prunedOnce = true;
   applyDoc((doc) => {
-    const base = prune ? pruneAll(doc, sessions.map((s) => s.id)) : doc;
+    const base = prune ? closePanesEmptiedByPrune(doc, pruneAll(doc, sessions.map((s) => s.id))) : doc;
     return adoptAll(base, located(base, sessions));
   });
 }
 
 /**
  * 行き場の無かったセッションを、いまのタイルへ入れ直す (次の一覧の更新を待たない)。
- * 受け皿が増えたときに呼ぶ: タイルが増えた / ワークスペースを閉じて持ち主がいなくなった /
+ * 受け皿が増えたときに呼ぶ: タイルが増えた / タイルを外して持ち主がいなくなった /
  * タイルをエージェントのビューにした (エージェントのセッションは、そのビューのタイルに
  * しか入らない)。
  */
@@ -263,18 +382,20 @@ export function adoptPending(): void {
 // --- 操作 ---------------------------------------------------------------------------
 
 /**
- * worktree を開く (左の一覧のクリック・デッキのカード・通知・コマンドパレット)。
- * 表示中のワークスペースにその worktree のタイルが無ければ 1 枚並べ、あればそこへ
- * フォーカスを移す。どちらでもワークスペースの表示へ戻る。
+ * worktree を開く (左の一覧のクリック・デッキのカード・コマンドパレット)。
+ * 表示中のワークスペースにその worktree のタイルが無ければ並べ (取ってあるタイルがあれば
+ * それを、無ければ新しい 1 枚を)、あればそこへフォーカスを移す。どちらでもワークスペースの
+ * 表示へ戻る。
  */
 export function openWorktreeTile(owner: TileOwner): void {
-  let took = false;
+  let consume = false;
   applyDoc((doc) => {
-    const subtree = legacySubtreeFor(doc, owner);
-    took = subtree !== null;
-    return openWorktree(doc, owner, subtree);
+    const inserts = !leaves(activeWorkspace(doc).root).some((l) => l.root === owner.root);
+    const saved = inserts ? takeSaved(doc, owner) : { subtree: null, consume: false };
+    consume = saved.consume;
+    return openWorktree(doc, owner, saved.subtree);
   });
-  if (took) removeKey(TILE_LAYOUT_STORAGE_PREFIX + owner.root);
+  if (consume) removeKey(savedKey(owner.root));
   adoptPending();
   requestTileFocus();
 }
@@ -282,26 +403,49 @@ export function openWorktreeTile(owner: TileOwner): void {
 /**
  * そのセッション / worktree がある場所へ移る (通知・ベル・タイムライン・モニターからの
  * ジャンプ)。セッションを持っているタイルがあればそこへ (ワークスペースをまたいで探し、
- * そのタブが見えるようにする)。無ければ、その worktree のタイルがある場所へ。それも
- * 無ければ、表示中のワークスペースに新しく並べる。
+ * そのタブが見えるようにする)。無ければ、その worktree のタイルがある場所へ — それも
+ * 無ければ表示中のワークスペースに並べる — 移ってから、そのセッションをそこで見せる。
  */
 export function revealInWorkspace(owner: TileOwner, sessionId?: string): void {
-  let took = false;
-  applyDoc((doc) => {
+  // 本体のタブを見せるビュー: エージェントのセッションならエージェント、PTY なら
+  // ターミナル (CLI チャットで見ていたタイルは、そのまま CLI チャットで見せる)
+  const viewFor = (leaf: LeafNode): LeafNode['view'] =>
+    sessionId && knownSessionKind(sessionId) === 'sdk' ? 'chat' : leaf.view === 'cli' ? 'cli' : 'term';
+
+  let found = false;
+  if (sessionId) {
+    applyDoc((doc) => {
+      const hit = revealSession(doc, sessionId, viewFor);
+      found = hit !== null;
+      return hit ?? doc;
+    });
+  }
+  if (!found) {
+    let consume = false;
+    applyDoc((doc) => {
+      const inserts = !allLeaves(doc).some((l) => l.root === owner.root);
+      const saved = inserts ? takeSaved(doc, owner) : { subtree: null, consume: false };
+      consume = saved.consume;
+      return revealWorktree(doc, owner, saved.subtree);
+    });
+    if (consume) removeKey(savedKey(owner.root));
+    adoptPending();
     if (sessionId) {
-      // 本体のタブを見せるビュー: エージェントのセッションならエージェント、PTY なら
-      // ターミナル (CLI チャットで見ていたタイルは、そのまま CLI チャットで見せる)
-      const hit = revealSession(doc, sessionId, (leaf) =>
-        knownSessionKind(sessionId) === 'sdk' ? 'chat' : leaf.view === 'cli' ? 'cli' : 'term',
-      );
-      if (hit) return hit;
+      applyDoc((doc) => {
+        // 戻したタイルや、いまの入れ直しで持ち主が決まっていれば、そこを見せる
+        const hit = revealSession(doc, sessionId, viewFor);
+        if (hit) return hit;
+        // まだ誰も持っていない (エージェントのセッションは、エージェントのビューのタイルが
+        // 無いと入らない)。見にきたタイルに持たせて、そこで見せる
+        const ws = activeWorkspace(doc);
+        const leaf = focusedLeaf(ws);
+        const session = lastSessions?.find((s) => s.id === sessionId);
+        if (!leaf || !session || normPath(session.cwd) !== normPath(leaf.root)) return doc;
+        const claimed = claimSession(doc, ws.id, sessionId, { leafId: leaf.id });
+        return revealSession(claimed, sessionId, viewFor) ?? claimed;
+      });
     }
-    const subtree = legacySubtreeFor(doc, owner);
-    took = subtree !== null;
-    return revealWorktree(doc, owner, subtree);
-  });
-  if (took) removeKey(TILE_LAYOUT_STORAGE_PREFIX + owner.root);
-  adoptPending();
+  }
   requestTileFocus();
 }
 
@@ -312,13 +456,14 @@ export function dropWorktreeTile(
   targetLeafId: string | null,
   zone: DropZone,
 ): void {
-  let took = false;
+  let consume = false;
   applyDoc((doc) => {
-    const subtree = legacySubtreeFor(doc, owner);
-    took = subtree !== null;
-    return dropWorktree(doc, workspaceId, owner, targetLeafId, zone, subtree);
+    if (!findWorkspace(doc, workspaceId)) return doc;
+    const saved = takeSaved(doc, owner);
+    consume = saved.consume;
+    return dropWorktree(doc, workspaceId, owner, targetLeafId, zone, saved.subtree);
   });
-  if (took) removeKey(TILE_LAYOUT_STORAGE_PREFIX + owner.root);
+  if (consume) removeKey(savedKey(owner.root));
   adoptPending();
   requestTileFocus();
 }
@@ -334,27 +479,47 @@ export function createWorkspace(): void {
   applyDoc(addWorkspace);
 }
 
-/**
- * ワークスペースを閉じる。そこにあったタイルは消えるが、セッションは終了させない —
- * 同じ worktree のタイルがほかのワークスペースにあればそこへ入り、無ければその
- * worktree を次に開いたときに入る。
- */
-export function closeWorkspace(workspaceId: string): void {
-  applyDoc((doc) => removeWorkspace(doc, workspaceId));
-  adoptPending();
-}
-
 /** ワークスペースを離れる (デッキ / モニター / タイムライン / VNC へ)。中身は残る。 */
 export function leaveWorkspaces(): void {
   applyDoc((doc) => setShown(doc, false));
 }
 
 /**
- * 条件に合うタイルを全ワークスペースから閉じる (worktree / repo の削除・アーカイブ)。
+ * 条件に合うタイルを全ワークスペースから**閉じて捨てる** (worktree を削除したとき)。
  * セッションは終了させない — 消えるのは置き場だけ。
  */
 export function closeTilesWhere(match: (leaf: LeafNode) => boolean): void {
   applyDoc((doc) => closeLeavesWhere(doc, match));
+}
+
+/**
+ * 条件に合うタイルを全ワークスペースから**外して、取っておく** (ワークスペースを閉じた /
+ * repo をアーカイブした / デッキから外した)。その worktree を次に開いたとき、取っておいた
+ * タイルが戻る — 開いていたファイルも、未保存の編集も、セッションのタブも。
+ * セッションは終了させない。持ち主がいなくなったぶんは、同じ worktree のタイルが
+ * ほかに残っていればそこへ入る。
+ */
+export function parkTilesWhere(match: (leaf: LeafNode) => boolean): void {
+  let detached = new Map<string, TileNode>();
+  applyDoc((doc) => {
+    const result = detachLeavesWhere(doc, match);
+    detached = result.detached;
+    return result.doc;
+  });
+  for (const [root, tree] of detached) writeParked(root, tree);
+  adoptPending();
+}
+
+/**
+ * ワークスペースを閉じる。そこにあったタイルは取っておく (parkTilesWhere) ので、同じ
+ * worktree を開けば戻る。
+ */
+export function closeWorkspace(workspaceId: string): void {
+  const ws = findWorkspace(getDoc(), workspaceId);
+  if (!ws) return;
+  const ids = new Set(leaves(ws.root).map((l) => l.id));
+  if (ids.size > 0) parkTilesWhere((leaf) => ids.has(leaf.id));
+  applyDoc((doc) => removeWorkspace(doc, workspaceId));
 }
 
 /** 表示中のワークスペースに、その worktree のタイルがあるか (通知の抑制などに使う)。 */

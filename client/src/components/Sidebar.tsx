@@ -4,10 +4,16 @@ import { agentStatusOf, loadPref, savePref, useAgentStatusResolver } from '../ag
 import { useT } from '../i18n';
 import { beginRepoMutation, useDeck } from '../store';
 import { removeWorktreeLocalState } from '../editorState';
-import { leaves } from '../layout/tileTree';
+import { leaves, type LeafNode } from '../layout/tileTree';
 import { useWorkspaceDnd, WORKSPACE_DRAG_MIME } from '../layout/workspaceDnd';
 import { activeWorkspace, allLeaves, focusedOwner } from '../layout/workspaces';
-import { closeTilesWhere, getDoc, openWorktreeTile, useWorkspaces } from '../layout/workspacesStore';
+import {
+  closeTilesWhere,
+  getDoc,
+  openWorktreeTile,
+  parkTilesWhere,
+  useWorkspaces,
+} from '../layout/workspacesStore';
 import {
   ARCHIVED_SECTION,
   PINNED_SECTION,
@@ -263,6 +269,13 @@ export default function Sidebar() {
     }
   };
 
+  // その repo のタイル。repo の id だけでなく worktree のパスでも拾う: タイルが覚えている
+  // id は開いたときのもので、repo を登録し直すと変わる (タイルはパスで動き続ける)。
+  const tilesOf = (repo: Repo) => {
+    const paths = new Set(isActive(repo) ? repo.worktrees.map((w) => w.path) : []);
+    return (leaf: LeafNode) => leaf.repoId === repo.id || paths.has(leaf.root);
+  };
+
   const removeRepo = async (repo: Repo) => {
     const ok = await confirmDialog({
       title: t('sidebar.removeFromDeck'),
@@ -272,8 +285,10 @@ export default function Sidebar() {
     if (!ok) return;
     beginRepoMutation();
     await api.removeRepo(repo.id);
-    // この repo のタイルを、裏のワークスペースのものも含めて全部閉じる
-    closeTilesWhere((leaf) => leaf.repoId === repo.id);
+    // この repo のタイルを、裏のワークスペースのものも含めて全部外す。捨てずに取っておく —
+    // 外すのはデッキの登録で、リポジトリーも、そこで開いていたファイルや未保存の編集も
+    // 消すとは言っていない。登録し直して worktree を開けば、同じタイルが戻る
+    parkTilesWhere(tilesOf(repo));
     await refresh();
   };
 
@@ -320,10 +335,12 @@ export default function Sidebar() {
     }
   };
 
-  // タイルを開いている repo のアーカイブ: タイルを閉じる → API → refresh()。
-  // 先に閉じるのは、アーカイブした瞬間に repo が一覧から「アーカイブ済み」へ変わり、
+  // タイルを開いている repo のアーカイブ: タイルを外す → API → refresh()。
+  // 先に外すのは、アーカイブした瞬間に repo が一覧から「アーカイブ済み」へ変わり、
   // 開いたままのタイルが持ち主を見失うため (タイルは一覧から消えた worktree でも最後の
-  // 内容で描き続けるので、閉じないとアーカイブ済みの repo を操作できてしまう)。
+  // 内容で描き続けるので、外さないとアーカイブ済みの repo を操作できてしまう)。
+  // 外したタイルは取っておく: アーカイブを解除して worktree を開けば、開いていたファイルも
+  // 未保存の編集もそのまま戻る。
   // (setRepoArchived 自体は成功しても needsRefresh を返さない — アーカイブへの変換はローカルの
   // applyRepoMeta だけで完結する — ので、閉じたあとの再描画のために refresh() をここで呼ぶ)。
   const archiveRepo = async (repo: ActiveRepo) => {
@@ -339,8 +356,8 @@ export default function Sidebar() {
       });
       if (!ok) return;
     }
-    const wasOpen = allLeaves(getDoc()).some((leaf) => leaf.repoId === repo.id);
-    closeTilesWhere((leaf) => leaf.repoId === repo.id);
+    const wasOpen = allLeaves(getDoc()).some(tilesOf(repo));
+    parkTilesWhere(tilesOf(repo));
     const ok = await setRepoArchived(repo.id, true);
     if (ok && wasOpen) await refresh();
   };

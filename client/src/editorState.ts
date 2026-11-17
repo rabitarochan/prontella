@@ -469,7 +469,18 @@ export function saveLeafEditorState(worktreePath: string, leafId: string, state:
 export function pruneEditorState(worktreePath: string, liveLeafIds: string[]): void {
   const doc = loadDoc(worktreePath);
   const pruned = pruneLeaves(doc, liveLeafIds);
-  if (pruned !== doc) saveDoc(worktreePath, pruned);
+  if (pruned === doc) return;
+  // 何も残らないなら、空の文書を置かずにキーごと消す (その worktree のタイルを全部
+  // 閉じたあとに、中身の無いキーだけが残り続けないように)
+  if (Object.keys(pruned.leaves).length > 0) {
+    saveDoc(worktreePath, pruned);
+    return;
+  }
+  try {
+    localStorage.removeItem(EDITOR_STATE_STORAGE_PREFIX + worktreePath);
+  } catch {
+    // storage unavailable
+  }
 }
 
 export function removeWorktreeLocalState(worktreePath: string): void {

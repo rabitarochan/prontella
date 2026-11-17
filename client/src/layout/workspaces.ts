@@ -230,9 +230,9 @@ export function openWorktree(doc: WorkspacesDoc, owner: TileOwner, subtree?: Til
     const root = insertSubtree(w.root, added, focusedLeaf(w)?.id ?? null);
     return {
       ...w,
-      // タイルを 1 枚足したときは、その行を等分に分け直す (足すたびに細くならないように)。
-      // 引き継いだタイル一式は、保存してあった比率のまま入れる
-      root: added.type === 'leaf' ? equalizeSiblingsOf(root, added.id) : root,
+      // 足したものが入った行を、等分に分け直す (足すたびに細くならないように)。
+      // 引き継いだタイル一式は 1 つのまとまりとして数え、その中の比率は保存どおりに保つ
+      root: equalizeSiblingsOf(root, added),
       focusedLeafId: firstLeafOf(added).id,
     };
   });
@@ -353,6 +353,52 @@ export function closeLeavesWhere(doc: WorkspacesDoc, match: (leaf: LeafNode) => 
     }
   }
   return out;
+}
+
+/** 木から、条件に合うタイルだけを残す (並びの形は保つ)。1 枚も残らなければ null。 */
+function keepLeavesWhere(root: TileNode | null, keep: (leaf: LeafNode) => boolean): TileNode | null {
+  let out = root;
+  for (const leaf of leaves(root)) {
+    if (out && !keep(leaf)) out = removeLeaf(out, leaf.id);
+  }
+  return normalize(out);
+}
+
+/**
+ * 条件に合うタイルを全ワークスペースから**外して、取っておく**。外したタイルは worktree
+ * ごとの木にまとめて返す (同じワークスペースの中での並びは保つ。別々のワークスペースに
+ * あったものは横に並べる)。
+ *
+ * 「閉じる」(closeLeavesWhere) との違いは、外したタイルを捨てないこと。ワークスペースを
+ * 閉じる・repo をアーカイブする、のように「いまは画面から外すが、また開くかもしれない」
+ * 操作で使う — 返した木を保存しておき、その worktree を次に開くときに戻せば、タイルの id が
+ * そのままなので、開いていたファイル・未保存の編集・タブの並び・セッションの持ち主が戻る。
+ */
+export function detachLeavesWhere(
+  doc: WorkspacesDoc,
+  match: (leaf: LeafNode) => boolean,
+): { doc: WorkspacesDoc; detached: Map<string, TileNode> } {
+  const detached = new Map<string, TileNode>();
+  for (const ws of doc.workspaces) {
+    const roots = new Set(
+      leaves(ws.root)
+        .filter(match)
+        .map((l) => l.root),
+    );
+    for (const root of roots) {
+      const part = keepLeavesWhere(ws.root, (l) => l.root === root && match(l));
+      if (!part) continue;
+      const prev = detached.get(root);
+      detached.set(root, prev ? joinTrees(prev, part) : part);
+    }
+  }
+  return { doc: closeLeavesWhere(doc, match), detached };
+}
+
+/** 2 つの木を横に並べて 1 つにする (取っておいたタイルのまとまりを足し合わせる)。 */
+export function joinTrees(a: TileNode, b: TileNode): TileNode {
+  const joined: TileNode = { type: 'split', id: newId(), dir: 'row', sizes: [50, 50], children: [a, b] };
+  return normalize(joined) ?? joined;
 }
 
 // --- セッションの持ち主 -----------------------------------------------------------

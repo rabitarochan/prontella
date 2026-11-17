@@ -177,12 +177,8 @@ const CORE_STRINGS = {
   'workspace.close': { ja: 'このワークスペースを閉じる', en: 'Close this workspace' },
   'workspace.closeTitle': { ja: 'ワークスペースを閉じる', en: 'Close workspace' },
   'workspace.closeMessage': {
-    ja: '「{name}」を閉じます。タイルの並びは消えますが、ターミナルやエージェントは動き続けます (同じ worktree を開けば戻ります)。',
-    en: 'Close "{name}"? Its tile layout is discarded; terminals and agents keep running and come back when you open the same worktree.',
-  },
-  'workspace.closeUnsavedMessage': {
-    ja: '「{name}」には保存していない編集があります。閉じると破棄されます。ターミナルやエージェントは動き続けます。',
-    en: '"{name}" has unsaved edits, and closing it discards them. Terminals and agents keep running.',
+    ja: '「{name}」を閉じます。並べていたタイルは画面から外れますが、ターミナルやエージェントは動き続け、開いていたファイルと未保存の編集も残ります。同じ worktree を開けば、元のタイルが戻ります。',
+    en: 'Close "{name}"? Its tiles leave the screen, but terminals and agents keep running and open files and unsaved edits are kept. Opening the same worktree brings its tiles back.',
   },
   'workspace.tabHint': {
     ja: 'クリックで切り替え / ダブルクリックで名前を変更',

@@ -835,17 +835,34 @@ textarea:focus {
 }
 /* ワークスペースのタブ。エディターのタブ (.editor-tab) と同じピル形 — 26px 高・角丸 6px・
    表示中はプライマリー淡色面 */
+/* タブ列と「+」。「+」は横にスクロールする列の外に置く (列がはみ出しても押せるように) */
+.ws-tabs-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+/* はみ出したら横にスクロールする。スクロールバーは出さない (出すとヘッダーの高さが変わる) —
+   表示中のタブは WorkspaceHeader が見える位置へ送る */
 .ws-tabs {
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
   overflow-x: auto;
+  scrollbar-width: none;
 }
+.ws-tabs::-webkit-scrollbar {
+  display: none;
+}
+/* 名前は左、× は右端。最小幅を持たせて、名前が 1 文字でもタブの真ん中が × にならない
+   ようにする (既定の名前は「1」「2」…。幅が成り行きだと、中央を押したつもりで閉じる) */
 .ws-tab {
   display: inline-flex;
   align-items: center;
+  justify-content: space-between;
   gap: 6px;
+  min-width: 72px;
   height: 26px;
   padding: 0 6px 0 12px;
   flex-shrink: 0;
@@ -856,17 +873,19 @@ textarea:focus {
   font-size: 12.5px;
   user-select: none;
 }
-/* 閉じるボタンが無いタブ (最後の 1 つ / 名前の変更中) は左右の余白を揃える */
+/* 閉じるボタンが無いタブ (最後の 1 つ / 名前の変更中) は名前を中央に置く */
 .ws-tab:not(:has(.ws-tab-close)) {
+  justify-content: center;
   padding-right: 12px;
 }
 .ws-tab:hover {
   background: var(--bg-hover);
 }
+/* 表示中は面と文字色で示す。太字にはしない — 幅が変わると × の位置が動き、ダブルクリック
+   (名前の変更) の 2 打目が × に落ちる */
 .ws-tab.active {
   background: color-mix(in srgb, var(--primary) 14%, transparent);
   color: var(--fg);
-  font-weight: 600;
 }
 .ws-tab-name {
   max-width: 180px;
@@ -885,7 +904,9 @@ textarea:focus {
   border-radius: 4px;
   outline: none;
 }
-/* × は、マウスを乗せたタブと表示中のタブにだけ出す (タブが並んでも静かに見えるように) */
+/* × は、マウスを乗せたタブと表示中のタブにだけ出す (タブが並んでも静かに見えるように)。
+   隠すのは visibility で — 透明にするだけだと、見えない × が押せてしまう。場所は取ったまま
+   なので、出し入れでタブの幅は変わらない */
 .ws-tab-close {
   display: inline-flex;
   align-items: center;
@@ -893,20 +914,21 @@ textarea:focus {
   width: 16px;
   height: 16px;
   padding: 0;
+  flex-shrink: 0;
   border: none;
   border-radius: 3px;
   background: transparent;
   color: var(--fg-dim);
   cursor: pointer;
-  opacity: 0;
+  visibility: hidden;
 }
 .ws-tab-close .codicon {
   font-size: 14px !important;
 }
 .ws-tab:hover .ws-tab-close,
 .ws-tab.active .ws-tab-close,
-.ws-tab-close:focus-visible {
-  opacity: 1;
+.ws-tab:focus-within .ws-tab-close {
+  visibility: visible;
 }
 .ws-tab-close:hover {
   background: var(--bg-active);

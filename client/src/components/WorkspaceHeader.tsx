@@ -2,7 +2,7 @@
 // 右に表示中のワークスペースへの操作。worktree ごとの見出しは無い — どの worktree かは
 // タイルのヘッダーが示す。
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { equalize, leaves, paneSessionIds } from '../layout/tileTree';
 import {
@@ -55,6 +55,13 @@ export default function WorkspaceHeader({ sessions }: { sessions: TerminalSessio
   const focused = focusedOwner(doc);
   const focusedHit = focused ? findTileWorktree(repos, focused) : null;
 
+  // タブが多くて列がはみ出していても、表示中のタブは見える位置へ送る
+  // (読み込み直後と、切り替え・追加・閉じたあと)
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tabsRef.current?.querySelector('.ws-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [doc.activeId, doc.workspaces.length]);
+
   const commitRename = () => {
     if (!editing) return;
     const { id, value } = editing;
@@ -63,16 +70,14 @@ export default function WorkspaceHeader({ sessions }: { sessions: TerminalSessio
   };
 
   const close = async (ws: Workspace) => {
-    // 空のワークスペースは、閉じても失うものが無い
+    // タイルがあるときだけ確かめる。閉じても、タイルは取っておかれる (同じ worktree を
+    // 開けば、開いていたファイルも未保存の編集も戻る) — 失われるのは、このワークスペースに
+    // どの worktree をどう並べていたか、だけ
     if (ws.root !== null) {
-      // 保存していない編集があるか (ファイルタブの ● と同じ印。裏のワークスペースでも
-      // 一度出していれば DOM にある)
-      const dirty = document.querySelector(`[data-workspace="${ws.id}"] .editor-tab-dirty`) !== null;
       const ok = await confirm({
         title: t('workspace.closeTitle'),
-        message: t(dirty ? 'workspace.closeUnsavedMessage' : 'workspace.closeMessage', { name: ws.name }),
+        message: t('workspace.closeMessage', { name: ws.name }),
         confirmLabel: t('common.close'),
-        severity: dirty ? 'danger' : undefined,
       });
       if (!ok) return;
     }
@@ -81,66 +86,74 @@ export default function WorkspaceHeader({ sessions }: { sessions: TerminalSessio
 
   return (
     <div className="ws-header">
-      <div className="ws-tabs" role="tablist">
-        {doc.workspaces.map((ws) => {
-          const isActive = ws.id === doc.activeId;
-          const attention = isActive ? null : attentionOf(ws, live);
-          const isEditing = editing?.id === ws.id;
-          return (
-            <div
-              key={ws.id}
-              className={`ws-tab ${isActive ? 'active' : ''}`}
-              role="tab"
-              aria-selected={isActive}
-              tabIndex={0}
-              title={isEditing ? undefined : t('workspace.tabHint')}
-              onClick={() => switchWorkspace(ws.id)}
-              onDoubleClick={() => setEditing({ id: ws.id, value: ws.name })}
-              onKeyDown={(e) => {
-                if (e.target !== e.currentTarget) return; // 入力欄や × の中のキーは奪わない
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  switchWorkspace(ws.id);
-                } else if (e.key === 'F2') {
-                  e.preventDefault();
-                  setEditing({ id: ws.id, value: ws.name });
-                }
-              }}
-            >
-              {isEditing ? (
-                <input
-                  className="ws-tab-input"
-                  value={editing.value}
-                  autoFocus
-                  onFocus={(e) => e.currentTarget.select()}
-                  onChange={(e) => setEditing({ id: ws.id, value: e.target.value })}
-                  onClick={(e) => e.stopPropagation()}
-                  onBlur={commitRename}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') commitRename();
-                    else if (e.key === 'Escape') setEditing(null);
-                  }}
-                />
-              ) : (
-                <span className="ws-tab-name">{ws.name}</span>
-              )}
-              {attention && <StatusBadge status={attention} dot />}
-              {/* 最後の 1 つは閉じられない (ワークスペースは必ず 1 つある) */}
-              {doc.workspaces.length > 1 && !isEditing && (
-                <button
-                  className="ws-tab-close"
-                  title={t('workspace.close')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void close(ws);
-                  }}
-                >
-                  <span className="codicon codicon-close" />
-                </button>
-              )}
-            </div>
-          );
-        })}
+      {/* 「+」はタブ列 (横にスクロールする) の外に置く。中に入れると、タブがはみ出した
+          とたんに押せなくなる */}
+      <div className="ws-tabs-wrap">
+        <div className="ws-tabs" role="tablist" ref={tabsRef}>
+          {doc.workspaces.map((ws) => {
+            const isActive = ws.id === doc.activeId;
+            const attention = isActive ? null : attentionOf(ws, live);
+            const isEditing = editing?.id === ws.id;
+            return (
+              <div
+                key={ws.id}
+                className={`ws-tab ${isActive ? 'active' : ''}`}
+                role="tab"
+                aria-selected={isActive}
+                tabIndex={0}
+                title={isEditing ? undefined : `${ws.name} — ${t('workspace.tabHint')}`}
+                onClick={() => switchWorkspace(ws.id)}
+                onDoubleClick={() => setEditing({ id: ws.id, value: ws.name })}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return; // 入力欄や × の中のキーは奪わない
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    switchWorkspace(ws.id);
+                  } else if (e.key === 'F2') {
+                    e.preventDefault();
+                    setEditing({ id: ws.id, value: ws.name });
+                  }
+                }}
+              >
+                {isEditing ? (
+                  <input
+                    className="ws-tab-input"
+                    value={editing.value}
+                    autoFocus
+                    onFocus={(e) => e.currentTarget.select()}
+                    onChange={(e) => setEditing({ id: ws.id, value: e.target.value })}
+                    onClick={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    onBlur={commitRename}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') commitRename();
+                      else if (e.key === 'Escape') setEditing(null);
+                    }}
+                  />
+                ) : (
+                  <span className="ws-tab-name">{ws.name}</span>
+                )}
+                {attention && <StatusBadge status={attention} dot />}
+                {/* 最後の 1 つは閉じられない (ワークスペースは必ず 1 つある)。
+                    ダブルクリック (名前の変更) の 2 打目が × に当たっても閉じないよう、
+                    × の上のダブルクリックはタブへ渡さない */}
+                {doc.workspaces.length > 1 && !isEditing && (
+                  <button
+                    className="ws-tab-close"
+                    title={t('workspace.close')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void close(ws);
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                  >
+                    <span className="codicon codicon-close" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
         <button className="icon-btn ws-tab-add" title={t('workspace.add')} onClick={createWorkspace}>
           <span className="codicon codicon-add" />
         </button>

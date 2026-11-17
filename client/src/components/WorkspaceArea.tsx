@@ -16,7 +16,7 @@ import { useWorkspaceTiles } from '../layout/useWorkspaceTiles';
 import { useWorkspaceDnd } from '../layout/workspaceDnd';
 import { allLeaves, sliceIdsByRoot } from '../layout/workspaces';
 import {
-  openWorktreeTile,
+  arrangeWorktreeTile,
   reconcileSessions,
   requestTileFocus,
   savedSliceIds,
@@ -170,7 +170,7 @@ export function WorkspaceOpenDropOverlay() {
         e.preventDefault();
         setOver(false);
         dndEnd();
-        openWorktreeTile(dragging);
+        arrangeWorktreeTile(dragging);
       }}
     >
       <span>{t('workspace.dropToOpen')}</span>

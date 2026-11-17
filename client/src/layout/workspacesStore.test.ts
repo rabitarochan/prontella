@@ -535,6 +535,40 @@ describe('セッション一覧との突き合わせ', () => {
   });
 });
 
+describe('一覧のクリックを「切り替え」にしているとき', () => {
+  it('worktree ごとの画面へ切り替える。並べる操作 (空のワークスペースへ落とす) は、設定に関係なく並べる', async () => {
+    storage.set('prontella.worktreeClick', 'switch');
+    const store = await fresh();
+    store.openWorktreeTile(A, 'r1 / a');
+    store.openWorktreeTile(B, 'r1 / b');
+    expect(view(store.getDoc())).toEqual({ tabs: ['r1 / a:a', '*r1 / b:b'], focus: 'b', shown: true });
+    store.openWorktreeTile(A, 'r1 / a');
+    expect(view(store.getDoc()).tabs).toEqual(['*r1 / a:a', 'r1 / b:b']);
+    store.arrangeWorktreeTile(C);
+    expect(view(store.getDoc()).tabs).toEqual(['*r1 / a:[a c]', 'r1 / b:b']);
+  });
+
+  it('閉じたワークスペースのタイルは、切り替えで開き直しても戻る', async () => {
+    storage.set('prontella.worktreeClick', 'switch');
+    const store = await fresh();
+    store.openWorktreeTile(A, 'r1 / a');
+    const first = store.getDoc().activeId;
+    const tileId = leaves(activeWorkspace(store.getDoc()).root)[0].id;
+    store.openWorktreeTile(B, 'r1 / b');
+    store.closeWorkspace(first);
+    expect(view(store.getDoc()).tabs).toEqual(['*r1 / b:b']);
+    store.openWorktreeTile(A, 'r1 / a');
+    expect(leaves(activeWorkspace(store.getDoc()).root).map((l) => l.id)).toEqual([tileId]);
+  });
+
+  it('設定していなければ、表示中のワークスペースに並べる', async () => {
+    const store = await fresh();
+    store.openWorktreeTile(A, 'r1 / a');
+    store.openWorktreeTile(B, 'r1 / b');
+    expect(view(store.getDoc()).tabs).toEqual(['*1:[a b]']);
+  });
+});
+
 describe('その場所へ移る (通知・ベル・タイムラインからのジャンプ)', () => {
   it('セッションを持っているタイルへ、ワークスペースをまたいで移る', async () => {
     const store = await fresh();

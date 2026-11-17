@@ -75,6 +75,14 @@ const CORE_STRINGS = {
   'palette.toggleBottomPane': { ja: '下ペインを開く / 閉じる', en: 'Toggle bottom pane' },
   'palette.addWorktree': { ja: 'Worktree を追加… — {repo}', en: 'Add worktree… — {repo}' },
   'palette.quickOpen': { ja: 'ファイル検索 (Ctrl+P)', en: 'Find file (Ctrl+P)' },
+  'palette.worktreeClickArrange': {
+    ja: 'worktree のクリック: 表示中のワークスペースに並べる',
+    en: 'Worktree click: add a tile to the current workspace',
+  },
+  'palette.worktreeClickSwitch': {
+    ja: 'worktree のクリック: その worktree の画面へ切り替える',
+    en: 'Worktree click: switch to that worktree',
+  },
   'palette.theme': { ja: 'テーマ: {mode}', en: 'Theme: {mode}' },
   'palette.langJa': { ja: '表示言語: 日本語', en: 'Language: 日本語' },
   'palette.langEn': { ja: '表示言語: English', en: 'Language: English' },

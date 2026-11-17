@@ -19,7 +19,7 @@ import {
   switchWorkspace,
   useWorkspaces,
 } from '../layout/workspacesStore';
-import { findTileWorktree, useDeck } from '../store';
+import { findTileWorktree, useDeck, worktreeLabel } from '../store';
 import type { AgentStatus, TerminalSession } from '../types';
 import { useConfirm } from './ConfirmDialog';
 import OpenInEditorButton from './OpenInEditorButton';
@@ -166,7 +166,7 @@ export default function WorkspaceHeader({ sessions }: { sessions: TerminalSessio
         {focusedHit && (
           <OpenInEditorButton
             dir={focusedHit.worktree.path}
-            label={`${focusedHit.repo.name} / ${focusedHit.worktree.branch ?? focusedHit.worktree.head}`}
+            label={worktreeLabel(focusedHit.repo, focusedHit.worktree)}
           />
         )}
         <button

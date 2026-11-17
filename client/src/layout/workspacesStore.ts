@@ -52,9 +52,11 @@ import {
   revealWorktree,
   sanitizeDoc,
   setShown,
+  switchToWorktree,
   updateTree,
   type WorkspacesDoc,
 } from './workspaces';
+import { useWorktreeClick } from './worktreeClick';
 
 const STORAGE_KEY = 'prontella.workspaces';
 /** ワークスペースを保存していなかった頃の「選択中の worktree」。 */
@@ -413,22 +415,49 @@ export function adoptPending(): void {
 // --- 操作 ---------------------------------------------------------------------------
 
 /**
- * worktree を開く (左の一覧のクリック・デッキのカード・コマンドパレット)。
- * 表示中のワークスペースにその worktree のタイルが無ければ並べ (取ってあるタイルがあれば
- * それを、無ければ新しい 1 枚を)、あればそこへフォーカスを移す。どちらでもワークスペースの
- * 表示へ戻る。
+ * worktree のタイルを出す。`switching` = その worktree の画面 (ワークスペース) へ切り替える /
+ * そうでなければ、表示中のワークスペースに並べる。新しいタイルが入るときは、取ってある
+ * タイルがあればそれを戻す。
  */
-export function openWorktreeTile(owner: TileOwner): void {
+function placeWorktree(owner: TileOwner, switching: boolean, name: string): void {
   let consume = false;
   applyDoc((doc) => {
-    const inserts = !leaves(activeWorkspace(doc).root).some((l) => l.root === owner.root);
+    // 新しいタイルが入るのは: 並べるなら表示中のワークスペースに無いとき、切り替えるなら
+    // どのワークスペースにも無いとき
+    const searched = switching ? allLeaves(doc) : leaves(activeWorkspace(doc).root);
+    const inserts = !searched.some((l) => l.root === owner.root);
     const saved = inserts ? takeSaved(doc, owner) : { subtree: null, consume: false };
     consume = saved.consume;
-    return openWorktree(doc, owner, saved.subtree);
+    return switching
+      ? switchToWorktree(doc, owner, name, saved.subtree)
+      : openWorktree(doc, owner, saved.subtree);
   });
   if (consume) removeKey(savedKey(owner.root));
   adoptPending();
   requestTileFocus();
+}
+
+/**
+ * worktree を開く (左の一覧のクリック・デッキのカード・コマンドパレット)。動きは設定で
+ * 決まる (worktreeClick.ts):
+ *
+ *   並べる (既定): 表示中のワークスペースにその worktree のタイルが無ければ並べ、あれば
+ *                  そこへフォーカスを移す
+ *   切り替える:    その worktree の画面 (ワークスペース) へ切り替える。無ければ専用の
+ *                  ワークスペースを作る。`name` はそのタブに出す名前 (「repo / ブランチ」)
+ *
+ * どちらでもワークスペースの表示へ戻る。
+ */
+export function openWorktreeTile(owner: TileOwner, name = ''): void {
+  placeWorktree(owner, useWorktreeClick.getState().mode === 'switch', name);
+}
+
+/**
+ * worktree を、表示中のワークスペースに並べる。押したときの設定に関係なく並べたい操作
+ * (一覧から空のワークスペースへ落とす) が使う。
+ */
+export function arrangeWorktreeTile(owner: TileOwner): void {
+  placeWorktree(owner, false, '');
 }
 
 /**

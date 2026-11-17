@@ -259,6 +259,41 @@ export function revealWorktree(doc: WorkspacesDoc, owner: TileOwner, subtree?: T
 }
 
 /**
+ * その worktree の画面へ切り替える (一覧のクリックを「切り替え」にしているとき)。
+ * ワークスペース 1 つを worktree 1 つの画面として使う動きで、行き先は次の順に決める:
+ *
+ *   その worktree だけを並べたワークスペースがある → そこへ (表示中のものがそうなら動かない)
+ *   ほかの worktree と一緒に並んでいる所にだけある → そこへ (タイルもセッションも既にある)
+ *   どこにも無い → 専用のワークスペースを足して、そこへ。表示中のワークスペースが空なら、
+ *                  足さずにそこを使う
+ *
+ * `name`: 足した (使った) ワークスペースのタブに出す名前 (「repo / ブランチ」)。空なら連番の
+ * まま。空のワークスペースを使うとき、付け替えてある名前は上書きしない。
+ * `subtree` は openWorktree と同じ (取っておいたタイルを戻すとき)。
+ */
+export function switchToWorktree(
+  doc: WorkspacesDoc,
+  owner: TileOwner,
+  name = '',
+  subtree?: TileNode | null,
+): WorkspacesDoc {
+  const mine = (w: Workspace) => leaves(w.root).filter((l) => l.root === owner.root).length;
+  const only = (w: Workspace) => mine(w) > 0 && mine(w) === leaves(w.root).length;
+  const here = activeWorkspace(doc);
+  const target =
+    [here, ...doc.workspaces].find(only) ?? [here, ...doc.workspaces].find((w) => mine(w) > 0);
+  if (target) return openWorktree(target.id === doc.activeId ? doc : { ...doc, activeId: target.id }, owner);
+
+  const base = here.root === null ? doc : addWorkspace(doc);
+  const label = name.trim();
+  const named =
+    label === ''
+      ? base
+      : updateWorkspace(base, activeWorkspace(base).id, (w) => (/^\d+$/.test(w.name) ? { ...w, name: label } : w));
+  return openWorktree(named, owner, subtree);
+}
+
+/**
  * セッションを持っているタイルへ移る: そのワークスペースへ切り替え、タイルへフォーカスを
  * 移し、そのセッションが見えるようにする (本体のタブなら前面に出してビューを合わせ、
  * ペインにあるならペインを開く)。誰も持っていなければ null。

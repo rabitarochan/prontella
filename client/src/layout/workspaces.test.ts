@@ -27,6 +27,7 @@ import {
   sanitizeDoc,
   setShown,
   sliceIdsByRoot,
+  switchToWorktree,
   updateTree,
   type WorkspacesDoc,
 } from './workspaces';
@@ -249,6 +250,62 @@ describe('openWorktree (一覧のクリック)', () => {
     // 既にタイルがあるなら、渡されたものは使わない
     const again = openWorktree(doc, B, split('row', leaf('x1', B), leaf('x2', B)));
     expect(view(again).tabs).toEqual(['*1:[a {b b}]']);
+  });
+});
+
+describe('switchToWorktree (一覧のクリックを「切り替え」にしているとき)', () => {
+  it('何も開いていなければ、空のワークスペースをその worktree の画面にする (足さない)', () => {
+    const doc = switchToWorktree(emptyDoc(), A, 'repo / a');
+    expect(view(doc)).toEqual({ tabs: ['*repo / a:a'], focus: 'a', shown: true });
+    expectValid(doc);
+  });
+
+  it('worktree ごとに専用のワークスペースができ、押し直すとそこへ切り替わる (増えない)', () => {
+    let doc = switchToWorktree(emptyDoc(), A, 'repo / a');
+    doc = switchToWorktree(doc, B, 'repo / b');
+    expect(view(doc)).toEqual({ tabs: ['repo / a:a', '*repo / b:b'], focus: 'b', shown: true });
+    doc = switchToWorktree(doc, A, 'repo / a');
+    expect(view(doc)).toEqual({ tabs: ['*repo / a:a', 'repo / b:b'], focus: 'a', shown: true });
+    // 表示中の worktree を押し直しても、何も変わらない
+    expect(switchToWorktree(doc, A, 'repo / a')).toBe(doc);
+    expectValid(doc);
+  });
+
+  it('デッキなどを出していても、その worktree の画面へ戻る', () => {
+    const away = setShown(switchToWorktree(emptyDoc(), A, 'repo / a'), false);
+    expect(view(switchToWorktree(away, A, 'repo / a'))).toEqual({ tabs: ['*repo / a:a'], focus: 'a', shown: true });
+  });
+
+  it('ほかの worktree と並んでいる所にしか無ければ、そこへ切り替える (専用のものを足さない)', () => {
+    // 1: [a b] (並べて作った) / 2: c
+    const doc = switchToWorktree(opened(A, B), C, 'repo / c');
+    expect(view(doc).tabs).toEqual(['1:[a b]', '*repo / c:c']);
+    const back = switchToWorktree(doc, A, 'repo / a');
+    expect(view(back)).toEqual({ tabs: ['*1:[a b]', 'repo / c:c'], focus: 'a', shown: true });
+  });
+
+  it('その worktree だけのワークスペースと、並んでいる所の両方にあれば、だけのほうへ', () => {
+    // 1: [a b] / 2: a だけ / 3: 空 (表示中)
+    let doc = addWorkspace(opened(A, B));
+    doc = addWorkspace(openWorktree(doc, A));
+    expect(view(doc).tabs).toEqual(['1:[a b]', '2:a', '*3:∅']);
+    expect(view(switchToWorktree(doc, A, 'repo / a')).tabs).toEqual(['1:[a b]', '*2:a', '3:∅']);
+  });
+
+  it('空のワークスペースを使うとき、付け替えてある名前は上書きしない。名前を渡さなければ連番のまま', () => {
+    const base = emptyDoc();
+    const renamed = renameWorkspace(base, base.workspaces[0].id, '作業用');
+    expect(view(switchToWorktree(renamed, A, 'repo / a')).tabs).toEqual(['*作業用:a']);
+    expect(view(switchToWorktree(emptyDoc(), A)).tabs).toEqual(['*1:a']);
+    expect(view(switchToWorktree(opened(A), B)).tabs).toEqual(['1:a', '*2:b']);
+  });
+
+  it('取っておいたタイルを渡すと、新しい画面にはそれが入る (既にある worktree には使わない)', () => {
+    const kept = leaf('kept', B, 'git');
+    const doc = switchToWorktree(opened(A), B, 'repo / b', kept);
+    expect(leaves(activeWorkspace(doc).root).map((l) => l.id)).toEqual(['kept']);
+    const again = switchToWorktree(doc, A, 'repo / a', leaf('unused', A));
+    expect(allLeaves(again).some((l) => l.id === 'unused')).toBe(false);
   });
 });
 

@@ -2,7 +2,7 @@ import { useEffect, useState, type DragEvent, type KeyboardEvent, type MouseEven
 import { api } from '../api';
 import { agentStatusOf, loadPref, savePref, useAgentStatusResolver } from '../agentEvents';
 import { useT } from '../i18n';
-import { beginRepoMutation, useDeck } from '../store';
+import { beginRepoMutation, useDeck, worktreeLabel } from '../store';
 import { removeWorktreeLocalState } from '../editorState';
 import { leaves, type LeafNode } from '../layout/tileTree';
 import { useWorkspaceDnd, WORKSPACE_DRAG_MIME } from '../layout/workspaceDnd';
@@ -622,7 +622,7 @@ export default function Sidebar() {
             className={`wt-row ${active ? 'active' : ''} ${openPaths.has(wt.path) ? 'open' : ''} ${
               wsDragging?.root === wt.path ? 'dragging' : ''
             }`}
-            onClick={() => openWorktreeTile({ repoId: repo.id, root: wt.path })}
+            onClick={() => openWorktreeTile({ repoId: repo.id, root: wt.path }, worktreeLabel(repo, wt))}
             title={`${wt.path}\n${t('workspace.rowHint')}`}
             draggable
             onDragStart={(e) => {

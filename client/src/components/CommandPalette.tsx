@@ -9,13 +9,14 @@ import { useMonitorView } from '../layout/monitorViewStore';
 import { useTimelineView } from '../layout/timelineViewStore';
 import { useScratchTerm } from '../layout/scratchTermStore';
 import { openWorktreeTile } from '../layout/workspacesStore';
+import { useWorktreeClick } from '../layout/worktreeClick';
 import { getActiveWorktreeCommands } from '../layout/worktreeCommands';
 import { useVncView } from '../layout/vncViewStore';
 import { setMetricsTier, useMetricsConfig } from '../metrics';
 import { isActive } from '../repoSections';
 import { hasFocusedWorktree, withFocusedFilesTab } from '../search/focusedFilesTab';
 import type { FilesTabHandle } from '../search/registry';
-import { useDeck } from '../store';
+import { useDeck, worktreeLabel } from '../store';
 import { useTheme } from '../theme/themeStore';
 import type { ActiveRepo } from '../types';
 
@@ -48,6 +49,8 @@ export default function CommandPalette({
   const t = useT();
   const setLang = useLang((s) => s.setLang);
   const setThemeMode = useTheme((s) => s.setMode);
+  const worktreeClick = useWorktreeClick((s) => s.mode);
+  const setWorktreeClick = useWorktreeClick((s) => s.setMode);
   const vncActive = useVncView((s) => s.active);
   const monitorActive = useMonitorView((s) => s.active);
   const timelineActive = useTimelineView((s) => s.active);
@@ -87,7 +90,7 @@ export default function CommandPalette({
               : (wt.branch ?? t('common.detached', { head: wt.head }))
           }`,
           sub: wt.path,
-          run: () => openWorktreeTile({ repoId: repo.id, root: wt.path }),
+          run: () => openWorktreeTile({ repoId: repo.id, root: wt.path }, worktreeLabel(repo, wt)),
         });
       }
     }
@@ -191,6 +194,24 @@ export default function CommandPalette({
       label: t('metrics.paletteExport'),
       run: () => window.open('/api/metrics/export', '_blank'),
     });
+    // 左の一覧で worktree を押したときの動き (layout/worktreeClick.ts)。いまの設定でないほうを出す
+    all.push(
+      worktreeClick === 'switch'
+        ? {
+            id: 'cmd:wtclick:arrange',
+            section: 'commands',
+            icon: 'split-horizontal',
+            label: t('palette.worktreeClickArrange'),
+            run: () => setWorktreeClick('arrange'),
+          }
+        : {
+            id: 'cmd:wtclick:switch',
+            section: 'commands',
+            icon: 'arrow-swap',
+            label: t('palette.worktreeClickSwitch'),
+            run: () => setWorktreeClick('switch'),
+          },
+    );
     all.push(
       {
         id: 'cmd:theme:light',
@@ -233,7 +254,7 @@ export default function CommandPalette({
       // threshold: fuzzysort v4 の既定 .5 は部分一致を切り捨てるため、v3 と同じ 0 を明示する
       .go(query, all, { keys: ['label', 'sub'], limit: 50, threshold: 0 })
       .map((r) => r.obj);
-  }, [sessions, repos, query, t, setThemeMode, setLang, onOpenQuickOpen, onAddWorktree, vncActive, monitorActive, timelineActive]);
+  }, [sessions, repos, query, t, setThemeMode, setLang, worktreeClick, setWorktreeClick, onOpenQuickOpen, onAddWorktree, vncActive, monitorActive, timelineActive]);
 
   useEffect(() => setSelected(0), [items]);
   useEffect(() => {

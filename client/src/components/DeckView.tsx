@@ -3,7 +3,7 @@ import { findWorktree, resolveAndSelect, useAgentEvents, useAgentStatusResolver,
 import { formatElapsed, useLang, useT } from '../i18n';
 import { openWorktreeTile } from '../layout/workspacesStore';
 import { isActive, isArchived } from '../repoSections';
-import { useDeck } from '../store';
+import { useDeck, worktreeLabel } from '../store';
 import type { TerminalSession } from '../types';
 import StatusBadge from './StatusBadge';
 
@@ -93,7 +93,7 @@ export default function DeckView() {
             <div
               key={wt.path}
               className={`card card-${agentStatus(wt)}`}
-              onClick={() => openWorktreeTile({ repoId: repo.id, root: wt.path })}
+              onClick={() => openWorktreeTile({ repoId: repo.id, root: wt.path }, worktreeLabel(repo, wt))}
             >
               <div className="card-head">
                 <span className="card-repo">{repo.name}</span>

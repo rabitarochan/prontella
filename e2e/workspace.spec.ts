@@ -113,6 +113,39 @@ test('ワークスペースのタブで戻ると、最後に打っていたエ�
   await expect.poll(() => editorText(tileOf(page, 'delta'))).toContain('ABCD');
 });
 
+test('設定で、一覧のクリックを「その worktree の画面へ切り替える」にできる', async ({ page }) => {
+  // コマンドパレットで切り替える (既定は「表示中のワークスペースに並べる」)
+  await page.locator('.rail-search').click();
+  const palette = page.getByRole('dialog');
+  await expect(palette).toBeVisible();
+  await page.keyboard.type('クリック');
+  await expect(palette.locator('div.cursor-default').first()).toContainText('切り替える');
+  await page.keyboard.press('Enter');
+  await expect(palette).toBeHidden();
+
+  // worktree ごとに画面 (ワークスペース) ができ、タブにはその名前が出る
+  await openWorktree(page, 'foxtrot');
+  await expect(workspaceTabs(page)).toHaveCount(1);
+  await expect(workspaceTabs(page).first()).toContainText('foxtrot / main');
+  await openWorktree(page, 'golf');
+  await expect(workspaceTabs(page)).toHaveCount(2);
+  await expect(workspaceTabs(page).nth(1)).toContainText('golf / main');
+  // 見えているのは押した worktree だけ (並ばない)
+  await expect(page.locator('.ws-page:not([hidden]) .tile-pane')).toHaveCount(1);
+
+  // 押し直すと、増やさずにその画面へ戻る
+  await openWorktree(page, 'foxtrot');
+  await expect(workspaceTabs(page)).toHaveCount(2);
+  await expect(workspaceTabs(page).first()).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.ws-page:not([hidden]) .tile-pane')).toHaveCount(1);
+
+  // 設定は読み込み直しても残る
+  await page.reload();
+  await openWorktree(page, 'golf');
+  await expect(workspaceTabs(page)).toHaveCount(2);
+  await expect(workspaceTabs(page).nth(1)).toHaveAttribute('aria-selected', 'true');
+});
+
 test('上限に張り付いた右ペインの境目を広げる方向へ引いても、保存した幅が縮まない', async ({ page }) => {
   const tile = await openWorktree(page, 'echo');
   await openPane(tile, 'right');

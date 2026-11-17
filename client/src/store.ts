@@ -4,6 +4,11 @@ import { metrics } from './metrics/core';
 import { applyRepoMeta, applyRepoMoveLocally, isActive } from './repoSections';
 import type { Repo, RepoGroup, RepoLayoutResponse, RepoMove } from './types';
 
+/** worktree の呼び名: 「repo / ブランチ」(ブランチに居なければコミット)。 */
+export function worktreeLabel(repo: { name: string }, worktree: { branch: string | null; head: string }): string {
+  return `${repo.name} / ${worktree.branch ?? worktree.head}`;
+}
+
 /** worktree の指し方 (findSelection で repos から repo と worktree を引く)。 */
 export interface Selection {
   repoId: string;

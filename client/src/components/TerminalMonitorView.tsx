@@ -102,7 +102,7 @@ export default function TerminalMonitorView() {
             className="icon-btn"
             title={active ? `${t('monitor.openWorktree')} — ${sessionLabel(active)}` : t('monitor.openWorktree')}
             disabled={!active}
-            onClick={() => active && void resolveAndSelect(active.cwd)}
+            onClick={() => active && void resolveAndSelect(active.cwd, active.id)}
           >
             <span className="codicon codicon-link-external" />
           </button>

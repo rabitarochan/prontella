@@ -8,6 +8,7 @@ import { enterMonitor, enterTimeline, enterVnc, exitMonitor, exitTimeline, exitV
 import { useMonitorView } from '../layout/monitorViewStore';
 import { useTimelineView } from '../layout/timelineViewStore';
 import { useScratchTerm } from '../layout/scratchTermStore';
+import { getFocusedOwner, openWorktreeTile } from '../layout/workspacesStore';
 import { getActiveWorktreeCommands } from '../layout/worktreeCommands';
 import { useVncView } from '../layout/vncViewStore';
 import { setMetricsTier, useMetricsConfig } from '../metrics';
@@ -51,7 +52,7 @@ export default function CommandPalette({
   const timelineActive = useTimelineView((s) => s.active);
   const metricsTier = useMetricsConfig((s) => s.tier);
   const metricsLocked = useMetricsConfig((s) => s.locked);
-  const { repos, select } = useDeck();
+  const repos = useDeck((s) => s.repos);
   const sessions = useAgentEvents((s) => s.sessions);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
@@ -70,7 +71,7 @@ export default function CommandPalette({
           ? `${hit.repo.name} / ${hit.worktree.branch ?? '(detached)'}`
           : s.cwd.split(/[\\/]/).pop() || s.cwd,
         sub: s.cwd,
-        run: () => void resolveAndSelect(s.cwd),
+        run: () => void resolveAndSelect(s.cwd, s.id),
       });
     }
     for (const repo of repos.filter(isActive)) {
@@ -85,7 +86,7 @@ export default function CommandPalette({
               : (wt.branch ?? t('common.detached', { head: wt.head }))
           }`,
           sub: wt.path,
-          run: () => select({ repoId: repo.id, worktreePath: wt.path }),
+          run: () => openWorktreeTile({ repoId: repo.id, root: wt.path }),
         });
       }
     }
@@ -116,8 +117,8 @@ export default function CommandPalette({
         },
       );
     }
-    // フォーカスのある worktree 画面のファイルビューが相手 (上の wtCommands と同じ宛先)
-    const filesTab = getActiveFilesTab(useDeck.getState().selected?.worktreePath);
+    // フォーカスのあるタイルの worktree のファイルビューが相手 (上の wtCommands と同じ宛先)
+    const filesTab = getActiveFilesTab(getFocusedOwner()?.root);
     if (filesTab) {
       all.push({
         id: 'cmd:quickopen',
@@ -231,7 +232,7 @@ export default function CommandPalette({
       // threshold: fuzzysort v4 の既定 .5 は部分一致を切り捨てるため、v3 と同じ 0 を明示する
       .go(query, all, { keys: ['label', 'sub'], limit: 50, threshold: 0 })
       .map((r) => r.obj);
-  }, [sessions, repos, query, t, select, setThemeMode, setLang, onOpenQuickOpen, onAddWorktree, vncActive, monitorActive, timelineActive]);
+  }, [sessions, repos, query, t, setThemeMode, setLang, onOpenQuickOpen, onAddWorktree, vncActive, monitorActive, timelineActive]);
 
   useEffect(() => setSelected(0), [items]);
   useEffect(() => {

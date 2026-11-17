@@ -169,11 +169,25 @@ const CORE_STRINGS = {
 
   // ---- ワークツリービュー ----
   'wt.equalizeLayout': { ja: 'パネルを均等割り', en: 'Even out panels' },
-  'workspace.closeView': {
-    ja: 'この画面を閉じる (ターミナルやエージェントは動き続けます)',
-    en: 'Close this view (terminals and agents keep running)',
+  'workspace.empty': {
+    ja: '左の一覧から worktree を選ぶか、ここへドラッグして並べます',
+    en: 'Pick a worktree in the sidebar, or drag one here',
   },
-  'workspace.dragHint': { ja: 'ドラッグして画面を並べ替え', en: 'Drag to rearrange views' },
+  'workspace.add': { ja: '新しいワークスペース', en: 'New workspace' },
+  'workspace.close': { ja: 'このワークスペースを閉じる', en: 'Close this workspace' },
+  'workspace.closeTitle': { ja: 'ワークスペースを閉じる', en: 'Close workspace' },
+  'workspace.closeMessage': {
+    ja: '「{name}」を閉じます。タイルの並びは消えますが、ターミナルやエージェントは動き続けます (同じ worktree を開けば戻ります)。',
+    en: 'Close "{name}"? Its tile layout is discarded; terminals and agents keep running and come back when you open the same worktree.',
+  },
+  'workspace.closeUnsavedMessage': {
+    ja: '「{name}」には保存していない編集があります。閉じると破棄されます。ターミナルやエージェントは動き続けます。',
+    en: '"{name}" has unsaved edits, and closing it discards them. Terminals and agents keep running.',
+  },
+  'workspace.tabHint': {
+    ja: 'クリックで切り替え / ダブルクリックで名前を変更',
+    en: 'Click to switch, double-click to rename',
+  },
   'workspace.dropToOpen': { ja: 'ここに落として開く', en: 'Drop here to open' },
   'workspace.rowHint': {
     ja: 'クリックで開く / ドラッグして好きな場所へ並べる',

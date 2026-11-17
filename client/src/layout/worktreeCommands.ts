@@ -1,15 +1,16 @@
 /**
- * フォーカスのある WorktreeView が提供するコマンドのレジストリ。search/registry.ts の
+ * 表示中のワークスペースが提供するコマンドのレジストリ。search/registry.ts の
  * FilesTabHandle と同じ流儀のモジュール状態 — コマンドパレットだけが読む。
  *
- * worktree 画面は並べて開けるが、スロットは 1 つ: コマンドの宛先は「いまフォーカスの
- * ある画面」なので、その画面だけが登録する (WorktreeView の `focused`)。フォーカスが
- * 移ると、前の画面が外して次の画面が入れる。外すときは path を照合するので、順序が
- * 前後しても次の画面の登録を消さない。
+ * ワークスペースは複数あるが、スロットは 1 つ: コマンドの宛先は「いま画面に出ている
+ * ワークスペースの、フォーカスのあるタイル」なので、表示中のワークスペースだけが登録する
+ * (WorkspaceArea)。切り替えると、前のワークスペースが外して次が入れる。外すときは key を
+ * 照合するので、順序が前後しても次の登録を消さない。
  */
 export interface WorktreeCommands {
-  path: string;
-  /** フォーカス中のタイルのターミナルで Claude Code を起動する。 */
+  /** 登録したワークスペースの id (外すときの照合用)。 */
+  key: string;
+  /** フォーカス中のタイルの worktree で、ターミナルに Claude Code を起動する。 */
   launchClaude: () => void;
   /** フォーカス中のタイルの右ペイン / 下ペインを開閉する (ペインはタイルごと)。 */
   togglePane: (side: 'right' | 'bottom') => void;
@@ -21,8 +22,8 @@ export function setActiveWorktreeCommands(cmds: WorktreeCommands): void {
   active = cmds;
 }
 
-export function clearActiveWorktreeCommands(path: string): void {
-  if (active?.path === path) active = null;
+export function clearActiveWorktreeCommands(key: string): void {
+  if (active?.key === key) active = null;
 }
 
 export function getActiveWorktreeCommands(): WorktreeCommands | null {

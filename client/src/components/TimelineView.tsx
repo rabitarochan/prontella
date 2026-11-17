@@ -170,7 +170,7 @@ function DecisionCards({ sdk, pty }: { sdk: TerminalSession[]; pty: TerminalSess
           </div>
           {s.activity?.tool && <div className="chat-perm-desc">{s.activity.tool}</div>}
           <div className="chat-perm-actions">
-            <button className="chat-perm-allow" onClick={() => void resolveAndSelect(s.cwd)}>
+            <button className="chat-perm-allow" onClick={() => void resolveAndSelect(s.cwd, s.id)}>
               {t('timeline.openTerminal')}
             </button>
           </div>

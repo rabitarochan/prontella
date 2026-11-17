@@ -811,83 +811,162 @@ textarea:focus {
 
 /* ---- worktree view ---- */
 
-/* ---- 並べて開いた worktree 画面 (WorkspaceGrid) ----
-   分割の木を Group / Panel に写したジオメトリの中に、worktree 画面 (.wt-view) の
-   安定 host (.ws-host) を取り込む。タイルのグリッド (.tile-grid 以下) と同じ組み立て */
-.ws-grid {
+/* ---- ワークスペース (WorkspaceArea / WorkspaceHeader) ----
+   main 領域いっぱいの、カンバス色の面。上にワークスペースのタブ、その下にタイルのグリッド。
+   タイルは背景 (カンバス) に浮かぶカードで、タイル 1 枚が worktree 1 つ — worktree ごとの
+   見出しは無く、どの worktree かはタイルのヘッダーが示す */
+.ws-area {
   flex: 1;
   min-width: 0;
   min-height: 0;
   display: flex;
+  flex-direction: column;
+  /* カンバス: アプリ地 (--bg) より一段明るい地にカードが浮かぶ (モックアップの .work-main) */
+  background: var(--canvas);
 }
-.ws-group {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-.ws-panel {
+/* ヘッダーはカンバス上の 1 行。面も罫線も持たない */
+.ws-header {
   display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 0;
+  flex-shrink: 0;
 }
-.ws-panel > * {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-/* 画面 1 つぶんの枠。ドラッグ中の落とし先オーバーレイ (.tile-drop-overlay) の基準 */
-.ws-slot {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
+/* ワークスペースのタブ。エディターのタブ (.editor-tab) と同じピル形 — 26px 高・角丸 6px・
+   表示中はプライマリー淡色面 */
+.ws-tabs {
   display: flex;
-}
-.ws-slot-body {
-  position: relative;
-  flex: 1;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
-  min-height: 0;
+  overflow-x: auto;
 }
-.ws-host {
-  position: absolute;
-  inset: 0;
+.ws-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 6px 0 12px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  color: var(--fg-dim);
+  font-size: 12.5px;
+  user-select: none;
+}
+/* 閉じるボタンが無いタブ (最後の 1 つ / 名前の変更中) は左右の余白を揃える */
+.ws-tab:not(:has(.ws-tab-close)) {
+  padding-right: 12px;
+}
+.ws-tab:hover {
+  background: var(--bg-hover);
+}
+.ws-tab.active {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--fg);
+  font-weight: 600;
+}
+.ws-tab-name {
+  max-width: 180px;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
-/* 画面どうしの境目は 1px の線。隣り合う画面はどちらも同じカンバス色なので、線が無いと
-   どこまでがどの worktree か分からない。掴める幅はライブラリーが広げる (.pane-separator-inset
-   の注記と同じ)。ホバー / ドラッグ中は 3px のアクセント色に太らせる */
-.ws-separator {
-  position: relative;
-  background: var(--border);
+.ws-tab-input {
+  width: 120px;
+  height: 20px;
+  padding: 0 4px;
+  font: inherit;
+  font-weight: 400;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--primary);
+  border-radius: 4px;
+  outline: none;
 }
-.ws-separator-h {
-  width: 1px;
-}
-.ws-separator-v {
-  height: 1px;
-}
-.ws-separator::after {
-  content: '';
-  position: absolute;
-  z-index: 5;
+/* × は、マウスを乗せたタブと表示中のタブにだけ出す (タブが並んでも静かに見えるように) */
+.ws-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
   background: transparent;
-  transition: background 0.15s;
+  color: var(--fg-dim);
+  cursor: pointer;
+  opacity: 0;
 }
-.ws-separator-h::after {
-  top: 0;
-  bottom: 0;
-  left: -1px;
-  right: -1px;
+.ws-tab-close .codicon {
+  font-size: 14px !important;
 }
-.ws-separator-v::after {
-  left: 0;
-  right: 0;
-  top: -1px;
-  bottom: -1px;
+.ws-tab:hover .ws-tab-close,
+.ws-tab.active .ws-tab-close,
+.ws-tab-close:focus-visible {
+  opacity: 1;
 }
-.ws-separator:hover::after,
-.ws-separator[data-separator='active']::after,
-.ws-separator[data-separator='focus']::after {
-  background: var(--primary);
+.ws-tab-close:hover {
+  background: var(--bg-active);
+  color: var(--fg);
+}
+.ws-tab-add {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.ws-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+/* ワークスペースを重ねて置く。裏に回ったものは外さずに隠すだけ (中身を生かしておく) */
+.ws-stack {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.ws-page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.ws-page[hidden] {
+  display: none;
+}
+.ws-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* タイルは背景(カンバス)に浮かぶカード。外周の余白はここ、カード間の
+     余白はセパレーター幅(12px)が作る */
+  padding: 12px;
+}
+/* 空のワークスペース。一覧から worktree をドラッグしているあいだは、落とせる場所だと
+   分かるよう破線の枠を出す */
+.ws-empty {
+  border: 1px dashed transparent;
+  border-radius: calc(var(--radius) + 4px);
+}
+.ws-empty.droppable {
+  border-color: var(--border);
+}
+.ws-empty.over {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  color: var(--fg);
 }
 /* ワークスペースを表示していないとき (デッキ等) の落とし先。一覧から worktree を
    ドラッグしているあいだだけメイン領域を覆う */
@@ -912,92 +991,6 @@ textarea:focus {
 .ws-open-drop.over > span {
   border-color: var(--primary);
   color: var(--fg);
-}
-
-.wt-view {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  /* カンバス: アプリ地 (--bg) より一段明るい地にカードが浮かぶ (モックアップの .work-main) */
-  background: var(--canvas);
-}
-/* 並べて開いているとき、フォーカスのある画面を上端の線で示す (キー入力やコマンドパレットの
-   宛先)。フォーカスの無い画面は見出しとタイルのフォーカス枠を控えめにする。
-   画面が 1 つだけのときは何も足さない — 見た目は並べる前と同じ */
-.ws-multi .wt-view {
-  box-shadow: inset 0 2px 0 transparent;
-}
-.ws-multi .wt-view.focused {
-  box-shadow: inset 0 2px 0 var(--primary);
-}
-.ws-multi .wt-view:not(.focused) .wt-header-branch {
-  color: var(--fg-dim);
-}
-.ws-multi .wt-view:not(.focused) .tile-pane.focused {
-  border-color: var(--border);
-}
-/* 画面ごと動かす持ち手 (タイルの .tile-drag-handle と同じ見た目)。動かす先が無い
-   1 画面のときは出さない */
-.wt-drag-handle {
-  display: none;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  flex-shrink: 0;
-  color: var(--fg-dim);
-  opacity: 0.6;
-  cursor: grab;
-}
-.wt-drag-handle svg {
-  width: 13px;
-  height: 13px;
-}
-.wt-drag-handle:hover {
-  opacity: 1;
-}
-.ws-multi .wt-drag-handle {
-  display: inline-flex;
-}
-/* ヘッダーはカンバス上のパンくず (repo / branch / 状態)。面も罫線も持たない */
-.wt-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px 16px 0;
-  gap: 6px;
-}
-.wt-header-info {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.wt-header-repo {
-  color: var(--fg-dim);
-}
-.wt-crumb-sep {
-  color: var(--fg-dim);
-  opacity: 0.5;
-}
-.wt-header-branch {
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.wt-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.wt-body {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  /* タイルは背景(カンバス)に浮かぶカード。外周の余白はここ、カード間の
-     余白はセパレーター幅(12px)が作る */
-  padding: 12px;
 }
 
 /* ---- タイルの右ペイン / 下ペイン (PaneFrame / SidePane) ----
@@ -1136,11 +1129,12 @@ textarea:focus {
   margin: 0 3px;
   background: var(--hairline);
 }
-/* 狭いタイルでは、閉じていて中身も無いペインのボタンを引っ込める (ヘッダーのタブ列に
-   幅を譲る)。開いているペインと、タブが残っているペインのボタンは残す — そこから
-   しか閉じたり中身へ戻ったりできない。開くだけならコマンドパレットからもできる */
-@container tile (max-width: 420px) {
-  .tile-actions .pane-toggle:not(.active):not(.has-tabs),
+/* 狭いタイルでは、ペインの開閉を残して、タイルを割るボタンのほうを引っ込める。
+   タイルは worktree を並べるほど狭くなるが、そのタイルでエージェントやターミナルを
+   固定するペインは、狭いときほど要る。狭いタイルをさらに割ることはまず無い
+   (割りたければ広げてから) */
+@container tile (max-width: 460px) {
+  .tile-actions .tile-split-btn,
   .tile-actions-sep {
     display: none;
   }
@@ -2425,6 +2419,42 @@ button.statusbar-item:hover:not(:disabled) {
   font-size: 10px;
   color: var(--fg-dim);
 }
+/* タイルの持ち主 (repo / ブランチ)。worktree ごとの見出しは無いので、どの worktree の
+   タイルかを示すのはここだけ。ブランチ名を主に、repo 名は控えめに出す */
+.tile-owner {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  max-width: 280px;
+  white-space: nowrap;
+}
+.tile-owner-repo {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-dim);
+}
+.tile-owner-sep {
+  color: var(--fg-dim);
+  opacity: 0.5;
+}
+.tile-owner-branch {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+/* 狭いタイルでは repo 名を落としてブランチ名だけにする (全体はツールチップで読める) */
+@container tile (max-width: 560px) {
+  .tile-owner-repo,
+  .tile-owner-sep {
+    display: none;
+  }
+  .tile-owner {
+    max-width: 160px;
+  }
+}
 .tile-actions {
   margin-left: auto;
   display: flex;
@@ -2493,6 +2523,19 @@ button.statusbar-item:hover:not(:disabled) {
   position: absolute;
   inset: 0;
   overflow: hidden;
+}
+/* 入力欄の無いタイルへキーボードの入力先を移すために tabIndex を持つ (TilePane の
+   focusInto)。枠は出さない — フォーカスの印はタイルの枠の色が担う */
+.tile-host:focus {
+  outline: none;
+}
+.tile-note-path {
+  font-family: 'Cascadia Code', Consolas, ui-monospace, monospace;
+  font-size: 11px;
+  opacity: 0.8;
+  word-break: break-all;
+  text-align: center;
+  padding: 0 16px;
 }
 /* タイルの中身: [中央の列 | 右ペイン]。中央の列は [ビュー / 下ペイン]。
    右ペインはタイル本文の全高、下ペインはビューの下だけ (TileWorkspace.tsx) */

@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   adoptSessions,
   appendPaneSession,
-  createDefaultLayout,
   defaultPanes,
   findLeaf,
   leaves,
+  makeLeaf,
   moveLeaf,
   moveSessionTo,
   ownerOfSession,
@@ -26,13 +26,15 @@ import {
   type PaneSide,
   type SessionOwner,
   type TileNode,
-  type WorktreeLayout,
+  type TileLayout,
 } from './tileTree';
 
 function leaf(id: string, sessions: string[] = [], view: LeafNode['view'] = 'term'): LeafNode {
   return {
     type: 'leaf',
     id,
+    repoId: 'r',
+    root: '/wt',
     view,
     sessions,
     activeSession: sessions[sessions.length - 1] ?? null,
@@ -42,15 +44,15 @@ function leaf(id: string, sessions: string[] = [], view: LeafNode['view'] = 'ter
 
 /** 保存データの形の leaf (panes は任意)。sanitize へ渡す用。 */
 function rawLeaf(id: string, sessions: string[] = [], panes?: unknown) {
-  return { type: 'leaf', id, view: 'term', sessions, activeSession: null, ...(panes === undefined ? {} : { panes }) };
+  return { type: 'leaf', id, repoId: 'r', root: '/wt', view: 'term', sessions, activeSession: null, ...(panes === undefined ? {} : { panes }) };
 }
 
-function layoutOf(root: TileNode | null): WorktreeLayout {
+function layoutOf(root: TileNode | null): TileLayout {
   return { version: 2, root };
 }
 
 /** タイル a (term) と b (chat) が横に並んだレイアウト。 */
-const twoLeaves = (a: string[] = [], b: string[] = []): WorktreeLayout =>
+const twoLeaves = (a: string[] = [], b: string[] = []): TileLayout =>
   layoutOf({
     type: 'split',
     id: 's',
@@ -59,10 +61,10 @@ const twoLeaves = (a: string[] = [], b: string[] = []): WorktreeLayout =>
     children: [leaf('a', a), leaf('b', b, 'chat')],
   });
 
-const paneOf = (layout: WorktreeLayout, leafId: string, side: PaneSide) => findLeaf(layout.root, leafId)!.panes[side];
+const paneOf = (layout: TileLayout, leafId: string, side: PaneSide) => findLeaf(layout.root, leafId)!.panes[side];
 
 /** そのセッションを持っている場所を全部数える (不変条件: 常に 1 以下)。 */
-function holders(layout: WorktreeLayout, id: string): string[] {
+function holders(layout: TileLayout, id: string): string[] {
   return leaves(layout.root).flatMap((l) => [
     ...(l.sessions.includes(id) ? [`leaf:${l.id}`] : []),
     ...PANE_SIDES.filter((s) => l.panes[s].sessions.includes(id)).map((s) => `pane:${l.id}:${s}`),
@@ -167,13 +169,13 @@ describe('sanitize (panes)', () => {
 describe('adoptSessions / pruneSessions (panes)', () => {
   it('ペインが持っているセッションは、タイルの本体へ引き戻さない', () => {
     const base = appendPaneSession(twoLeaves(), 'b', 'right', 's1');
-    const out = adoptSessions(base, [{ id: 's1', kind: 'pty' }], 'a');
+    const out = adoptSessions(base, [{ id: 's1', kind: 'pty', root: '/wt' }], 'a');
     expect(out).toBe(base);
   });
 
   it('どこにも居ないセッションだけを本体へ入れる', () => {
     const base = appendPaneSession(twoLeaves(), 'a', 'bottom', 's1');
-    const out = adoptSessions(base, [{ id: 's1', kind: 'pty' }, { id: 's2', kind: 'pty' }], 'a');
+    const out = adoptSessions(base, [{ id: 's1', kind: 'pty', root: '/wt' }, { id: 's2', kind: 'pty', root: '/wt' }], 'a');
     expect(holders(out, 's1')).toEqual(['pane:a:bottom']);
     expect(holders(out, 's2')).toEqual(['leaf:a']);
   });
@@ -273,21 +275,21 @@ describe('moveSessionTo', () => {
 describe('新規作成の順序 (養子縁組と所有の主張は、どちらが先でもよい)', () => {
   // サーバーは作成の応答より先に一覧の更新を配る。ペインに作ったセッションは、
   // 作った側が所有を主張する前に adoptSessions がタイルの本体へ入れていることがある。
-  const claim = (layout: WorktreeLayout, id: string) =>
+  const claim = (layout: TileLayout, id: string) =>
     moveSessionTo(layout, id, { leafId: 'a', pane: 'bottom' });
 
   it.each([
     ['pty', 'leaf:a'],
     ['sdk', 'leaf:b'], // エージェントのセッションは chat ビューのタイルへ入る
   ] as const)('養子縁組 → 主張 (%s): 本体から外れてペインだけが持つ', (kind, adoptedBy) => {
-    const adopted = adoptSessions(twoLeaves(), [{ id: 'new', kind }], null);
+    const adopted = adoptSessions(twoLeaves(), [{ id: 'new', kind, root: '/wt' }], null);
     expect(holders(adopted, 'new')).toEqual([adoptedBy]);
     expect(holders(claim(adopted, 'new'), 'new')).toEqual(['pane:a:bottom']);
   });
 
   it('主張 → 養子縁組: 養子縁組は何もしない', () => {
     const claimed = claim(twoLeaves(), 'new');
-    expect(adoptSessions(claimed, [{ id: 'new', kind: 'pty' }], null)).toBe(claimed);
+    expect(adoptSessions(claimed, [{ id: 'new', kind: 'pty', root: '/wt' }], null)).toBe(claimed);
     expect(holders(claimed, 'new')).toEqual(['pane:a:bottom']);
   });
 
@@ -353,7 +355,7 @@ describe('ペインはタイルと一緒に動く', () => {
   it('タイルを分割すると、新しいタイルは自分のペインを持つ (id は別)', () => {
     const base = withPane();
     const { root, newLeafId } = splitLeaf(base.root!, 'a', 'row');
-    const fresh = findLeaf(root, newLeafId)!;
+    const fresh = findLeaf(root, newLeafId!)!;
     expect(fresh.panes.right.sessions).toEqual([]);
     const ids = paneIds(layoutOf(root));
     expect(ids).toHaveLength(6);
@@ -368,13 +370,9 @@ describe('ペインはタイルと一緒に動く', () => {
     expect(paneIds(out)).not.toContain(gone);
   });
 
-  it('既定のレイアウトは、全タイルが閉じた空のペインを持つ', () => {
-    const layout = createDefaultLayout();
-    const all = leaves(layout.root);
-    expect(all).toHaveLength(2);
-    for (const l of all) {
-      for (const side of PANE_SIDES) expect(l.panes[side]).toMatchObject({ open: false, sessions: [] });
-    }
-    expect(new Set(paneIds(layout)).size).toBe(4);
+  it('新しいタイルは、閉じた空のペインを持つ', () => {
+    const fresh = makeLeaf('files', { repoId: 'r', root: '/wt' });
+    for (const side of PANE_SIDES) expect(fresh.panes[side]).toMatchObject({ open: false, sessions: [] });
+    expect(new Set(paneIds(layoutOf(fresh))).size).toBe(2);
   });
 });

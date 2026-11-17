@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, Bug, FileText, GitBranch, GripVertical, MessageSquare, Terminal } from 'lucide-react';
 import { useT, type StringKey } from '../../i18n';
-import type { AgentStatus, TerminalSession } from '../../types';
+import type { ActiveRepo, AgentStatus, TerminalSession, Worktree } from '../../types';
 import { sessionKind } from '../../layout/sessionKinds';
 import { zoneFromPoint } from '../../layout/dropZones';
 import { usePaneTabCounts } from '../../layout/paneTabCounts';
+import type { TileActions, TileDropZone } from '../../layout/tileActions';
 import { LEAD_SLOT_SUFFIX, useTileBarSlots } from '../../layout/tileBarSlots';
 import { useTileDnd } from '../../layout/tileDnd';
 import { paneSessionIds, type LeafNode, type PaneSide, type TileView } from '../../layout/tileTree';
-import type { TileActions, TileDropZone } from '../../layout/useTileLayout';
+import { useWorkspaceDnd } from '../../layout/workspaceDnd';
+import { useWorkspaces } from '../../layout/workspacesStore';
 import { useConfirm } from '../ConfirmDialog';
 import StatusBadge from '../StatusBadge';
 
@@ -42,14 +44,28 @@ function aggregateStatus(leaf: LeafNode, sessions: TerminalSession[] | null): Ag
 }
 
 /**
- * Tile chrome: the header IS the tile's top-level tab bar (files / git /
- * term) plus split/close actions. The body adopts the leaf's stable host
- * element. TilePane itself may be remounted freely by geometry changes —
- * appendChild of the already-parented host is just a move.
+ * タイルの中へキーボードの入力先を移す: 見えている入力欄 (ターミナル / エディター /
+ * チャット) があればそこ、無ければタイルそのもの。タイルそのものへ移すだけでも、打鍵が
+ * 前にいたタイルのターミナルへ入り続けるのは止まる。
+ */
+function focusInto(host: HTMLElement): void {
+  const input = Array.from(host.querySelectorAll('textarea')).find((el) => el.offsetParent !== null);
+  (input ?? host).focus({ preventScroll: true });
+}
+
+/**
+ * Tile chrome: the header carries the tile's worktree (repo / branch), the
+ * slot the active view fills, the pane toggles and the split/close actions.
+ * The body adopts the leaf's stable host element. TilePane itself may be
+ * remounted freely by geometry changes — appendChild of the already-parented
+ * host is just a move.
+ *
+ * worktree ごとの見出しは無い。どの worktree のタイルかは、ここのヘッダーが示す。
  */
 export default function TilePane({
-  root,
   leaf,
+  repo,
+  worktree,
   sessions,
   focused,
   minimized,
@@ -57,9 +73,10 @@ export default function TilePane({
   actions,
   host,
 }: {
-  /** worktree パス (タイルのドラッグを、同じ worktree 画面の中に限るため)。 */
-  root: string;
   leaf: LeafNode;
+  /** このタイルの worktree (一覧に見つからなければ null)。見出しの表示にだけ使う。 */
+  repo: ActiveRepo | null;
+  worktree: Worktree | null;
   sessions: TerminalSession[] | null;
   focused: boolean;
   /** 畳まれている: ヘッダー (縦に細いときは縦レール) だけを出し、本文は隠す。
@@ -79,17 +96,22 @@ export default function TilePane({
     right: usePaneTabCounts((s) => s.counts[leaf.panes.right.id] ?? 0),
     bottom: usePaneTabCounts((s) => s.counts[leaf.panes.bottom.id] ?? 0),
   };
-  // DnD レイアウト再構成: ドラッグ中はドロップ先候補の全タイルに 5 ゾーンの
-  // オーバーレイを出す (VS Code のタブ DnD と同じ UX)。
+
+  // ドラッグ中は、落とし先になる全タイルに 5 ゾーンのオーバーレイを出す (VS Code のタブ DnD と
+  // 同じ UX)。ドラッグは 2 種類で、同時には起きない:
+  //   タイルのドラッグ (つまみ)         → 上下左右 = そこへ移す / 中央 = 位置を交換
+  //   worktree のドラッグ (左の一覧から) → 上下左右 = そこへ、その worktree の新しいタイル /
+  //                                        中央 = 右隣へ
   const draggingId = useTileDnd((s) => s.draggingId);
-  const draggingRoot = useTileDnd((s) => s.root);
   const dndStart = useTileDnd((s) => s.start);
   const dndEnd = useTileDnd((s) => s.end);
+  const droppingWorktree = useWorkspaceDnd((s) => s.dragging);
+  const worktreeDropEnd = useWorkspaceDnd((s) => s.end);
   const [dropZone, setDropZone] = useState<TileDropZone | null>(null);
   const isDragSource = draggingId === leaf.id;
-  // 落とし先になるのは同じ worktree のタイルだけ。worktree 画面は並べて開けるが、
-  // タイルは自分の worktree の木の中でしか動かせない
-  const isDropTarget = draggingId !== null && !isDragSource && draggingRoot === root;
+  // タイルのドラッグは自分自身へは落とせない。worktree のドラッグは、同じ worktree の
+  // タイルの上にも落とせる (同じ worktree のタイルをもう 1 枚作る)
+  const isDropTarget = (draggingId !== null && !isDragSource) || droppingWorktree !== null;
 
   const onHeaderDragStart = (e: React.DragEvent) => {
     const el = e.target as HTMLElement;
@@ -106,7 +128,7 @@ export default function TilePane({
     // Firefox はデータ 0 個だとドラッグ自体を開始しない
     e.dataTransfer.setData('text/plain', leaf.id);
     e.dataTransfer.effectAllowed = 'move';
-    dndStart(leaf.id, root);
+    dndStart(leaf.id);
   };
 
   const zoneFromEvent = (e: React.DragEvent): TileDropZone =>
@@ -121,6 +143,17 @@ export default function TilePane({
   useEffect(() => {
     if (focused && !minimized) host.querySelector('textarea')?.focus({ preventScroll: true });
   }, []);
+
+  // 左の一覧・通知・コマンドパレット・ワークスペースのタブからこのタイルへ移ってきたとき、
+  // キーボードの入力先もここへ移す (workspacesStore の focusRequest)。タイルの中を直接
+  // クリックしたときは要求が来ない — ブラウザーが押した要素へ移す。
+  const focusRequest = useWorkspaces((s) => s.focusRequest);
+  const answeredRef = useRef(focusRequest);
+  useEffect(() => {
+    if (answeredRef.current === focusRequest) return;
+    answeredRef.current = focusRequest;
+    if (focused && !minimized) focusInto(host);
+  }, [focusRequest, focused, minimized, host]);
 
   // Adopt the host node. Must be idempotent: appendChild detaches and
   // re-inserts even under the same parent, which silently drops focus and
@@ -154,12 +187,24 @@ export default function TilePane({
   const current = VIEWS.find((v) => v.view === leaf.view) ?? VIEWS[0];
   const CurrentIcon = current.Icon;
 
+  // 見出し: repo / ブランチ。一覧に見つからない worktree は、パスの末尾を名前の代わりにする
+  const repoName = repo?.name ?? null;
+  const branchName =
+    repo && worktree
+      ? repo.gitMode === 'none'
+        ? t('common.noGit')
+        : (worktree.branch ?? t('common.detached', { head: worktree.head }))
+      : (leaf.root.split(/[\\/]/).filter(Boolean).pop() ?? leaf.root);
+  const ownerLabel = repoName ? `${repoName} / ${branchName}` : branchName;
+
   return (
     <section
       className={`tile-pane ${focused ? 'focused' : ''} ${isDragSource ? 'dragging' : ''} ${
         minimized ? 'minimized' : ''
       }`}
-      onMouseDownCapture={() => actions.focusLeaf(leaf.id)}
+      // mousedown ではなく pointerdown: メニューのボタンは pointerdown を止めるので
+      // mousedown が出ない (TileWorkspace の同じリスナーの注記を参照)
+      onPointerDownCapture={() => actions.focusLeaf(leaf.id)}
     >
       <header
         className="tile-header"
@@ -174,7 +219,7 @@ export default function TilePane({
             </span>
             <button
               className="icon-btn tile-restore"
-              title={`${t(current.labelKey)} — ${t('tile.restoreTooltip')}`}
+              title={`${ownerLabel} — ${t(current.labelKey)} — ${t('tile.restoreTooltip')}`}
               onClick={() => actions.minimize(leaf.id)}
             >
               <CurrentIcon />
@@ -183,13 +228,18 @@ export default function TilePane({
           </>
         ) : (
           <>
-          {/* 先頭ゾーン: ビュー切替 + (files ビュー時) ツリー列ヘッダーのポータル先。
+          {/* 先頭ゾーン: どの worktree のタイルか + (files ビュー時) ツリー列ヘッダーのポータル先。
               かつては --files-tree-w でツリー列幅に揃えていたが、ツリー列は
               react-resizable-panels でユーザーが動かせるようになったため固定幅は廃止した
               (ヘッダーは内容ぶんの幅で流れる) */}
           <div className="tile-header-lead">
             <span className="tile-drag-handle" title={t('tile.dragHint')}>
               <GripVertical />
+            </span>
+            <span className="tile-owner" title={leaf.root}>
+              {repoName && <span className="tile-owner-repo">{repoName}</span>}
+              {repoName && <span className="tile-owner-sep">/</span>}
+              <span className="tile-owner-branch">{branchName}</span>
             </span>
             {/* セッションタブはどのビューでもグループごとに 1 段下がっている (バーには
                 使用量表示が入る) ので、集約カウント / ステータスドットは常にここへ出す */}
@@ -227,7 +277,7 @@ export default function TilePane({
               return (
                 <button
                   key={side}
-                  className={`icon-btn pane-toggle ${open ? 'active' : ''} ${count > 0 ? 'has-tabs' : ''}`}
+                  className={`icon-btn pane-toggle ${open ? 'active' : ''}`}
                   title={count > 0 ? `${label} — ${t('pane.tabCount', { n: count })}` : label}
                   aria-pressed={open}
                   onClick={() => actions.togglePane(leaf.id, side)}
@@ -295,8 +345,7 @@ export default function TilePane({
         </nav>
         <div className="tile-body" ref={adoptHost} />
       </div>
-      {/* ドロップ先オーバーレイ: ドラッグ中のみタイル全面を覆い、5 ゾーン
-          (上下左右 = 分割挿入 / 中央 = 位置交換) のインジケーターを出す。
+      {/* ドロップ先オーバーレイ: ドラッグ中のみタイル全面を覆い、5 ゾーンのインジケーターを出す。
           全面で dragover を受けるので xterm/Monaco がイベントを奪うことはない */}
       {isDropTarget && (
         <div
@@ -310,11 +359,16 @@ export default function TilePane({
           onDragLeave={() => setDropZone(null)}
           onDrop={(e) => {
             e.preventDefault();
-            const src = draggingId;
             const zone = dropZone ?? zoneFromEvent(e);
             setDropZone(null);
-            dndEnd();
-            if (src) actions.move(src, leaf.id, zone);
+            if (droppingWorktree) {
+              worktreeDropEnd();
+              actions.dropWorktree(droppingWorktree, leaf.id, zone);
+            } else {
+              const src = draggingId;
+              dndEnd();
+              if (src) actions.move(src, leaf.id, zone);
+            }
           }}
         >
           {dropZone && <div className={`tile-drop-indicator zone-${dropZone}`} />}

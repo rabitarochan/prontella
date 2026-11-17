@@ -1,15 +1,61 @@
-import { Fragment, useEffect, useRef, type JSX } from 'react';
+import { Fragment, useEffect, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { Group, Separator } from 'react-resizable-panels';
 import { useT } from '../../i18n';
 import type { ActiveRepo, TerminalSession, Worktree } from '../../types';
-import { collapsedExtent, isMaximized, leaves, type TileNode } from '../../layout/tileTree';
-import type { TileActions } from '../../layout/useTileLayout';
+import type { TileActions } from '../../layout/tileActions';
+import { collapsedExtent, isMaximized, leaves, type LeafNode, type TileNode } from '../../layout/tileTree';
+import { useWorkspaceDnd } from '../../layout/workspaceDnd';
+import { findTileWorktree, useDeck } from '../../store';
 import SplitPanel, { panelId } from '../SplitPanel';
 import TilePane from './TilePane';
 import TileWorkspace from './TileWorkspace';
 
+// タイルの worktree が一覧に見つからないときの中身 (保存してあった並びの worktree が、
+// 開いていない間に削除された等)。モジュールトップレベルに置く (pj-client-ui-state §1)。
+function MissingWorktree({ root }: { root: string }) {
+  const t = useT();
+  return (
+    <div className="tile-note">
+      <p>{t('tile.missingWorktree')}</p>
+      <p className="tile-note-path">{root}</p>
+    </div>
+  );
+}
+
+// 空のワークスペース: 左の一覧から worktree を選ぶ (またはここへ落とす) よう案内する。
+function EmptyWorkspace({ actions }: { actions: TileActions }) {
+  const t = useT();
+  const dragging = useWorkspaceDnd((s) => s.dragging);
+  const dndEnd = useWorkspaceDnd((s) => s.end);
+  const [over, setOver] = useState(false);
+  return (
+    <div
+      className={`tile-note ws-empty ${dragging ? 'droppable' : ''} ${dragging && over ? 'over' : ''}`}
+      onDragOver={(e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        setOver(false);
+        dndEnd();
+        actions.dropWorktree(dragging, null, 'center');
+      }}
+    >
+      <p>{t('workspace.empty')}</p>
+    </div>
+  );
+}
+
 /**
+ * ワークスペース 1 つぶんのタイルのグリッド。タイル 1 枚が worktree 1 つを持ち、別々の
+ * worktree のタイルが同じグリッドに並ぶ。
+ *
  * Two-layer rendering:
  * - Geometry layer: recursive Group/Panel/Separator + TilePane chrome. This
  *   layer is freely remounted when the tree structure changes.
@@ -20,26 +66,42 @@ import TileWorkspace from './TileWorkspace';
  *   host DOM node.
  */
 export default function TileGrid({
-  repo,
-  worktree,
   sessions,
   actions,
+  visible,
 }: {
-  repo: ActiveRepo;
-  worktree: Worktree;
+  /** 全 worktree のセッション。 */
   sessions: TerminalSession[] | null;
   actions: TileActions;
+  /** このワークスペースが画面に出ているか (裏に回っていても、中身は生かしたまま)。 */
+  visible: boolean;
 }) {
-  const t = useT();
+  const repos = useDeck((s) => s.repos);
   const hostsRef = useRef(new Map<string, HTMLDivElement>());
   const getHost = (id: string): HTMLDivElement => {
     let el = hostsRef.current.get(id);
     if (!el) {
       el = document.createElement('div');
       el.className = 'tile-host';
+      // 入力欄の無いタイルへも、キーボードの入力先を移せるようにする (TilePane の focusInto)
+      el.tabIndex = -1;
       hostsRef.current.set(id, el);
     }
     return el;
+  };
+
+  // タイルの worktree を、登録されている一覧から引く。
+  //
+  // 一度引けたものは覚えておき、一覧から消えても最後の内容で描き続ける。一覧は定期的に
+  // 取り直していて、git の一時的な失敗でも worktree が空で返ってくる — そのたびにタイルの
+  // 中身を外すと、ターミナルの接続も開いていた diff も未送信のチャットも失う。本当に
+  // 削除された worktree のタイルは、削除の操作が閉じる (Sidebar)。外で削除された場合は
+  // タイルが残るが、操作すれば失敗が出るので気づける — 黙って消すよりよい。
+  const knownRef = useRef(new Map<string, { repo: ActiveRepo; worktree: Worktree }>());
+  const resolve = (leaf: LeafNode) => {
+    const hit = findTileWorktree(repos, leaf);
+    if (hit) knownRef.current.set(leaf.id, hit);
+    return hit ?? knownRef.current.get(leaf.id) ?? null;
   };
 
   const root = actions.layout.root;
@@ -48,6 +110,7 @@ export default function TileGrid({
   // 変わらなければ React の再調停でコンテンツが remount される余地がない
   // (実測: 並び替えを伴う再構成で Monaco が dispose → 再生成されていた)。
   const allLeaves = leaves(root).slice().sort((a, b) => a.id.localeCompare(b.id));
+  const resolved = new Map(allLeaves.map((l) => [l.id, resolve(l)] as const));
 
   // Drop hosts whose leaf is gone (their portal unmounts in the same commit).
   useEffect(() => {
@@ -56,16 +119,19 @@ export default function TileGrid({
       if (!alive.has(id)) {
         el.remove();
         hostsRef.current.delete(id);
+        knownRef.current.delete(id);
       }
     }
   });
 
   const renderNode = (node: TileNode): JSX.Element => {
     if (node.type === 'leaf') {
+      const hit = resolved.get(node.id) ?? null;
       return (
         <TilePane
-          root={worktree.path}
           leaf={node}
+          repo={hit?.repo ?? null}
+          worktree={hit?.worktree ?? null}
           sessions={sessions}
           focused={actions.focusedLeafId === node.id}
           minimized={!!node.minimized}
@@ -127,37 +193,26 @@ export default function TileGrid({
 
   return (
     <div className="tile-grid">
-      {root ? (
-        renderNode(root)
-      ) : (
-        <div className="tile-note">
-          <p>{t('tile.empty')}</p>
-          <div className="tile-picker-buttons">
-            <button onClick={() => void actions.openTerminal()}>{t('term.newShellButton')}</button>
-            <button
-              className="claude"
-              onClick={() => void actions.openTerminal('claude')}
-              title={t('term.launchClaudeTitle')}
-            >
-              {t('term.launchClaudeButton')}
-            </button>
-            <button onClick={() => actions.reset()}>{t('tile.resetLayout')}</button>
-          </div>
-        </div>
-      )}
-      {allLeaves.map((leaf) =>
-        createPortal(
-          <TileWorkspace
-            leaf={leaf}
-            repo={repo}
-            worktree={worktree}
-            sessions={sessions}
-            actions={actions}
-          />,
+      {root ? renderNode(root) : <EmptyWorkspace actions={actions} />}
+      {allLeaves.map((leaf) => {
+        const hit = resolved.get(leaf.id) ?? null;
+        return createPortal(
+          hit ? (
+            <TileWorkspace
+              leaf={leaf}
+              repo={hit.repo}
+              worktree={hit.worktree}
+              sessions={sessions}
+              actions={actions}
+              visible={visible}
+            />
+          ) : (
+            <MissingWorktree root={leaf.root} />
+          ),
           getHost(leaf.id),
           leaf.id,
-        ),
-      )}
+        );
+      })}
     </div>
   );
 }

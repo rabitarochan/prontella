@@ -1,12 +1,16 @@
-// worktree に 1 つの「タブの中身」の層。ターミナル (xterm) とチャットの実体を
+// ワークスペースに 1 つの「タブの中身」の層。ターミナル (xterm) とチャットの実体を
 // ここが描き、各タブパネル (タイルのターミナル / エージェント / CLI ビュー、右ペイン /
 // 下ペイン) は**安定した host div を借りて自分のタブ本文へ取り込むだけ**にする。
 //
 // 動機: 中身は再マウントに耐えられない (xterm は接続とスクロールバック、チャットは
 // 入力中の下書きとスクロール位置を失う。pj-client-ui-state §14)。パネルごとに
 // ポータルを持つ作りだと、タブを別のパネルへ動かした瞬間にポータルの持ち主が替わって
-// 中身が作り直される。持ち主をパネルの外 (worktree) に固定すれば、タイル ⇔ ペインの
+// 中身が作り直される。持ち主をパネルの外 (ワークスペース) に固定すれば、タイル ⇔ ペインの
 // 移動も host の付け替え (appendChild) にしかならない。
+//
+// 1 つのワークスペースには別々の worktree のタイルが並ぶので、層は worktree を知らない。
+// 中身が要る worktree のパス (チャットの相対リンクの解決先) は、パネルが表示状態と一緒に
+// 届ける。
 //
 // キーは `見せ方:セッション id` (`term:` = TUI、`chat:` = エージェント、`cli:` = CLI の
 // Claude をチャット画面で)。同じ PTY が TUI とチャット画面の 2 つの見え方を持てるので、
@@ -40,7 +44,21 @@ function parseContentKey(key: string): { view: SessionContentView; id: string } 
 export interface SessionContentState {
   /** このタブが今見えているか (パネルが表示中 && グループのアクティブタブ)。 */
   visible: boolean;
+  /** このタブがあるタイルの worktree のパス。 */
+  root: string;
+  /**
+   * 見えるようになったターミナルが入力を取りにいってよいか = そのタイルにフォーカスが
+   * あるか。隣のタイル (別の worktree かもしれない) で作業しているときに、こちらへ
+   * 遅れて届いたセッションがキー入力を横取りしないようにする。
+   */
+  autoFocus: boolean;
 }
+
+/**
+ * このタイルにフォーカスがあるか。タイルの中身 (TileWorkspace) が配り、タブパネルが読んで
+ * 上の `autoFocus` にする。タイルの外 (ターミナルモニター / 一時ターミナル) では既定の true。
+ */
+export const TileFocusContext = createContext(true);
 
 export interface SessionContentLayer {
   /** キーごとに 1 つの安定 host。取り込む側が appendChild する。 */
@@ -57,7 +75,7 @@ export const SessionContentsContext = createContext<SessionContentLayer | null>(
 /** タブの移動が別々の描画に割れても中身を捨てないための猶予。 */
 const GRACE_MS = 400;
 
-const HIDDEN: SessionContentState = { visible: false };
+const HIDDEN: SessionContentState = { visible: false, root: '', autoFocus: false };
 
 function sameStates(
   a: ReadonlyMap<string, SessionContentState> | null,
@@ -67,7 +85,7 @@ function sameStates(
   if (!a || !b || a.size !== b.size) return false;
   for (const [key, s] of a) {
     const o = b.get(key);
-    if (!o || o.visible !== s.visible) return false;
+    if (!o || o.visible !== s.visible || o.root !== s.root || o.autoFocus !== s.autoFocus) return false;
   }
   return true;
 }
@@ -77,17 +95,13 @@ function sameStates(
 function SessionContent({
   view,
   id,
-  root,
   session,
   state,
-  focused,
 }: {
   view: SessionContentView;
   id: string;
-  root: string;
   session: TerminalSession | null;
   state: SessionContentState;
-  focused: boolean;
 }) {
   if (view === 'term') {
     return (
@@ -95,27 +109,19 @@ function SessionContent({
         id={id}
         claudeMode={session?.claudeDetected ?? false}
         visible={state.visible}
-        // 見えるようになったターミナルが入力を取りにいくのは、フォーカスのある worktree
-        // 画面の中だけ。並べて開いた別の画面で作業しているときに、こちらの画面へ遅れて
-        // 届いたセッションがキー入力を横取りしないように
-        autoFocus={focused}
+        autoFocus={state.autoFocus}
       />
     );
   }
-  return <ChatView id={id} root={root} visible={state.visible} />;
+  return <ChatView id={id} root={state.root} visible={state.visible} />;
 }
 
 export function SessionContentsProvider({
-  root,
   sessions,
-  focused,
   children,
 }: {
-  /** worktree パス (チャットの相対リンク解決用)。 */
-  root: string;
+  /** 全 worktree のセッション (中身へ渡す最新の状態を id で引く)。 */
   sessions: TerminalSession[] | null;
-  /** この worktree 画面にフォーカスがあるか (並べて開いた画面のうちの 1 つ)。 */
-  focused: boolean;
   children: ReactNode;
 }) {
   const hostsRef = useRef(new Map<string, HTMLDivElement>());
@@ -202,10 +208,8 @@ export function SessionContentsProvider({
           <SessionContent
             view={view}
             id={id}
-            root={root}
             session={live.get(id) ?? null}
             state={states.get(key) ?? HIDDEN}
-            focused={focused}
           />,
           layer.hostFor(key),
           key,

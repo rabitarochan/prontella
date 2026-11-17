@@ -376,8 +376,10 @@ export const FILES_STRINGS = {
   'tile.minimizeTooltip': { ja: '最小化 (ヘッダーだけ残す)', en: 'Minimize (header only)' },
   'tile.maximizeTooltip': { ja: '最大化 (他のパネルを畳む)', en: 'Maximize (fold the other panels)' },
   'tile.restoreTooltip': { ja: '元のサイズに戻す', en: 'Restore' },
-  'tile.empty': { ja: 'タイルがありません', en: 'No tiles' },
-  'tile.resetLayout': { ja: 'レイアウト初期化', en: 'Reset layout' },
+  'tile.missingWorktree': {
+    ja: 'この worktree は一覧に見つかりません (削除された可能性があります)。タイルは × で閉じられます。',
+    en: 'This worktree is not in the list (it may have been removed). Close the tile with ×.',
+  },
   'tile.closeSessionsConfirm': {
     ja: 'このタイルを閉じますか? (ターミナル {n} 件を終了します)',
     en: 'Close this tile? ({n} terminal session(s) will be closed.)',

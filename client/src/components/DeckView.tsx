@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { findWorktree, resolveAndSelect, useAgentEvents, useAgentStatusResolver, waitingSessions } from '../agentEvents';
 import { formatElapsed, useLang, useT } from '../i18n';
+import { openWorktreeTile } from '../layout/workspacesStore';
 import { isActive, isArchived } from '../repoSections';
 import { useDeck } from '../store';
 import type { TerminalSession } from '../types';
@@ -19,7 +20,7 @@ function sessionLabel(session: TerminalSession): { title: string; sub: string } 
 export default function DeckView() {
   const t = useT();
   const lang = useLang((s) => s.lang);
-  const { repos, select } = useDeck();
+  const repos = useDeck((s) => s.repos);
   const sessions = useAgentEvents((s) => s.sessions);
   // エージェント状態は /ws/events のプッシュから導出する (ポーリング間隔に依存させない)。
   const agentStatus = useAgentStatusResolver();
@@ -36,7 +37,7 @@ export default function DeckView() {
   const [locateError, setLocateError] = useState<string | null>(null);
 
   const pick = async (session: TerminalSession) => {
-    const ok = await resolveAndSelect(session.cwd);
+    const ok = await resolveAndSelect(session.cwd, session.id);
     if (ok) setLocateError(null);
     else setLocateError(t('deck.locateError', { cwd: session.cwd }));
   };
@@ -92,7 +93,7 @@ export default function DeckView() {
             <div
               key={wt.path}
               className={`card card-${agentStatus(wt)}`}
-              onClick={() => select({ repoId: repo.id, worktreePath: wt.path })}
+              onClick={() => openWorktreeTile({ repoId: repo.id, root: wt.path })}
             >
               <div className="card-head">
                 <span className="card-repo">{repo.name}</span>

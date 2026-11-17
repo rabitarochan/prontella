@@ -38,7 +38,7 @@ import { useTabGroups } from '../../layout/useTabGroups';
 import type { TerminalSession } from '../../types';
 import { useConfirm } from '../ConfirmDialog';
 import SplitTreeView from '../SplitTreeView';
-import { SessionContentsContext, type SessionContentState } from './SessionContents';
+import { SessionContentsContext, TileFocusContext, type SessionContentState } from './SessionContents';
 import SessionGroupPane from './SessionGroupPane';
 import type { TabStripItem } from './TabStrip';
 
@@ -233,6 +233,8 @@ export default function SessionTabsPanel({
   // ---- コンテンツの安定ホスト ---------------------------------------------
 
   const layer = useContext(SessionContentsContext);
+  // このパネルのタイルにフォーカスがあるか (タイルの外 = モニター等では常に true)
+  const tileFocused = useContext(TileFocusContext);
   const panelId = useId();
   // 層のキー (null = このパネルが描く)。毎レンダー新しい関数が来るので ref で読む。
   const layerKeyRef = useRef<(id: string) => string | null>(() => null);
@@ -295,7 +297,7 @@ export default function SessionTabsPanel({
     for (const g of allSessionGroups(groupRoot)) {
       for (const id of g.tabs) {
         const key = owned.has(id) ? layerKeyRef.current(id) : null;
-        if (key) states.set(key, { visible: visible && g.activeKey === id });
+        if (key) states.set(key, { visible: visible && g.activeKey === id, root, autoFocus: tileFocused });
       }
     }
     // 内容が前回と同じなら層は何もしない

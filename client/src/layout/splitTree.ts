@@ -77,13 +77,16 @@ export function updateLeafOf<L extends LeafBase>(
  * target's parent already splits in `dir`, the leaf is inserted as a sibling
  * (taking half of the target's share); otherwise the target is wrapped into a
  * new 50/50 split. Returns the tree unchanged when the target is missing.
+ *
+ * `leaf` may be a whole subtree; the caller normalizes afterwards if it could
+ * nest a same-direction split.
  */
 export function insertBesideLeaf<L extends LeafBase>(
   root: NodeOf<L>,
   targetLeafId: string,
   dir: SplitDir,
   before: boolean,
-  leaf: L,
+  leaf: NodeOf<L>,
   makeSplitId: () => string = newId,
 ): NodeOf<L> {
   const rec = (node: NodeOf<L>): NodeOf<L> => {

@@ -28,7 +28,7 @@ import { useT } from '../../i18n';
 import { usePaneTabCounts } from '../../layout/paneTabCounts';
 import { fileRefOfKey, paneSessionView } from '../../layout/paneTabs';
 import type { PaneSide, PaneState } from '../../layout/tileTree';
-import type { TileActions } from '../../layout/useTileLayout';
+import type { TileActions } from '../../layout/tileActions';
 import { isMarkdownPath } from '../../markdown/paths';
 import type { TerminalSession } from '../../types';
 import { basename } from '../editorTabs';
@@ -91,6 +91,7 @@ export default function SidePane({
   pane,
   sessions,
   actions,
+  visible,
 }: {
   /** このペインが付いているタイル。 */
   leafId: string;
@@ -100,6 +101,8 @@ export default function SidePane({
   pane: PaneState;
   sessions: TerminalSession[] | null;
   actions: TileActions;
+  /** このタイルのワークスペースが画面に出ているか (裏に回っていれば、開いていても見えていない)。 */
+  visible: boolean;
 }) {
   const t = useT();
   const files = usePaneFiles(root, pane.id);
@@ -131,7 +134,7 @@ export default function SidePane({
         // タイルと違い、ペインは「アクティブなセッション」を外へ知らせる相手がいない
         activeId={null}
         onActivate={() => {}}
-        visible={pane.open}
+        visible={pane.open && visible}
         activateRequest={files.activateRequest}
         onCloseTab={(id) => {
           if (fileRefOfKey(id)) {

@@ -3,6 +3,11 @@
 // v2: every leaf is a tabbed workspace — the view (files / git / term / chat)
 // is switched INSIDE the tile, and terminal sessions belong to a leaf as tabs.
 //
+// 木 1 つがワークスペース 1 つぶんで、**タイル 1 枚が worktree 1 つ**を持つ (leaf.root)。
+// 同じ木の中に別々の worktree のタイルが並ぶ。同じ worktree のタイルが複数あってもよい
+// (タイルを分割すると、同じ worktree のタイルがもう 1 枚できる)。
+// ワークスペースを複数持つ側は workspaces.ts。
+//
 // The payload-independent structure ops (insert-beside / remove-with-collapse /
 // normalize / sizes) live in splitTree.ts, shared with the editor-group tree
 // inside a files panel. Everything session/view specific stays here.
@@ -82,7 +87,14 @@ export function defaultPanes(): Panes {
   return { right: makePane('right'), bottom: makePane('bottom') };
 }
 
-export interface LeafNode {
+/** タイルが持つ worktree。 */
+export interface TileOwner {
+  repoId: string;
+  /** worktree のパス。タイルの中身 (ファイル・Git・セッション) はすべてここを基点にする。 */
+  root: string;
+}
+
+export interface LeafNode extends TileOwner {
   type: 'leaf';
   id: string;
   view: TileView;
@@ -107,26 +119,24 @@ export interface SplitNode {
 
 export type TileNode = LeafNode | SplitNode;
 
-export interface WorktreeLayout {
+export interface TileLayout {
   version: 2;
   root: TileNode | null;
 }
 
-export function makeLeaf(view: TileView): LeafNode {
-  return { type: 'leaf', id: newId(), view, sessions: [], activeSession: null, panes: defaultPanes() };
-}
+/** worktree を開いたときの最初のタイルのビュー。 */
+export const DEFAULT_TILE_VIEW: TileView = 'files';
 
-/** Reproduces the classic look: files on top, terminal area below. */
-export function createDefaultLayout(): WorktreeLayout {
+export function makeLeaf(view: TileView, owner: TileOwner): LeafNode {
   return {
-    version: 2,
-    root: {
-      type: 'split',
-      id: newId(),
-      dir: 'column',
-      sizes: [62, 38],
-      children: [makeLeaf('files'), makeLeaf('term')],
-    },
+    type: 'leaf',
+    id: newId(),
+    repoId: owner.repoId,
+    root: owner.root,
+    view,
+    sessions: [],
+    activeSession: null,
+    panes: defaultPanes(),
   };
 }
 
@@ -144,15 +154,56 @@ export function findLeaf(node: TileNode | null, leafId: string): LeafNode | null
  * leaf's parent already splits in `dir`, the new leaf is inserted as a
  * sibling (taking half of the target's share); otherwise the leaf is wrapped
  * into a new 50/50 split.
+ *
+ * 新しいタイルは元のタイルと同じ worktree を持つ (同じ worktree をもう 1 枚開く操作)。
+ * `leafId` が無ければ何もしない (newLeafId は null)。
  */
 export function splitLeaf(
   root: TileNode,
   leafId: string,
   dir: 'row' | 'column',
   view: TileView = 'term',
-): { root: TileNode; newLeafId: string } {
-  const newLeaf = makeLeaf(view);
+): { root: TileNode; newLeafId: string | null } {
+  const source = findLeaf(root, leafId);
+  if (!source) return { root, newLeafId: null };
+  const newLeaf = makeLeaf(view, source);
   return { root: insertBesideLeaf<LeafNode>(root, leafId, dir, false, newLeaf), newLeafId: newLeaf.id };
+}
+
+/**
+ * 部分木 (タイル 1 枚でも、分割ごとでも) を `targetLeafId` の隣へ入れる。worktree を開く
+ * 操作の本体 — 新しいタイル 1 枚か、以前の版が worktree ごとに保存していたタイル一式を入れる。
+ * `targetLeafId` が null / 見つからないときは、木の末尾のタイルの右隣へ。木が空ならそれが木になる。
+ */
+export function insertSubtree(
+  root: TileNode | null,
+  subtree: TileNode,
+  targetLeafId: string | null,
+  dir: 'row' | 'column' = 'row',
+  before = false,
+): TileNode {
+  if (!root) return subtree;
+  const all = leaves(root);
+  const target = all.find((l) => l.id === targetLeafId) ?? all[all.length - 1];
+  // 入れた分割が親と同じ向きなら、normalize が 1 段にまとめる
+  return normalize(insertBesideLeaf<LeafNode>(root, target.id, dir, before, subtree)) ?? subtree;
+}
+
+/**
+ * `leafId` を直接の子に持つ分割の取り分を、等分にする。タイルを 1 枚足した直後に使う —
+ * insertSubtree は隣の取り分を半分もらうので、同じ行へ足し続けると 50 / 25 / 12.5 … と
+ * 後から足したものほど細くなる。並べる操作では、その行を分け直すほうが自然。
+ * (分割の子が変わると Group ごと作り直されるので、取り分は木から読み直される。)
+ */
+export function equalizeSiblingsOf(root: TileNode, leafId: string): TileNode {
+  const rec = (node: TileNode): TileNode => {
+    if (node.type === 'leaf') return node;
+    if (node.children.some((c) => c.type === 'leaf' && c.id === leafId)) {
+      return { ...node, sizes: equalSizes(node.children.length) };
+    }
+    return { ...node, children: node.children.map(rec) };
+  };
+  return rec(root);
 }
 
 /** Remove a leaf; collapses now-single-child splits. Returns null when empty. */
@@ -244,20 +295,28 @@ export function normalize(node: TileNode | null): TileNode | null {
 }
 
 /**
- * Attach sessions that no leaf owns yet as tabs of `preferLeafId` (else the
- * first term-view leaf, else the first leaf). Does NOT switch the target
- * leaf's view — adoption is a background event. Returns the same object when
- * nothing changed.
+ * Attach sessions that no leaf owns yet as tabs of a tile **of the same
+ * worktree** (`session.root` === `leaf.root`): `preferLeafId` if it is one,
+ * else the first term-view leaf, else the first leaf. Does NOT switch the
+ * target leaf's view — adoption is a background event. Returns the same object
+ * when nothing changed.
+ *
+ * その worktree のタイルがこの木に 1 枚も無ければ据え置く (タイルを作らない)。
+ * セッションはサーバーで動き続けていて、その worktree を開いたときに入る。
  *
  * kind ルーティング: chat (SDK) セッションは chat ビューの leaf にだけ
  * 養子縁組する (term タイルに xterm として現れないように)。受け皿の chat
  * leaf が無ければ据え置く — 作成元タブが place コールバックで明示的に引き取る。
+ *
+ * 「誰も持っていない」の判定はこの木の中だけ。ワークスペースが複数あるときは、
+ * 呼び出し側がほかの木の持ち物を先に除く (workspaces.ts の adoptAll)。
  */
 export function adoptSessions(
-  layout: WorktreeLayout,
-  sessions: { id: string; kind?: string }[],
+  layout: TileLayout,
+  sessions: { id: string; kind?: string; root: string }[],
   preferLeafId: string | null,
-): WorktreeLayout {
+): TileLayout {
+  if (!layout.root) return layout;
   const all = leaves(layout.root);
   // ペインが所有するセッションも「置き場が決まっている」。数えないと、ペインへ移した
   // セッションを次のポーリングでタイルの本体へ引き戻してしまう。
@@ -265,10 +324,10 @@ export function adoptSessions(
   const unplaced = sessions.filter((s) => !owned.has(s.id));
   if (unplaced.length === 0) return layout;
 
-  let root = layout.root ?? makeLeaf('term');
+  let root = layout.root;
   let changed = false;
   for (const session of unplaced) {
-    const current = leaves(root);
+    const current = leaves(root).filter((l) => l.root === session.root);
     const prefer = current.find((l) => l.id === preferLeafId);
     const target =
       session.kind === 'sdk'
@@ -292,7 +351,7 @@ export function adoptSessions(
  * sessions that died while the page was open keep their tab so the last
  * output stays visible).
  */
-export function pruneSessions(layout: WorktreeLayout, liveIds: string[]): WorktreeLayout {
+export function pruneSessions(layout: TileLayout, liveIds: string[]): TileLayout {
   const live = new Set(liveIds);
   let changed = false;
   const rec = (node: TileNode): TileNode => {
@@ -339,7 +398,7 @@ export function paneSessionIds(leaf: LeafNode): string[] {
  * そのセッションを持っている場所を全部返す。不変条件では 1 つ以下だが、破れた状態
  * (2 つ以上) からも moveSessionTo が立て直せるよう、最初の 1 つで止めない。
  */
-export function ownersOfSession(layout: WorktreeLayout, sessionId: string): SessionOwner[] {
+export function ownersOfSession(layout: TileLayout, sessionId: string): SessionOwner[] {
   return leaves(layout.root).flatMap((l): SessionOwner[] => [
     ...(l.sessions.includes(sessionId) ? [{ leafId: l.id }] : []),
     ...PANE_SIDES.filter((side) => l.panes[side].sessions.includes(sessionId)).map((side) => ({
@@ -349,7 +408,7 @@ export function ownersOfSession(layout: WorktreeLayout, sessionId: string): Sess
   ]);
 }
 
-export function ownerOfSession(layout: WorktreeLayout, sessionId: string): SessionOwner | null {
+export function ownerOfSession(layout: TileLayout, sessionId: string): SessionOwner | null {
   return ownersOfSession(layout, sessionId)[0] ?? null;
 }
 
@@ -359,11 +418,11 @@ function sameOwner(a: SessionOwner, b: SessionOwner): boolean {
 
 /** タイルのペインを 1 つ書き換える。タイルが無い / 何も変わらないときは同じ参照を返す。 */
 function updatePane(
-  layout: WorktreeLayout,
+  layout: TileLayout,
   leafId: string,
   side: PaneSide,
   patch: (pane: PaneState) => PaneState,
-): WorktreeLayout {
+): TileLayout {
   if (!layout.root) return layout;
   const leaf = findLeaf(layout.root, leafId);
   if (!leaf) return layout;
@@ -374,12 +433,12 @@ function updatePane(
 
 /** ペインの所有にセッションを足す。`cli` = CLI チャット画面で見せる PTY。 */
 export function appendPaneSession(
-  layout: WorktreeLayout,
+  layout: TileLayout,
   leafId: string,
   side: PaneSide,
   sessionId: string,
   cli = false,
-): WorktreeLayout {
+): TileLayout {
   return updatePane(layout, leafId, side, (pane) => {
     const has = pane.sessions.includes(sessionId);
     const hasCli = pane.cliViews.includes(sessionId);
@@ -397,11 +456,11 @@ export function appendPaneSession(
 }
 
 export function removePaneSession(
-  layout: WorktreeLayout,
+  layout: TileLayout,
   leafId: string,
   side: PaneSide,
   sessionId: string,
-): WorktreeLayout {
+): TileLayout {
   return updatePane(layout, leafId, side, (pane) =>
     pane.sessions.includes(sessionId)
       ? {
@@ -427,11 +486,11 @@ export function removePaneSession(
  * `cli` はペインへ移すときだけ意味を持つ (タイルの本体ではビューが見せ方を決める)。
  */
 export function moveSessionTo(
-  layout: WorktreeLayout,
+  layout: TileLayout,
   sessionId: string,
   target: SessionOwner,
   opts: { cli?: boolean } = {},
-): WorktreeLayout {
+): TileLayout {
   if (!layout.root || !findLeaf(layout.root, target.leafId)) return layout;
   const owners = ownersOfSession(layout, sessionId);
   if (owners.length === 1 && sameOwner(owners[0], target)) return layout;
@@ -447,12 +506,23 @@ export function moveSessionTo(
   return out.root ? { ...out, root: appendSession(out.root, target.leafId, sessionId) } : out;
 }
 
+/** セッションを、この木の全ての持ち主 (タイルの本体・ペイン) から外す。居なければ同じ参照。 */
+export function dropSession(layout: TileLayout, sessionId: string): TileLayout {
+  let out = layout;
+  for (const from of ownersOfSession(layout, sessionId)) {
+    out = from.pane
+      ? removePaneSession(out, from.leafId, from.pane, sessionId)
+      : { ...out, root: out.root && removeSession(out.root, from.leafId, sessionId) };
+  }
+  return out;
+}
+
 export function setPaneOpen(
-  layout: WorktreeLayout,
+  layout: TileLayout,
   leafId: string,
   side: PaneSide,
   open: boolean,
-): WorktreeLayout {
+): TileLayout {
   return updatePane(layout, leafId, side, (pane) => (pane.open === open ? pane : { ...pane, open }));
 }
 
@@ -462,28 +532,41 @@ export function clampPaneSize(size: number): number {
 }
 
 export function setPaneSize(
-  layout: WorktreeLayout,
+  layout: TileLayout,
   leafId: string,
   side: PaneSide,
   size: number,
-): WorktreeLayout {
+): TileLayout {
   const next = clampPaneSize(size);
   return updatePane(layout, leafId, side, (pane) => (pane.size === next ? pane : { ...pane, size: next }));
 }
 
 /** 全タイルのペインの id (leaf id と同じ空間。永続化スライスの生存判定に使う)。 */
-export function paneIds(layout: WorktreeLayout): string[] {
+export function paneIds(layout: TileLayout): string[] {
   return leaves(layout.root).flatMap((l) => PANE_SIDES.map((side) => l.panes[side].id));
 }
 
-/** Defensive validation for layouts loaded from localStorage. */
-export function sanitize(value: unknown): WorktreeLayout | null {
+/**
+ * Defensive validation for layouts loaded from localStorage.
+ *
+ * - `fallback`: worktree を持たないタイル (`repoId` / `root` が無い) に与える持ち主。以前の版は
+ *   レイアウトを worktree ごとに保存していて、タイルは持ち主を持っていなかった — その
+ *   保存データを読むときに、保存キーの worktree を渡す。渡さなければ、持ち主の無い
+ *   タイルは捨てる。
+ * - `seenIds` / `seenSessions`: 複数の木 (ワークスペース) を続けて検証するときに渡す。
+ *   id とセッションの持ち主は、全部の木を通して重ならない。
+ */
+export function sanitize(
+  value: unknown,
+  opts: { fallback?: TileOwner; seenIds?: Set<string>; seenSessions?: Set<string> } = {},
+): TileLayout | null {
   if (typeof value !== 'object' || value === null) return null;
   const v = value as { version?: unknown; root?: unknown; panes?: unknown };
   if (v.version !== 2) return null;
 
-  const seenIds = new Set<string>();
-  const seenSessions = new Set<string>();
+  const seenIds = opts.seenIds ?? new Set<string>();
+  const seenSessions = opts.seenSessions ?? new Set<string>();
+  const nonEmpty = (s: unknown): s is string => typeof s === 'string' && s !== '';
 
   const uniqueId = (raw: unknown): string => {
     let id = typeof raw === 'string' && raw !== '' ? raw : newId();
@@ -507,11 +590,17 @@ export function sanitize(value: unknown): WorktreeLayout | null {
       sessions?: unknown;
       activeSession?: unknown;
       panes?: unknown;
+      repoId?: unknown;
+      root?: unknown;
       dir?: unknown;
       sizes?: unknown;
       children?: unknown;
     };
     if (node.type === 'leaf') {
+      const owner: TileOwner | undefined =
+        nonEmpty(node.repoId) && nonEmpty(node.root) ? { repoId: node.repoId, root: node.root } : opts.fallback;
+      // どの worktree のタイルか分からなければ描けない (セッションを取り込む前に落とす)
+      if (!owner) return null;
       const view: TileView =
         node.view === 'files' || node.view === 'git' || node.view === 'term' || node.view === 'chat' || node.view === 'cli' || node.view === 'debug'
           ? node.view
@@ -528,7 +617,16 @@ export function sanitize(value: unknown): WorktreeLayout | null {
           ? node.activeSession
           : (sessions[sessions.length - 1] ?? null);
       // panes は仮置き。2 パス目で必ず差し替える
-      const leaf: LeafNode = { type: 'leaf', id: uniqueId(node.id), view, sessions, activeSession, panes: defaultPanes() };
+      const leaf: LeafNode = {
+        type: 'leaf',
+        id: uniqueId(node.id),
+        repoId: owner.repoId,
+        root: owner.root,
+        view,
+        sessions,
+        activeSession,
+        panes: defaultPanes(),
+      };
       if (node.minimized === true) leaf.minimized = true;
       rawPanesOf.set(leaf.id, node.panes);
       return leaf;

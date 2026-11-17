@@ -7,20 +7,18 @@ import { create } from 'zustand';
  * dataTransfer.getData は dragover 中に読めない (protected mode) ため、判定は
  * 常にこのストアを正とする。
  *
- * `root` (worktree のパス) も一緒に持つ: worktree 画面は並べて開けるので、別の画面の
- * タイルは落とし先にしない (タイルは自分の worktree の木の中でしか動かせない)。
+ * タイルはワークスペースの中でなら、持ち主の worktree に関係なく自由に動かせる。
+ * 別のワークスペースのタイルは画面に出ていないので落とし先にならないが、操作の側
+ * (useWorkspaceTiles の move) も「両方が同じ木にあること」を確かめる。
  */
 interface TileDndState {
   draggingId: string | null;
-  /** ドラッグ中のタイルが属する worktree。 */
-  root: string | null;
-  start: (leafId: string, root: string) => void;
+  start: (leafId: string) => void;
   end: () => void;
 }
 
 export const useTileDnd = create<TileDndState>((set) => ({
   draggingId: null,
-  root: null,
-  start: (leafId, root) => set({ draggingId: leafId, root }),
-  end: () => set({ draggingId: null, root: null }),
+  start: (leafId) => set({ draggingId: leafId }),
+  end: () => set({ draggingId: null }),
 }));

@@ -4,8 +4,8 @@ import { useMonitorView } from '../layout/monitorViewStore';
 import { useScratchTerm } from '../layout/scratchTermStore';
 import { useTimelineView } from '../layout/timelineViewStore';
 import { useVncView } from '../layout/vncViewStore';
+import { leaveWorkspaces } from '../layout/workspacesStore';
 import { useMetricsConfig } from '../metrics';
-import { useDeck } from '../store';
 import AttentionBell from './AttentionBell';
 import Sidebar from './Sidebar';
 import ThemeToggle from './ThemeToggle';
@@ -17,7 +17,6 @@ import ThemeToggle from './ThemeToggle';
  */
 export default function Rail({ onOpenPalette }: { onOpenPalette: () => void }) {
   const t = useT();
-  const select = useDeck((s) => s.select);
   const lang = useLang((s) => s.lang);
   const setLang = useLang((s) => s.setLang);
   const vncActive = useVncView((s) => s.active);
@@ -30,7 +29,7 @@ export default function Rail({ onOpenPalette }: { onOpenPalette: () => void }) {
   return (
     <aside className="rail">
       <div className="rail-title">
-        <button className="rail-logo" title={t('rail.backToDeck')} onClick={() => select(null)}>
+        <button className="rail-logo" title={t('rail.backToDeck')} onClick={leaveWorkspaces}>
           <span className="rail-logo-mark">◆</span> Prontella
         </button>
         <span className="rail-title-actions">

@@ -7,7 +7,10 @@
 // 重複ルール: 転送先 leaf に同じ {kind, path} が既に開いていたら転送中止 +
 // 既存タブをアクティブ化 (draft のマージは絶対にしない)。
 
-import { MAX_DRAFT_TEXT_LENGTH, type TabKind } from '../../editorState';
+import { hashText, MAX_DRAFT_TEXT_LENGTH, type TabKind } from '../../editorState';
+// 型だけを借りる。useFileEntries は monaco-editor を読み込むので、値を import すると
+// このモジュール (純関数 + Map。vitest 対象) が node で読み込めなくなる。
+import type { FileEntry } from './useFileEntries';
 
 export interface TabTransferPayload {
   kind: TabKind;
@@ -25,6 +28,37 @@ export interface FilesTabTransferHandle {
   exportTab: (key: string) => TabTransferPayload | null;
   /** 転送成立後の source 側タブ除去。確認なし (内容は引っ越し済みなので破壊ではない)。 */
   removeTabAfterTransfer: (groupId: string, key: string) => void;
+}
+
+/**
+ * source 側: 1 タブぶんの転送データを組み立てる (純関数。source は変更しない)。
+ * FilesTab と、右ペイン / 下ペインのファイルタブが同じ規則で運べるようにここに置く。
+ *
+ * `pendingDraft` は、まだ読み込みが終わっていないタブの復元待ちの編集 (読み込み前の
+ * 復元 draft はエントリーではなく復元待ちキューにしか無い — 落とさずそのまま運ぶ)。
+ * null = 転送不可: タブが無い、または未保存の編集が上限を超えていて、削って運ぶと
+ * 失われる場合。
+ */
+export function exportTabPayload(
+  entry: FileEntry | undefined,
+  pendingDraft: { text: string; baseHash: string } | undefined,
+): TabTransferPayload | null {
+  if (!entry) return null;
+  if (entry.kind === 'preview') return { kind: 'preview', path: entry.path };
+  if (entry.file === null) {
+    return { kind: 'editor', path: entry.path, draft: pendingDraft ? { ...pendingDraft } : undefined };
+  }
+  // 未保存の編集がある (useFileEntries.isDirtyEntry と同じ条件。ここまでで editor かつ
+  // 読み込み済みなのは確定している)
+  if (entry.file.content !== null && entry.draft !== entry.file.content) {
+    if (entry.draft.length > MAX_DRAFT_TEXT_LENGTH) return null;
+    return {
+      kind: 'editor',
+      path: entry.path,
+      draft: { text: entry.draft, baseHash: hashText(entry.file.content) },
+    };
+  }
+  return { kind: 'editor', path: entry.path };
 }
 
 /**

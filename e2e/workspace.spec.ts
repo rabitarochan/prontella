@@ -1,0 +1,260 @@
+// ワークスペース・タイル・ペインの回帰テスト。どれも実機の検証で見つかった不具合で、
+// 単体テストは通ったまま起きていた。テスト 1 本につき worktree を 1 つ使う (env.ts)。
+
+import { expect, test } from '@playwright/test';
+import {
+  addWorkspace,
+  editorInput,
+  editorText,
+  newShell,
+  openFile,
+  openPane,
+  openWorktree,
+  shellFile,
+  shellReady,
+  showView,
+  switchWorkspace,
+  termPanel,
+  tileOf,
+  typeLine,
+  workspaceTabs,
+} from './support';
+
+// 画面で捕まえられなかった例外は、どのテストでも不合格にする。React の木ごと落ちて画面が
+// 真っ白 (ダークなら真っ黒) になる類の不具合は、操作の結果だけ見ていると気づけない
+let pageErrors: string[] = [];
+
+test.beforeEach(async ({ page }) => {
+  pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.stack ?? error.message));
+  await page.goto('/');
+});
+
+test.afterEach(() => {
+  expect(pageErrors).toEqual([]);
+});
+
+test('ペインで作ったターミナルに、直後の打鍵が入る (本体のターミナルへ入らない)', async ({ page }) => {
+  const tile = await openWorktree(page, 'alpha');
+  // 本体にターミナルを 1 つ。$me を持たせて、あとで「どちらのシェルが受けたか」を見分ける
+  await showView(tile, 'term');
+  await newShell(termPanel(tile));
+  await shellReady(page, 'alpha', tile.locator('.xterm').first(), `$me='BODY'`);
+
+  const pane = await openPane(tile, 'right');
+  await newShell(pane);
+  // キーボードが新しいターミナルへ移ったら、すぐ打つ。以前は、作ったセッションが一瞬だけ
+  // 本体のタブ列に現れて入力を取り、ここで打った文字が本体のシェルへ入った
+  await expect(pane.locator('textarea')).toBeFocused();
+  await typeLine(page, `"[$me]">o-pane.txt`);
+  // ペインのシェルは $me を知らない → []。本体のシェルが受けていたら [BODY]
+  await expect.poll(() => shellFile('alpha', 'o-pane.txt'), { timeout: 30_000 }).toBe('[]');
+});
+
+test('パレットで押した Enter が、ターミナルの打ちかけのコマンドを実行しない', async ({ page }) => {
+  const tile = await openWorktree(page, 'bravo');
+  await showView(tile, 'term');
+  await newShell(termPanel(tile));
+  await shellReady(page, 'bravo', tile.locator('.xterm').first());
+
+  // 打ちかけ (Enter は押さない)
+  await page.keyboard.type(`"ran">o-leak.txt`);
+  // ターミナルにいるあいだ Ctrl+K はシェルへ渡すので、左端のボタンでパレットを開く
+  await page.locator('.rail-search').click();
+  const palette = page.getByRole('dialog');
+  await expect(palette).toBeVisible();
+  await page.keyboard.type('右ペイン');
+  await expect(palette.locator('div.cursor-default').first()).toContainText('右ペイン');
+  await page.keyboard.press('Enter');
+  await expect(tile.locator('.side-pane-right')).toBeVisible();
+
+  // 同じ Enter の続きがターミナルへ届いていれば、ここまでにコマンドが走っている
+  await page.waitForTimeout(1500);
+  expect(shellFile('bravo', 'o-leak.txt')).toBeNull();
+  // キーボードは元のターミナルへ戻っている: 次の Enter で、打ちかけのコマンドが走る
+  await page.keyboard.press('Enter');
+  await expect.poll(() => shellFile('bravo', 'o-leak.txt'), { timeout: 15_000 }).toBe('ran');
+});
+
+test('ワークスペースを閉じても、開き直せばファイルタブと未保存の編集が戻る', async ({ page }) => {
+  const tile = await openWorktree(page, 'charlie');
+  const lines = await openFile(tile, 'a.txt');
+  await lines.click();
+  await page.keyboard.type('UNSAVED');
+  await expect(tile.locator('.editor-tab-dirty')).toHaveCount(1);
+
+  // 別のワークスペースを足してから、元のワークスペースを閉じる
+  await addWorkspace(page);
+  const first = workspaceTabs(page).first();
+  await first.hover(); // × は、マウスを乗せたタブにだけ出る
+  await first.locator('.ws-tab-close').click();
+  await page.getByRole('alertdialog').getByRole('button').last().click();
+  await expect(workspaceTabs(page)).toHaveCount(1);
+  await expect(page.locator('.ws-page:not([hidden]) .tile-pane')).toHaveCount(0);
+
+  // 同じ worktree を開くと、取っておいたタイルが戻る
+  const again = await openWorktree(page, 'charlie');
+  await expect(again.locator('.editor-tab')).toHaveCount(1);
+  await expect(again.locator('.editor-tab-dirty')).toHaveCount(1);
+  await expect.poll(() => editorText(again)).toContain('UNSAVED');
+});
+
+test('ワークスペースのタブで戻ると、最後に打っていたエディターへキーボードが戻る', async ({ page }) => {
+  const tile = await openWorktree(page, 'delta');
+  const lines = await openFile(tile, 'a.txt');
+  // ペインにターミナルを置く。戻ったとき、これがフォーカスを取りにくる
+  const pane = await openPane(tile, 'right');
+  await newShell(pane);
+  await expect(pane.locator('textarea')).toBeFocused();
+
+  await lines.click();
+  await page.keyboard.type('A');
+  await expect.poll(() => editorText(tile)).toContain('A');
+
+  await addWorkspace(page);
+  // 行って戻るたびに 1 文字。以前は 9 回中 6 回、ペインのターミナルへ入った
+  for (const mark of ['B', 'C', 'D']) {
+    await switchWorkspace(page, 0);
+    await expect(editorInput(tileOf(page, 'delta'))).toBeFocused();
+    await page.keyboard.type(mark);
+    await switchWorkspace(page, 1);
+  }
+  await switchWorkspace(page, 0);
+  await expect.poll(() => editorText(tileOf(page, 'delta'))).toContain('ABCD');
+});
+
+test('設定で、一覧のクリックを「その worktree の画面へ切り替える」にできる', async ({ page }) => {
+  // コマンドパレットで切り替える (既定は「表示中のワークスペースに並べる」)
+  await page.locator('.rail-search').click();
+  const palette = page.getByRole('dialog');
+  await expect(palette).toBeVisible();
+  await page.keyboard.type('クリック');
+  await expect(palette.locator('div.cursor-default').first()).toContainText('切り替える');
+  await page.keyboard.press('Enter');
+  await expect(palette).toBeHidden();
+
+  // worktree ごとに画面 (ワークスペース) ができ、タブにはその名前が出る
+  await openWorktree(page, 'foxtrot');
+  await expect(workspaceTabs(page)).toHaveCount(1);
+  await expect(workspaceTabs(page).first()).toContainText('foxtrot / main');
+  await openWorktree(page, 'golf');
+  await expect(workspaceTabs(page)).toHaveCount(2);
+  await expect(workspaceTabs(page).nth(1)).toContainText('golf / main');
+  // 見えているのは押した worktree だけ (並ばない)
+  await expect(page.locator('.ws-page:not([hidden]) .tile-pane')).toHaveCount(1);
+
+  // 押し直すと、増やさずにその画面へ戻る
+  await openWorktree(page, 'foxtrot');
+  await expect(workspaceTabs(page)).toHaveCount(2);
+  await expect(workspaceTabs(page).first()).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.ws-page:not([hidden]) .tile-pane')).toHaveCount(1);
+
+  // 設定は読み込み直しても残る
+  await page.reload();
+  await openWorktree(page, 'golf');
+  await expect(workspaceTabs(page)).toHaveCount(2);
+  await expect(workspaceTabs(page).nth(1)).toHaveAttribute('aria-selected', 'true');
+});
+
+test('ワークスペースのタブを、ドラッグして左右に並べ替えられる', async ({ page }) => {
+  // 「1」でファイルを開いておく (何か開くまではデッキが出ていて、ヘッダーも無い)。
+  // 並べ替えると画面の中身が DOM の中で動く。エディターがそれに耐えることも見る
+  const tile = await openWorktree(page, 'hotel');
+  await openFile(tile, 'a.txt');
+  await addWorkspace(page);
+  await addWorkspace(page);
+  const tabs = workspaceTabs(page);
+  const names = () => tabs.locator('.ws-tab-name').allTextContents();
+  expect(await names()).toEqual(['1', '2', '3']);
+
+  // 「3」を「1」の左半分へ落とす → 先頭へ。表示中のワークスペース (3) は変わらない
+  await tabs.nth(2).dragTo(tabs.nth(0), { targetPosition: { x: 4, y: 10 } });
+  await expect.poll(names).toEqual(['3', '1', '2']);
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+
+  // 並びは読み込み直しても残る
+  await page.reload();
+  await expect.poll(names).toEqual(['3', '1', '2']);
+
+  // 「3」を「2」の右半分へ落とす → 末尾へ
+  const last = await tabs.nth(2).boundingBox();
+  await tabs.nth(0).dragTo(tabs.nth(2), { targetPosition: { x: (last?.width ?? 72) - 4, y: 10 } });
+  await expect.poll(names).toEqual(['1', '2', '3']);
+
+  // ファイルを開いている「1」を出したまま、ほかのタブを先頭へ動かす。エディターは生きている
+  await switchWorkspace(page, 0);
+  // エディターに印を付けておく。並べ替えで作り直されたら、印は消える
+  const kept = tileOf(page, 'hotel').locator('.monaco-editor').first();
+  await expect(kept).toBeVisible();
+  await kept.evaluate((el) => el.setAttribute('data-e2e-kept', '1'));
+  await tabs.nth(2).dragTo(tabs.nth(0), { targetPosition: { x: 4, y: 10 } });
+  await expect.poll(names).toEqual(['3', '1', '2']);
+  await expect.poll(() => editorText(tileOf(page, 'hotel'))).toContain('hotel');
+
+  // 別のワークスペース (「2」) でもファイルを開いて、それを先頭へ動かす。裏に回っている
+  // エディターも、表示中のエディターも、DOM の中を動く
+  await switchWorkspace(page, 2);
+  const other = await openWorktree(page, 'india');
+  await openFile(other, 'a.txt');
+  // タブを並べ替えても、画面 (.ws-page) の DOM での並びは変えない。開発モードの React は、
+  // 一覧の中で動いた部品の effect を片付けて作り直す。エディターのライブラリーはそれに
+  // 耐えず、破棄したエディターを触って画面ごと落ちた (本番ビルドでは起きないので、ここでは
+  // 並びが動かないことを見る)
+  const pageOrder = () =>
+    page.locator('.ws-page').evaluateAll((els) => els.map((el) => el.getAttribute('data-workspace')));
+  const before = await pageOrder();
+  expect(before).toHaveLength(3);
+  await tabs.nth(2).dragTo(tabs.nth(0), { targetPosition: { x: 4, y: 10 } });
+  await expect.poll(names).toEqual(['2', '3', '1']);
+  expect(await pageOrder()).toEqual(before);
+  await expect.poll(() => editorText(tileOf(page, 'india'))).toContain('india');
+  await switchWorkspace(page, 2);
+  await expect.poll(() => editorText(tileOf(page, 'hotel'))).toContain('hotel');
+  // 並べ替えても、最初のエディターは同じもの (作り直されていない)
+  await expect(tileOf(page, 'hotel').locator('.monaco-editor[data-e2e-kept]')).toHaveCount(1);
+});
+
+test('上限に張り付いた右ペインの境目を広げる方向へ引いても、保存した幅が縮まない', async ({ page }) => {
+  const tile = await openWorktree(page, 'echo');
+  await openPane(tile, 'right');
+  const frame = tile.locator('.side-pane-frame-right');
+  const handle = tile.locator('.pane-resizer-right');
+  const width = async () => Math.round((await frame.boundingBox())?.width ?? 0);
+  const saved = () =>
+    page.evaluate(() => {
+      const doc = JSON.parse(localStorage.getItem('prontella.workspaces') ?? 'null');
+      const ws = doc?.workspaces.find((w: { id: string }) => w.id === doc.activeId);
+      return ws?.root?.panes?.right?.size ?? null;
+    });
+  const drag = async (dx: number) => {
+    const box = await handle.boundingBox();
+    if (!box) throw new Error('境目が見つかりません');
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y, { steps: 8 });
+    await page.mouse.up();
+  };
+
+  // 広い画面で幅を決める
+  const before = await width();
+  await drag(-80);
+  const chosen = await width();
+  expect(chosen).toBe(before + 80);
+  await expect.poll(saved).toBe(chosen);
+
+  // タイルが狭くなると、ペインはタイルの半分までに抑えられる (保存した幅はそのまま)
+  await page.setViewportSize({ width: 900, height: 900 });
+  await expect.poll(width).toBeLessThan(chosen);
+  expect(await saved()).toBe(chosen);
+
+  // 抑えられている境目を、さらに広げる方向へ引く。以前は保存した幅がここで縮んだ
+  await drag(-300);
+  await page.waitForTimeout(300);
+  expect(await saved()).toBe(chosen);
+
+  // 画面を戻すと、決めた幅に戻る
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await expect.poll(width).toBe(chosen);
+});

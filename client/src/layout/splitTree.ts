@@ -25,8 +25,18 @@ export interface SplitOf<L extends LeafBase> {
 
 export type NodeOf<L extends LeafBase> = L | SplitOf<L>;
 
+/**
+ * タイル / ペイン / グループ / 分割の id。16 桁の hex (64 ビット)。
+ *
+ * 一意性は 1 つの木の中だけでは足りない: タイルとペインの id は Monaco のモデルの名前空間
+ * (`file:///<id>/<相対パス>`)・タブ転送や LSP の登録・ヘッダーのスロットのキーになっていて、
+ * どれも画面全体で 1 つの表を引く。別々の worktree のタイルが同じ画面に並ぶので、別の worktree の同じ相対パスの
+ * ファイルが「id が同じなら同じモデル」になり、片方の保存がもう片方の内容で上書きする。
+ * 以前の 8 桁 (32 ビット) でも衝突はまず起きないが、起きたときの結果が重いので桁を足してある。
+ * 保存済みの短い id はそのまま使い続ける (長さに意味は無い)。
+ */
 export function newId(): string {
-  return crypto.randomUUID().slice(0, 8);
+  return crypto.randomUUID().replace(/-/g, '').slice(0, 16);
 }
 
 export function equalSizes(n: number): number[] {
@@ -67,13 +77,16 @@ export function updateLeafOf<L extends LeafBase>(
  * target's parent already splits in `dir`, the leaf is inserted as a sibling
  * (taking half of the target's share); otherwise the target is wrapped into a
  * new 50/50 split. Returns the tree unchanged when the target is missing.
+ *
+ * `leaf` may be a whole subtree; the caller normalizes afterwards if it could
+ * nest a same-direction split.
  */
 export function insertBesideLeaf<L extends LeafBase>(
   root: NodeOf<L>,
   targetLeafId: string,
   dir: SplitDir,
   before: boolean,
-  leaf: L,
+  leaf: NodeOf<L>,
   makeSplitId: () => string = newId,
 ): NodeOf<L> {
   const rec = (node: NodeOf<L>): NodeOf<L> => {

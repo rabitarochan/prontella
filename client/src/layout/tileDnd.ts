@@ -6,6 +6,10 @@ import { create } from 'zustand';
  * 表示切替で再描画される必要があるため、モジュール変数ではなく zustand で持つ。
  * dataTransfer.getData は dragover 中に読めない (protected mode) ため、判定は
  * 常にこのストアを正とする。
+ *
+ * タイルはワークスペースの中でなら、持ち主の worktree に関係なく自由に動かせる。
+ * 別のワークスペースのタイルは画面に出ていないので落とし先にならないが、操作の側
+ * (useWorkspaceTiles の move) も「両方が同じ木にあること」を確かめる。
  */
 interface TileDndState {
   draggingId: string | null;

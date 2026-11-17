@@ -8,12 +8,15 @@ import { enterMonitor, enterTimeline, enterVnc, exitMonitor, exitTimeline, exitV
 import { useMonitorView } from '../layout/monitorViewStore';
 import { useTimelineView } from '../layout/timelineViewStore';
 import { useScratchTerm } from '../layout/scratchTermStore';
+import { openWorktreeTile } from '../layout/workspacesStore';
+import { useWorktreeClick } from '../layout/worktreeClick';
 import { getActiveWorktreeCommands } from '../layout/worktreeCommands';
 import { useVncView } from '../layout/vncViewStore';
 import { setMetricsTier, useMetricsConfig } from '../metrics';
 import { isActive } from '../repoSections';
-import { getActiveFilesTab, type FilesTabHandle } from '../search/registry';
-import { useDeck } from '../store';
+import { hasFocusedWorktree, withFocusedFilesTab } from '../search/focusedFilesTab';
+import type { FilesTabHandle } from '../search/registry';
+import { useDeck, worktreeLabel } from '../store';
 import { useTheme } from '../theme/themeStore';
 import type { ActiveRepo } from '../types';
 
@@ -46,12 +49,14 @@ export default function CommandPalette({
   const t = useT();
   const setLang = useLang((s) => s.setLang);
   const setThemeMode = useTheme((s) => s.setMode);
+  const worktreeClick = useWorktreeClick((s) => s.mode);
+  const setWorktreeClick = useWorktreeClick((s) => s.setMode);
   const vncActive = useVncView((s) => s.active);
   const monitorActive = useMonitorView((s) => s.active);
   const timelineActive = useTimelineView((s) => s.active);
   const metricsTier = useMetricsConfig((s) => s.tier);
   const metricsLocked = useMetricsConfig((s) => s.locked);
-  const { repos, select } = useDeck();
+  const repos = useDeck((s) => s.repos);
   const sessions = useAgentEvents((s) => s.sessions);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
@@ -70,7 +75,7 @@ export default function CommandPalette({
           ? `${hit.repo.name} / ${hit.worktree.branch ?? '(detached)'}`
           : s.cwd.split(/[\\/]/).pop() || s.cwd,
         sub: s.cwd,
-        run: () => void resolveAndSelect(s.cwd),
+        run: () => void resolveAndSelect(s.cwd, s.id),
       });
     }
     for (const repo of repos.filter(isActive)) {
@@ -85,7 +90,7 @@ export default function CommandPalette({
               : (wt.branch ?? t('common.detached', { head: wt.head }))
           }`,
           sub: wt.path,
-          run: () => select({ repoId: repo.id, worktreePath: wt.path }),
+          run: () => openWorktreeTile({ repoId: repo.id, root: wt.path }, worktreeLabel(repo, wt)),
         });
       }
     }
@@ -99,15 +104,32 @@ export default function CommandPalette({
         label: t('palette.launchClaude'),
         run: () => wtCommands.launchClaude(),
       });
+      all.push(
+        {
+          id: 'cmd:pane:right',
+          section: 'commands',
+          icon: 'layout-sidebar-right',
+          label: t('palette.toggleRightPane'),
+          run: () => wtCommands.togglePane('right'),
+        },
+        {
+          id: 'cmd:pane:bottom',
+          section: 'commands',
+          icon: 'layout-panel',
+          label: t('palette.toggleBottomPane'),
+          run: () => wtCommands.togglePane('bottom'),
+        },
+      );
     }
-    const filesTab = getActiveFilesTab();
-    if (filesTab) {
+    // フォーカスのあるタイルの worktree のファイルビューが相手 (上の wtCommands と同じ宛先)。
+    // そのタイルが別のパネルを出していれば、ファイルのパネルに切り替えてから開く
+    if (hasFocusedWorktree()) {
       all.push({
         id: 'cmd:quickopen',
         section: 'commands',
         icon: 'search',
         label: t('palette.quickOpen'),
-        run: () => onOpenQuickOpen(filesTab),
+        run: () => void withFocusedFilesTab(onOpenQuickOpen),
       });
     }
     for (const repo of repos.filter(isActive)) {
@@ -172,6 +194,24 @@ export default function CommandPalette({
       label: t('metrics.paletteExport'),
       run: () => window.open('/api/metrics/export', '_blank'),
     });
+    // 左の一覧で worktree を押したときの動き (layout/worktreeClick.ts)。いまの設定でないほうを出す
+    all.push(
+      worktreeClick === 'switch'
+        ? {
+            id: 'cmd:wtclick:arrange',
+            section: 'commands',
+            icon: 'split-horizontal',
+            label: t('palette.worktreeClickArrange'),
+            run: () => setWorktreeClick('arrange'),
+          }
+        : {
+            id: 'cmd:wtclick:switch',
+            section: 'commands',
+            icon: 'arrow-swap',
+            label: t('palette.worktreeClickSwitch'),
+            run: () => setWorktreeClick('switch'),
+          },
+    );
     all.push(
       {
         id: 'cmd:theme:light',
@@ -214,7 +254,7 @@ export default function CommandPalette({
       // threshold: fuzzysort v4 の既定 .5 は部分一致を切り捨てるため、v3 と同じ 0 を明示する
       .go(query, all, { keys: ['label', 'sub'], limit: 50, threshold: 0 })
       .map((r) => r.obj);
-  }, [sessions, repos, query, t, select, setThemeMode, setLang, onOpenQuickOpen, onAddWorktree, vncActive, monitorActive, timelineActive]);
+  }, [sessions, repos, query, t, setThemeMode, setLang, worktreeClick, setWorktreeClick, onOpenQuickOpen, onAddWorktree, vncActive, monitorActive, timelineActive]);
 
   useEffect(() => setSelected(0), [items]);
   useEffect(() => {
@@ -237,6 +277,11 @@ export default function CommandPalette({
       setSelected((s) => (s + delta + items.length) % items.length);
     } else if (e.key === 'Enter') {
       if (e.nativeEvent.isComposing || e.keyCode === 229) return; // IME confirm
+      // このキーはここで終わらせる。実行したコマンドはキーボードの入力先をタイルへ移す
+      // (worktree へ移る / ペインを開閉する) ので、終わらせないと、同じ Enter の続き
+      // (keypress) が移った先に届く — ターミナルなら打ちかけのコマンドが実行され、
+      // エディターなら改行が入る (実測 3/3)
+      e.preventDefault();
       runItem(items[selected]);
     } else if (e.key === 'Escape') {
       onClose();

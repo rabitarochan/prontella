@@ -48,7 +48,7 @@ export default function AttentionBell() {
   }, [open]);
 
   const pick = async (session: TerminalSession) => {
-    const ok = await resolveAndSelect(session.cwd);
+    const ok = await resolveAndSelect(session.cwd, session.id);
     if (ok) {
       setLocateError(null);
       setOpen(false);

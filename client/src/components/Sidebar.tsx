@@ -2,8 +2,18 @@ import { useEffect, useState, type DragEvent, type KeyboardEvent, type MouseEven
 import { api } from '../api';
 import { agentStatusOf, loadPref, savePref, useAgentStatusResolver } from '../agentEvents';
 import { useT } from '../i18n';
-import { beginRepoMutation, useDeck } from '../store';
+import { beginRepoMutation, useDeck, worktreeLabel } from '../store';
 import { removeWorktreeLocalState } from '../editorState';
+import { leaves, type LeafNode } from '../layout/tileTree';
+import { useWorkspaceDnd, WORKSPACE_DRAG_MIME } from '../layout/workspaceDnd';
+import { activeWorkspace, allLeaves, focusedOwner } from '../layout/workspaces';
+import {
+  closeTilesWhere,
+  getDoc,
+  openWorktreeTile,
+  parkTilesWhere,
+  useWorkspaces,
+} from '../layout/workspacesStore';
 import {
   ARCHIVED_SECTION,
   PINNED_SECTION,
@@ -88,8 +98,6 @@ export default function Sidebar() {
   const {
     repos,
     groups,
-    selected,
-    select,
     refresh,
     setError,
     reorderRepos,
@@ -111,6 +119,23 @@ export default function Sidebar() {
   // .dragging / .drop-* の描画用 (ドラッグ中の対象そのものはモジュール変数 dragging が正)
   const [dragState, setDragState] = useState<Dragging | null>(null);
   const [indicator, setIndicator] = useState<Indicator | null>(null);
+  // worktree 行のドラッグ (ワークスペースへ落としてタイルを並べる)。repo / グループの並べ替え
+  // とは別物で、落とし先もこの一覧の外にある (タイル) — 上の dragging には入れない
+  const wsDragging = useWorkspaceDnd((s) => s.dragging);
+  const wsDragStart = useWorkspaceDnd((s) => s.start);
+  const wsDragEnd = useWorkspaceDnd((s) => s.end);
+  // 強調する worktree = フォーカスのあるタイルの持ち主 (ワークスペースを出していなければ無し)
+  const focusedRoot = useWorkspaces((s) => focusedOwner(s.doc)?.root ?? null);
+  const focusedRepoId = useWorkspaces((s) => focusedOwner(s.doc)?.repoId ?? null);
+  // 印を付ける worktree = 表示中のワークスペースにタイルがあるもの。デッキ等を出している
+  // あいだも並びは残っているので印を出す — どれかを選ぶと、その並びへ戻る。
+  // (購読は文字列で: 文書はフォーカスの移動でも変わるが、顔ぶれが同じなら描き直さない)
+  const openRootsKey = useWorkspaces((s) =>
+    leaves(activeWorkspace(s.doc).root)
+      .map((l) => l.root)
+      .join('\n'),
+  );
+  const openPaths = new Set(openRootsKey === '' ? [] : openRootsKey.split('\n'));
 
   useEffect(() => {
     return () => {
@@ -244,6 +269,13 @@ export default function Sidebar() {
     }
   };
 
+  // その repo のタイル。repo の id だけでなく worktree のパスでも拾う: タイルが覚えている
+  // id は開いたときのもので、repo を登録し直すと変わる (タイルはパスで動き続ける)。
+  const tilesOf = (repo: Repo) => {
+    const paths = new Set(isActive(repo) ? repo.worktrees.map((w) => w.path) : []);
+    return (leaf: LeafNode) => leaf.repoId === repo.id || paths.has(leaf.root);
+  };
+
   const removeRepo = async (repo: Repo) => {
     const ok = await confirmDialog({
       title: t('sidebar.removeFromDeck'),
@@ -253,7 +285,10 @@ export default function Sidebar() {
     if (!ok) return;
     beginRepoMutation();
     await api.removeRepo(repo.id);
-    if (selected?.repoId === repo.id) select(null);
+    // この repo のタイルを、裏のワークスペースのものも含めて全部外す。捨てずに取っておく —
+    // 外すのはデッキの登録で、リポジトリーも、そこで開いていたファイルや未保存の編集も
+    // 消すとは言っていない。登録し直して worktree を開けば、同じタイルが戻る
+    parkTilesWhere(tilesOf(repo));
     await refresh();
   };
 
@@ -267,11 +302,12 @@ export default function Sidebar() {
     if (!ok) return;
     try {
       await api.removeWorktree(repo.id, path, false);
-      // select(null) は WorktreeView を unmount させ、FilesTab の cleanup flush が
+      // タイルを閉じると中身が unmount され、FilesTab の cleanup flush が
       // editorState キーを再生成してしまう。その flush は refresh() のネットワーク
-      // 往復中にコミットされるため、ローカル掃除は select → refresh の後(最後)に
+      // 往復中にコミットされるため、ローカル掃除は 閉じる → refresh の後(最後)に
       // 行う必要がある。順序を変えると削除したはずのキーが復活する。
-      if (selected?.worktreePath === path) select(null);
+      // 閉じるのはこの worktree のタイル全部 — 裏のワークスペースにあるものも。
+      closeTilesWhere((leaf) => leaf.root === path);
       await refresh();
       removeWorktreeLocalState(path);
     } catch (e) {
@@ -290,18 +326,23 @@ export default function Sidebar() {
         } catch (err) {
           setError(err instanceof Error ? err.message : String(err));
         }
-        // 通常パスと同じ順序制約(select → refresh → ローカル掃除)。失敗時は
-        // worktree がまだ存在するので選択解除もローカル掃除も行わない。
-        if (succeeded && selected?.worktreePath === path) select(null);
+        // 通常パスと同じ順序制約(閉じる → refresh → ローカル掃除)。失敗時は
+        // worktree がまだ存在するのでタイルもローカルの状態も残す。
+        if (succeeded) closeTilesWhere((leaf) => leaf.root === path);
         await refresh();
         if (succeeded) removeWorktreeLocalState(path);
       }
     }
   };
 
-  // 選択中 repo のアーカイブは既存 removeRepo と同じ順序にする: API → select(null) → refresh()
+  // タイルを開いている repo のアーカイブ: タイルを外す → API → refresh()。
+  // 先に外すのは、アーカイブした瞬間に repo が一覧から「アーカイブ済み」へ変わり、
+  // 開いたままのタイルが持ち主を見失うため (タイルは一覧から消えた worktree でも最後の
+  // 内容で描き続けるので、外さないとアーカイブ済みの repo を操作できてしまう)。
+  // 外したタイルは取っておく: アーカイブを解除して worktree を開けば、開いていたファイルも
+  // 未保存の編集もそのまま戻る。
   // (setRepoArchived 自体は成功しても needsRefresh を返さない — アーカイブへの変換はローカルの
-  // applyRepoMeta だけで完結する — ので、選択解除後の再描画のために refresh() をここで呼ぶ)。
+  // applyRepoMeta だけで完結する — ので、閉じたあとの再描画のために refresh() をここで呼ぶ)。
   const archiveRepo = async (repo: ActiveRepo) => {
     const hasBusyAgent = repo.worktrees.some((wt) => {
       const status = agentStatusOf(wt);
@@ -315,12 +356,10 @@ export default function Sidebar() {
       });
       if (!ok) return;
     }
-    const wasSelected = selected?.repoId === repo.id;
+    const wasOpen = allLeaves(getDoc()).some(tilesOf(repo));
+    parkTilesWhere(tilesOf(repo));
     const ok = await setRepoArchived(repo.id, true);
-    if (ok && wasSelected) {
-      select(null);
-      await refresh();
-    }
+    if (ok && wasOpen) await refresh();
   };
 
   // setRepoArchived(id, false) は needsRefresh を内部で処理する (archived→active は
@@ -539,7 +578,7 @@ export default function Sidebar() {
   const renderActiveCard = (repo: ActiveRepo) => (
     <div
       key={repo.id}
-      className={cardClassName(repo, `repo-card${selected?.repoId === repo.id ? ' has-active' : ''}`)}
+      className={cardClassName(repo, `repo-card${focusedRepoId === repo.id ? ' has-active' : ''}`)}
       data-drop="repo"
       data-drop-id={repo.id}
       draggable
@@ -572,15 +611,30 @@ export default function Sidebar() {
       </div>
       {repo.error && <div className="repo-error">⚠ {repo.error}</div>}
       {repo.worktrees.map((wt) => {
-        const active = selected?.worktreePath === wt.path;
+        const active = focusedRoot === wt.path;
         const dirty =
           (wt.status?.staged ?? 0) + (wt.status?.unstaged ?? 0) + (wt.status?.untracked ?? 0);
         return (
+          // クリック = タイルを開く (表示中のワークスペースに無ければ 1 枚並べ、あればそこへ
+          // フォーカス)。ドラッグ = 好きな場所へ落として、新しいタイルを並べる (落とし先はタイル)
           <div
             key={wt.path}
-            className={`wt-row ${active ? 'active' : ''}`}
-            onClick={() => select({ repoId: repo.id, worktreePath: wt.path })}
-            title={wt.path}
+            className={`wt-row ${active ? 'active' : ''} ${openPaths.has(wt.path) ? 'open' : ''} ${
+              wsDragging?.root === wt.path ? 'dragging' : ''
+            }`}
+            onClick={() => openWorktreeTile({ repoId: repo.id, root: wt.path }, worktreeLabel(repo, wt))}
+            title={`${wt.path}\n${t('workspace.rowHint')}`}
+            draggable
+            onDragStart={(e) => {
+              // カードも draggable (repo の並べ替え)。行から始めたドラッグをそちらに拾わせない
+              e.stopPropagation();
+              // dragover 中は getData が読めない (protected mode) ため値は使わないが、
+              // Firefox はデータ 0 個だとドラッグ自体を開始しない
+              e.dataTransfer.setData(WORKSPACE_DRAG_MIME, wt.path);
+              e.dataTransfer.effectAllowed = 'move';
+              wsDragStart({ repoId: repo.id, root: wt.path });
+            }}
+            onDragEnd={wsDragEnd}
           >
             <StatusBadge status={agentStatus(wt)} dot />
             <span className="wt-branch">
@@ -672,7 +726,7 @@ export default function Sidebar() {
   ) => {
     const isCollapsed = collapsed.has(key);
     const status = isCollapsed ? summaryStatus(members) : null;
-    const holdsSelection = isCollapsed && members.some((r) => r.id === selected?.repoId);
+    const holdsSelection = isCollapsed && members.some((r) => r.id === focusedRepoId);
     let blockClass = 'sidebar-section sidebar-group';
     if (group) {
       if (dragState?.kind === 'group' && dragState.id === group.id) blockClass += ' dragging';

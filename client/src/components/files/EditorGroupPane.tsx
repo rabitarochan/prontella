@@ -100,12 +100,18 @@ export default function EditorGroupPane({
   entries,
   message,
   shared,
+  chromeless = false,
 }: {
   group: EditorGroup;
   isActiveGroup: boolean;
   entries: Record<string, FileEntry>;
   message: string;
   shared: PaneShared;
+  /**
+   * タブ列とドロップ受けを描かず、本文だけにする。右ペイン / 下ペインがファイルタブの
+   * 中身として使う (タブ列は種類の混ざるペイン側が持つので、こちらでは出さない)。
+   */
+  chromeless?: boolean;
 }) {
   const t = useT();
   // theme prop が古い値のまま Editor が再マウントされるとグローバルテーマを
@@ -251,9 +257,20 @@ export default function EditorGroupPane({
   });
 
   const onMount: OnMount = (editor, monacoNS) => {
-    editor.addCommand(monacoNS.KeyMod.CtrlCmd | monacoNS.KeyCode.KeyS, () =>
-      sharedRef.current.saveGroup(groupRef.current.id),
-    );
+    // 保存 (Ctrl+S) は addAction で登録する。addCommand は使わない。
+    //
+    // addCommand は**条件なしで全体のキーバインドに足され**、同じキーは最後に登録した
+    // エディターのものが勝つ (エディターを閉じても登録は残る)。エディターが 2 つ以上
+    // あると、Ctrl+S はフォーカスしているエディターではなく最後に作られたエディターの
+    // グループを保存し、そのエディターが閉じたあとは何も保存しなくなる (2026-11-17 実測:
+    // フォーカス側が保存されたのは「最後に作られたエディター」のときだけ)。
+    // addAction は登録に「このエディターにフォーカスがある」という条件を付ける。
+    const saveAction = editor.addAction({
+      id: 'prontella.save',
+      label: t('files.saveCommand'),
+      keybindings: [monacoNS.KeyMod.CtrlCmd | monacoNS.KeyCode.KeyS],
+      run: () => sharedRef.current.saveGroup(groupRef.current.id),
+    });
     editorRef.current = editor;
     // グリフ余白のクリックでブレークポイントを切り替える (行番号のクリックは奪わない)
     editor.onMouseDown((e) => {
@@ -299,6 +316,8 @@ export default function EditorGroupPane({
       if (debounceTimer !== undefined) clearTimeout(debounceTimer);
       cursorSub.dispose();
       scrollSub.dispose();
+      // キーバインドの登録は全体のサービスにあり、エディターと一緒には消えない
+      saveAction.dispose();
     });
   };
 
@@ -318,8 +337,9 @@ export default function EditorGroupPane({
       onMouseDownCapture={() => sharedRef.current.focusGroup(group.id)}
       onFocusCapture={() => sharedRef.current.focusGroup(group.id)}
     >
-      {group.tabs.length > 0 && (
+      {!chromeless && group.tabs.length > 0 && (
         <EditorTabsBar
+          root={shared.root}
           leafId={shared.leafId}
           group={group}
           entries={entries}
@@ -339,10 +359,12 @@ export default function EditorGroupPane({
       <div className="editor-group-body">
         {/* タブ DnD: ドラッグ中は本文全面を 5 ゾーン (上下左右 = 分割挿入 / 中央 = この
             グループへ移動) のオーバーレイで覆う。Monaco がイベントを奪うことはない */}
-        <TabDropOverlay
-          accepts={acceptsFileTab}
-          onDropZone={(zone, d) => sharedRef.current.dropOnEditorZone(groupRef.current.id, zone, d)}
-        />
+        {!chromeless && (
+          <TabDropOverlay
+            accepts={acceptsFileTab(shared.root)}
+            onDropZone={(zone, d) => sharedRef.current.dropOnEditorZone(groupRef.current.id, zone, d)}
+          />
+        )}
         {renderBody(active)}
       </div>
     </section>

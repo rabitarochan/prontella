@@ -71,8 +71,18 @@ const CORE_STRINGS = {
     ja: 'Claude 起動(フォーカス中のタイル)',
     en: 'Launch Claude (focused tile)',
   },
+  'palette.toggleRightPane': { ja: '右ペインを開く / 閉じる', en: 'Toggle right pane' },
+  'palette.toggleBottomPane': { ja: '下ペインを開く / 閉じる', en: 'Toggle bottom pane' },
   'palette.addWorktree': { ja: 'Worktree を追加… — {repo}', en: 'Add worktree… — {repo}' },
   'palette.quickOpen': { ja: 'ファイル検索 (Ctrl+P)', en: 'Find file (Ctrl+P)' },
+  'palette.worktreeClickArrange': {
+    ja: 'worktree のクリック: 表示中のワークスペースに並べる',
+    en: 'Worktree click: add a tile to the current workspace',
+  },
+  'palette.worktreeClickSwitch': {
+    ja: 'worktree のクリック: その worktree の画面へ切り替える',
+    en: 'Worktree click: switch to that worktree',
+  },
   'palette.theme': { ja: 'テーマ: {mode}', en: 'Theme: {mode}' },
   'palette.langJa': { ja: '表示言語: 日本語', en: 'Language: 日本語' },
   'palette.langEn': { ja: '表示言語: English', en: 'Language: English' },
@@ -167,6 +177,26 @@ const CORE_STRINGS = {
 
   // ---- ワークツリービュー ----
   'wt.equalizeLayout': { ja: 'パネルを均等割り', en: 'Even out panels' },
+  'workspace.empty': {
+    ja: '左の一覧から worktree を選ぶか、ここへドラッグして並べます',
+    en: 'Pick a worktree in the sidebar, or drag one here',
+  },
+  'workspace.add': { ja: '新しいワークスペース', en: 'New workspace' },
+  'workspace.close': { ja: 'このワークスペースを閉じる', en: 'Close this workspace' },
+  'workspace.closeTitle': { ja: 'ワークスペースを閉じる', en: 'Close workspace' },
+  'workspace.closeMessage': {
+    ja: '「{name}」を閉じます。並べていたタイルは画面から外れますが、ターミナルやエージェントは動き続け、開いていたファイルと未保存の編集も残ります。同じ worktree を開けば、元のタイルが戻ります。',
+    en: 'Close "{name}"? Its tiles leave the screen, but terminals and agents keep running and open files and unsaved edits are kept. Opening the same worktree brings its tiles back.',
+  },
+  'workspace.tabHint': {
+    ja: 'クリックで切り替え / ダブルクリックで名前を変更 / ドラッグで並べ替え',
+    en: 'Click to switch, double-click to rename, drag to reorder',
+  },
+  'workspace.dropToOpen': { ja: 'ここに落として開く', en: 'Drop here to open' },
+  'workspace.rowHint': {
+    ja: 'クリックで開く / ドラッグして好きな場所へ並べる',
+    en: 'Click to open, or drag to place it where you want',
+  },
 
   // ---- テーマ ----
   'theme.light': { ja: 'ライト', en: 'Light' },

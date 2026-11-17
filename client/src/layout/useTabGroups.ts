@@ -2,7 +2,7 @@
 // エージェントの各パネルで共通)。木の変換は tabGroups.ts 系の純関数で行い、
 // この hook は「root と activeGroupId を常に整合した 1 つの状態として持つ」ことと
 // 「set と同期で ref を更新し、連続操作が stale な木を読まない」ことだけを担う
-// (useTileLayout.ts の layoutRef と同じ動機。ただしこちらは set 内で同期更新する —
+// (以前の useTileLayout.ts の layoutRef と同じ動機。ただしこちらは set 内で同期更新する —
 // 1 つのユーザー操作で「木を読む → 変換 → set → 後始末」まで走るため)。
 
 import { useCallback, useRef, useState } from 'react';

@@ -1,11 +1,12 @@
 import { useT } from '../i18n';
 import type { SessionGroupNode } from '../layout/sessionGroups';
 import type { SessionGroupsState } from '../layout/sessionGroupsState';
+import type { TabDrag } from '../layout/tabDnd';
 import type { TerminalSession } from '../types';
-import AgentActivityStrip from './AgentActivityStrip';
 import ClaudeUsageBar from './ClaudeUsageBar';
 import StatusBadge from './StatusBadge';
 import SessionTabsPanel from './tabs/SessionTabsPanel';
+import TermActivityFooter from './TermActivityFooter';
 import XTermView from './XTermView';
 
 /**
@@ -42,6 +43,9 @@ export default function TermPanel({
   labelOf,
   preferGroupFor,
   webglPolicy = 'visible',
+  contentKeyOf,
+  acceptsForeign,
+  onForeignDrop,
 }: {
   /** worktree パス。グループツリーの永続化キー。 */
   root: string;
@@ -66,6 +70,12 @@ export default function TermPanel({
   /** WebGL を許すターミナル: 'visible' = 表示中の全グループ (既定)、'activeGroup' =
    *  アクティブグループの 1 枚だけ (グループ数が多い画面向け。上限 ~16/タブ)。 */
   webglPolicy?: 'visible' | 'activeGroup';
+  /** 中身を worktree の SessionContents 層に描かせるときの、層でのキー (SessionTabsPanel 参照)。 */
+  contentKeyOf?: (id: string) => string | null;
+  /** よそのパネル (別のタイル / ペイン) のタブを受けるか。 */
+  acceptsForeign?: (drag: TabDrag) => boolean;
+  /** よそのパネルから落とされたタブを引き取る (所有の移転)。 */
+  onForeignDrop?: (drag: TabDrag) => boolean | void;
 }) {
   const t = useT();
 
@@ -83,6 +93,9 @@ export default function TermPanel({
       onCloseTab={onCloseTab}
       defaultState={defaultState}
       preferGroupFor={preferGroupFor}
+      contentKeyOf={contentKeyOf}
+      acceptsForeign={acceptsForeign}
+      onForeignDrop={onForeignDrop}
       // ヘッダー (タイルバー) にはセッションタブではなく Claude の使用量を出す。
       // タブはグループごとに 1 段下がったため、バーの主ゾーンが空いている。
       barContent={<ClaudeUsageBar />}
@@ -144,19 +157,7 @@ export default function TermPanel({
           </>
         );
       }}
-      renderFooter={(_group, active) => {
-        const activity = active?.activity ?? null;
-        if (!activity || (activity.tool === null && activity.subagents.length === 0)) return null;
-        return (
-          <div className="term-statusbar">
-            <AgentActivityStrip
-              tool={activity.tool}
-              toolSince={activity.toolSince}
-              subagents={activity.subagents}
-            />
-          </div>
-        );
-      }}
+      renderFooter={(_group, active) => <TermActivityFooter session={active} />}
     />
   );
 }

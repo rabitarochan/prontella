@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   COLLAPSED_PX,
   collapsedExtent,
+  defaultPanes,
   equalize,
   isMaximized,
   leaves,
@@ -17,7 +18,7 @@ import {
 } from './tileTree';
 
 function leaf(id: string): LeafNode {
-  return { type: 'leaf', id, view: 'term', sessions: [], activeSession: null };
+  return { type: 'leaf', id, repoId: 'r', root: '/wt', view: 'term', sessions: [], activeSession: null, panes: defaultPanes() };
 }
 
 function split(id: string, dir: 'row' | 'column', children: TileNode[]): SplitNode {

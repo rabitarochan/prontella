@@ -1,6 +1,6 @@
 // Per-worktree editor UI state (editor-group tree, open tabs, active tab, Monaco
 // view states, dirty drafts) persisted to localStorage, keyed by tile leaf id.
-// Sibling of layout/useTileLayout.ts's WorktreeLayout persistence but a separate
+// Sibling of the tile layout persistence (layout/workspacesStore.ts) but a separate
 // document, since which files are open is a property of a leaf's editor, not of
 // the tile tree shape.
 //
@@ -408,8 +408,10 @@ export function hashText(text: string): string {
 }
 
 export const EDITOR_STATE_STORAGE_PREFIX = 'prontella.editorState.';
-// layout/useTileLayout.ts のレイアウト永続化キー。依存方向を一方向に保つため
-// (useTileLayout.ts → editorState.ts)、定数の定義はこちらに置く。
+// 以前の版が worktree ごとに保存していたタイルの並びのキー。いまの並びはワークスペース
+// ごと (layout/workspacesStore.ts) で、このキーは「その worktree を初めて開くときに
+// 取り込んで消す」ためだけに読む。依存方向を一方向に保つため (layout/* → editorState.ts)、
+// 定数の定義はこちらに置く。
 export const TILE_LAYOUT_STORAGE_PREFIX = 'prontella.tileLayout.';
 // layout/sessionGroupsState.ts のセッショングループ (ターミナル / エージェント) 永続化キー。TILE_LAYOUT_STORAGE_PREFIX と
 // 同じ理由でこちらに置く (layout/* → editorState.ts の一方向依存を保つため)。
@@ -447,6 +449,18 @@ export function loadLeafEditorState(worktreePath: string, leafId: string): LeafE
   return loadDoc(worktreePath).leaves[leafId] ?? null;
 }
 
+/**
+ * 渡した id (タイル / ペイン) のうち、保存スライスに開いているファイルタブが 1 枚でもあるもの。
+ * worktree の保存データを読むのは 1 回だけ (未保存の編集を抱えていると大きい) なので、
+ * 複数の id を確かめるときはまとめて渡す。
+ */
+export function sliceIdsWithOpenTabs(worktreePath: string, ids: string[]): Set<string> {
+  const doc = loadDoc(worktreePath);
+  const any = (node: GroupNode): boolean =>
+    node.type === 'leaf' ? node.tabs.length > 0 : node.children.some(any);
+  return new Set(ids.filter((id) => doc.leaves[id] !== undefined && any(doc.leaves[id].groups)));
+}
+
 export function saveLeafEditorState(worktreePath: string, leafId: string, state: LeafEditorState): void {
   const doc = loadDoc(worktreePath);
   saveDoc(worktreePath, mergeLeafState(doc, leafId, state));
@@ -455,7 +469,18 @@ export function saveLeafEditorState(worktreePath: string, leafId: string, state:
 export function pruneEditorState(worktreePath: string, liveLeafIds: string[]): void {
   const doc = loadDoc(worktreePath);
   const pruned = pruneLeaves(doc, liveLeafIds);
-  if (pruned !== doc) saveDoc(worktreePath, pruned);
+  if (pruned === doc) return;
+  // 何も残らないなら、空の文書を置かずにキーごと消す (その worktree のタイルを全部
+  // 閉じたあとに、中身の無いキーだけが残り続けないように)
+  if (Object.keys(pruned.leaves).length > 0) {
+    saveDoc(worktreePath, pruned);
+    return;
+  }
+  try {
+    localStorage.removeItem(EDITOR_STATE_STORAGE_PREFIX + worktreePath);
+  } catch {
+    // storage unavailable
+  }
 }
 
 export function removeWorktreeLocalState(worktreePath: string): void {

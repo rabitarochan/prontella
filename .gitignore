@@ -10,3 +10,7 @@ dist/
 
 # 実装の参考にするための他リポジトリー配置ディレクトリー
 .reference-git-projects/
+
+# Playwright (npm run test:e2e) の出力
+test-results/
+playwright-report/

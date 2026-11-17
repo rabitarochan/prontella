@@ -17,7 +17,7 @@ interface DisconnectMessage {
 
 /**
  * ホスト端末を noVNC で操作するメインビュー。リポジトリー未選択の VNC モードで
- * main 全体に表示される。App 直下 (WorktreeView の key remount の外) に置くことで、
+ * main 全体に表示される。App 直下 (ワークスペースの出し入れの外) に置くことで、
  * リポジトリー選択で VNC モードを抜けても RFB 接続が生存する
  * (visible=false の間は display:none で保持され、unmount されない)。
  *

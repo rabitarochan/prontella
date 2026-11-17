@@ -26,7 +26,7 @@ import { Panel } from 'react-resizable-panels';
  * for the rendered sizes.
  */
 /**
- * ライブラリーへ渡す Panel id。アプリ側の id (`newId()` の 8 桁 hex 等) に接頭辞を
+ * ライブラリーへ渡す Panel id。アプリ側の id (`newId()` の hex 等) に接頭辞を
  * 付けて **数値文字列になり得ない** 形にする。react-resizable-panels は layout を
  * `{ [panelId]: pct }` で持ち、ドラッグ計算で `Object.values(layout)` を panels 配列の
  * 添字と突き合わせる。JS のオブジェクトは `"57412659"` のような正準整数キーを

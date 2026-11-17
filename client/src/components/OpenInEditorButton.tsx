@@ -24,7 +24,14 @@ function editorAvailable(): Promise<boolean> {
   return probe;
 }
 
-export default function OpenInEditorButton({ dir }: { dir: string }) {
+export default function OpenInEditorButton({
+  dir,
+  label,
+}: {
+  dir: string;
+  /** 何を開くのかをツールチップに添える (ボタンが worktree の見出しの隣に無いとき)。 */
+  label?: string;
+}) {
   const t = useT();
   const [available, setAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -54,7 +61,7 @@ export default function OpenInEditorButton({ dir }: { dir: string }) {
   return (
     <button
       className="icon-btn"
-      title={error || t('wt.openInEditor')}
+      title={error || (label ? `${t('wt.openInEditor')} — ${label}` : t('wt.openInEditor'))}
       disabled={busy}
       onClick={open}
     >

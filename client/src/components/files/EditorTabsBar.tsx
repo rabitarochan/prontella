@@ -24,10 +24,15 @@ export interface TabsBarCallbacks {
   onDropTab: (index: number, drag: TabDrag) => void;
 }
 
-/** ファイルパネルが受けるタブのドラッグ: ファイルタブなら別タイルからでも受ける。 */
-export const acceptsFileTab = (drag: TabDrag): boolean => drag.scope === 'file';
+/** ファイルパネルが受けるタブのドラッグ: 同じ worktree のファイルタブなら、別のタイルや
+ *  ペインからでも受ける (パスは worktree 相対なので、別の worktree のものは受けない)。 */
+export const acceptsFileTab =
+  (root: string) =>
+  (drag: TabDrag): boolean =>
+    drag.scope === 'file' && drag.root === root;
 
 export default function EditorTabsBar({
+  root,
   leafId,
   group,
   entries,
@@ -36,6 +41,8 @@ export default function EditorTabsBar({
   canEqualize,
   callbacks,
 }: {
+  /** worktree パス (タブのドラッグに載せる)。 */
+  root: string;
   leafId: string;
   group: EditorGroup;
   entries: Record<string, FileEntry>;
@@ -60,6 +67,7 @@ export default function EditorTabsBar({
   return (
     <TabStrip
       scope="file"
+      root={root}
       leafId={leafId}
       groupId={group.id}
       items={group.tabs.map((ref) => {
@@ -74,7 +82,7 @@ export default function EditorTabsBar({
         };
       })}
       activeKey={group.activeKey}
-      accepts={acceptsFileTab}
+      accepts={acceptsFileTab(root)}
       onActivate={callbacks.onSwitchTab}
       onClose={callbacks.onCloseTab}
       onDropTab={callbacks.onDropTab}

@@ -593,6 +593,14 @@ textarea:focus {
   background: color-mix(in srgb, var(--primary) 14%, transparent);
   color: var(--fg);
 }
+/* 画面として並んでいるが、フォーカスは別の画面にある worktree */
+.wt-row.open:not(.active) {
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+  color: var(--fg);
+}
+.wt-row.dragging {
+  opacity: 0.45;
+}
 .wt-branch {
   flex: 1;
   overflow: hidden;
@@ -803,53 +811,399 @@ textarea:focus {
 
 /* ---- worktree view ---- */
 
-.wt-view {
+/* ---- ワークスペース (WorkspaceArea / WorkspaceHeader) ----
+   main 領域いっぱいの、カンバス色の面。上にワークスペースのタブ、その下にタイルのグリッド。
+   タイルは背景 (カンバス) に浮かぶカードで、タイル 1 枚が worktree 1 つ — worktree ごとの
+   見出しは無く、どの worktree かはタイルのヘッダーが示す */
+.ws-area {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  height: 100%;
   /* カンバス: アプリ地 (--bg) より一段明るい地にカードが浮かぶ (モックアップの .work-main) */
   background: var(--canvas);
 }
-/* ヘッダーはカンバス上のパンくず (repo / branch / 状態)。面も罫線も持たない */
-.wt-header {
+/* ヘッダーはカンバス上の 1 行。面も罫線も持たない */
+.ws-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 10px 16px 0;
-  gap: 6px;
+  gap: 8px;
+  padding: 10px 12px 0;
+  flex-shrink: 0;
 }
-.wt-header-info {
+/* ワークスペースのタブ。エディターのタブ (.editor-tab) と同じピル形 — 26px 高・角丸 6px・
+   表示中はプライマリー淡色面 */
+/* タブ列と「+」。「+」は横にスクロールする列の外に置く (列がはみ出しても押せるように) */
+.ws-tabs-wrap {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
   min-width: 0;
 }
-.wt-header-repo {
-  color: var(--fg-dim);
+/* はみ出したら横にスクロールする。スクロールバーは出さない (出すとヘッダーの高さが変わる) —
+   表示中のタブは WorkspaceHeader が見える位置へ送る */
+.ws-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* 先頭 / 末尾のタブの外側に出る落とし先の線が、スクロールの枠で切れないように、内側に
+     3px の余白を持つ。同じぶん外へ広げて、タブの位置は変えない */
+  padding: 0 3px;
+  margin: 0 -3px;
 }
-.wt-crumb-sep {
-  color: var(--fg-dim);
-  opacity: 0.5;
+.ws-tabs::-webkit-scrollbar {
+  display: none;
 }
-.wt-header-branch {
-  font-weight: 600;
+/* 名前は左、× は右端。最小幅を持たせて、名前が 1 文字でもタブの真ん中が × にならない
+   ようにする (既定の名前は「1」「2」…。幅が成り行きだと、中央を押したつもりで閉じる) */
+.ws-tab {
+  position: relative; /* 並べ替えの落とし先の線 (::before / ::after) の基準 */
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 72px;
+  height: 26px;
+  padding: 0 6px 0 12px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  color: var(--fg-dim);
+  font-size: 12.5px;
+  user-select: none;
+}
+/* 閉じるボタンが無いタブ (最後の 1 つ / 名前の変更中) は名前を中央に置く */
+.ws-tab:not(:has(.ws-tab-close)) {
+  justify-content: center;
+  padding-right: 12px;
+}
+.ws-tab:hover {
+  background: var(--bg-hover);
+}
+/* 表示中は面と文字色で示す。太字にはしない — 幅が変わると × の位置が動き、ダブルクリック
+   (名前の変更) の 2 打目が × に落ちる */
+.ws-tab.active {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--fg);
+}
+/* 並べ替えのドラッグ: 動かしているタブは薄く、落とし先には入る側に縦線を出す。
+   線はタブとタブの間 (4px の隙間の中央) に、まっすぐ引く。タブの縁 (影や罫線) で描くと
+   角丸に沿って曲がる。場所を取らない絶対配置なので、出してもタブは動かない
+   (動くと、ドラッグ中に落とし先がずれる) */
+.ws-tab.dragging {
+  opacity: 0.45;
+}
+.ws-tab.drop-before::before,
+.ws-tab.drop-after::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--primary);
+  pointer-events: none;
+}
+.ws-tab.drop-before::before {
+  left: -3px;
+}
+.ws-tab.drop-after::after {
+  right: -3px;
+}
+.ws-tab-name {
+  max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.wt-header-actions {
+.ws-tab-input {
+  width: 120px;
+  height: 20px;
+  padding: 0 4px;
+  font: inherit;
+  font-weight: 400;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--primary);
+  border-radius: 4px;
+  outline: none;
+}
+/* × は、マウスを乗せたタブと表示中のタブにだけ出す (タブが並んでも静かに見えるように)。
+   隠すのは visibility で — 透明にするだけだと、見えない × が押せてしまう。場所は取ったまま
+   なので、出し入れでタブの幅は変わらない */
+.ws-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+  visibility: hidden;
+}
+.ws-tab-close .codicon {
+  font-size: 14px !important;
+}
+.ws-tab:hover .ws-tab-close,
+.ws-tab.active .ws-tab-close,
+.ws-tab:focus-within .ws-tab-close {
+  visibility: visible;
+}
+.ws-tab-close:hover {
+  background: var(--bg-active);
+  color: var(--fg);
+}
+.ws-tab-add {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+/* 右側の操作。ボタンの高さを揃えて固定する: 「エディターで開く」はフォーカスのある
+   タイルがあるときだけ出て、アイコンが SVG (成り行きだと 24px) なので、揃えないと
+   タイルのあるワークスペースと空のワークスペースを切り替えるたびにヘッダーの高さが
+   変わり、下のタイルごと上下に動く (実測 45px ↔ 37px) */
+.ws-header-actions {
   display: flex;
   align-items: center;
   gap: 2px;
+  flex-shrink: 0;
 }
-.wt-body {
+.ws-header-actions .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 27px;
+}
+.ws-header-actions .icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+/* ワークスペースを重ねて置く。裏に回ったものは外さずに隠すだけ (中身を生かしておく) */
+.ws-stack {
   flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.ws-page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.ws-page[hidden] {
+  display: none;
+}
+.ws-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  min-height: 0;
   /* タイルは背景(カンバス)に浮かぶカード。外周の余白はここ、カード間の
      余白はセパレーター幅(12px)が作る */
   padding: 12px;
+}
+/* 空のワークスペース。一覧から worktree をドラッグしているあいだは、落とせる場所だと
+   分かるよう破線の枠を出す */
+.ws-empty {
+  border: 1px dashed transparent;
+  border-radius: calc(var(--radius) + 4px);
+}
+.ws-empty.droppable {
+  border-color: var(--border);
+}
+.ws-empty.over {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  color: var(--fg);
+}
+/* ワークスペースを表示していないとき (デッキ等) の落とし先。一覧から worktree を
+   ドラッグしているあいだだけメイン領域を覆う */
+.ws-open-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  color: var(--fg-dim);
+  font-size: 13px;
+}
+.ws-open-drop > span {
+  padding: 10px 18px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  pointer-events: none;
+}
+.ws-open-drop.over > span {
+  border-color: var(--primary);
+  color: var(--fg);
+}
+
+/* ---- タイルの右ペイン / 下ペイン (PaneFrame / SidePane) ----
+   タイル 1 枚の中の区画で、カードではない (タイルがカード)。幅 / 高さは px で持ち
+   (PaneFrame が style で与える)、残りをビューが取る。閉じるときは枠ごと display:none —
+   中身はマウントしたまま。置き場は .tile-workspace (下のほうの「tile workspace」節) */
+.side-pane-frame {
+  flex: none;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+/* 保存したサイズが今のタイルに収まらなくても、ビューとハンドル (7px) を残す。
+   上限を決めるのはここだけ (PaneFrame.tsx は計算せず、離したときの実寸を保存する)。
+   下限は tileTree.ts の PANE_MIN_SIZE と揃える。
+
+   上限は「ビューに 320px (下ペインは 200px) 残す、ただしタイルの半分まで」。固定の 160px
+   だけ残していたときは、タイルを 2〜3 枚並べただけでビューが使えなくなった (幅 596px の
+   タイルで、保存してあった 430px の右ペインが 388px を取り、エディターが 80px)。
+   ペインのサイズは「広い画面で決めた値」を保存しているので、狭いタイルでは半分ずつに
+   落とす — 保存値はそのまま残り、タイルを広げれば元の幅へ戻る。
+
+   下限は「120px、ただしタイルの 45% まで」: min は max に勝つので、固定の 120px だと
+   小さいタイルでペインがビューを押し潰す (幅 200px のタイルで右ペインを開くとビューが
+   32px になり、本体のタブが押せなくなった)。45% なら、どんなに小さくてもビューが半分強残る */
+.side-pane-frame-right {
+  min-width: min(120px, 45%);
+  max-width: calc(100% - min(327px, 50%));
+}
+.side-pane-frame-bottom {
+  min-height: min(120px, 45%);
+  max-height: calc(100% - min(207px, 50%));
+}
+.side-pane {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  overflow: hidden;
+}
+/* ビューとペインは地の色が違うことが多い (ターミナルの隣にチャット等) ので、境目に線を引く */
+.side-pane-right {
+  border-left: 1px solid var(--hairline);
+}
+.side-pane-bottom {
+  border-top: 1px solid var(--hairline);
+}
+.side-pane > .term-panel {
+  flex: 1;
+  min-height: 0;
+}
+/* ペインのタブ列は種類が混ざるので、本文の地はタブの中身が自分で持つ
+   (ターミナルは本文の既定 = terminal-bg のまま、チャットとファイルは明るい地) */
+.session-panel-pane .chat-view {
+  background: var(--bg);
+}
+.session-panel-pane .term-host > .editor-group {
+  position: absolute;
+  inset: 0;
+  background: var(--card);
+}
+/* 保存結果などの短い知らせ (ペインにはファイルパネルのタブ列右端が無いので隅に出す) */
+.side-pane-msg {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 5;
+  padding: 3px 10px;
+  font-size: 12px;
+  color: var(--green);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  pointer-events: none;
+}
+/* ビューとの境目のハンドル。タイルの中の境界なので、パネル内の区切り
+   (.pane-separator-inset) と同じ控えめな幅とグリップにする */
+.pane-resizer {
+  flex: none;
+  position: relative;
+  touch-action: none;
+}
+.pane-resizer[hidden] {
+  display: none;
+}
+.pane-resizer-right {
+  width: 7px;
+  cursor: col-resize;
+}
+.pane-resizer-bottom {
+  height: 7px;
+  cursor: row-resize;
+}
+.pane-resizer::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: var(--border);
+  transition: background 0.15s;
+}
+.pane-resizer-right::after {
+  width: 3px;
+  height: 32px;
+}
+.pane-resizer-bottom::after {
+  width: 32px;
+  height: 3px;
+}
+.pane-resizer:hover::after,
+.pane-resizer.active::after {
+  background: var(--primary);
+}
+/* タイルのヘッダーにある開閉ボタン。閉じているペインにタブがあれば枚数を隅に添える
+   (アクティビティバーのバッジと同じ寸法。色は控えめ — 件数であって通知ではない) */
+.tile-actions .pane-toggle {
+  position: relative;
+}
+.pane-toggle.active {
+  color: var(--primary);
+}
+.pane-toggle-count {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--bg-active);
+  color: var(--fg);
+  font-size: 9px;
+  line-height: 13px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* ペインの開閉と、タイルそのものの操作 (分割・最小化・閉じる) を分ける線 */
+.tile-actions-sep {
+  align-self: center;
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  background: var(--hairline);
 }
 /* ---- resizable panes (react-resizable-panels) ---- */
 
@@ -1177,6 +1531,9 @@ button.statusbar-item:hover:not(:disabled) {
   align-items: center;
   gap: 2px;
   padding: 0 4px;
+  /* 入りきらない中身は切る。切らないと、狭いタイルで右隣のボタン (ペインの開閉・閉じる) に
+     重なり、どちらも押しにくくなる (Git の同期ボタンで実測) */
+  overflow: hidden;
 }
 /* 先頭ゾーン内スロット: ツリー切替 + ツリー操作 (右寄せは .side-switch-actions) */
 .tile-bar-slot-lead {
@@ -1981,8 +2338,15 @@ button.statusbar-item:hover:not(:disabled) {
 .tile-pane.dragging {
   opacity: 0.5;
 }
+/* フォーカスのあるタイル = キー入力とコマンド (Ctrl+P / コマンドパレット) の宛先。
+   別々の worktree のタイルが並ぶので、どれが宛先かを取り違えないよう、はっきり示す:
+   枠をアクセント色にして外側に 1px 足す (暗い配色では、枠の色を混ぜるだけだと
+   見分けがつかなかった) */
 .tile-pane.focused {
-  border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
+  border-color: var(--primary);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--primary) 45%, transparent),
+    var(--card-shadow);
 }
 /* タイルバー: モックアップの .tile-bar (26px 要素 + 極薄の下罫線)。
    余白は先頭ゾーン / アクション側が持つ (files ビューのゾーン分割のため) */
@@ -2131,6 +2495,46 @@ button.statusbar-item:hover:not(:disabled) {
   font-size: 10px;
   color: var(--fg-dim);
 }
+/* タイルの持ち主 (repo / ブランチ)。worktree ごとの見出しは無いので、どの worktree の
+   タイルかを示すのはここだけ。ブランチ名を主に、repo 名は控えめに出す */
+.tile-owner {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  /* 幅が足りなければ縮んで省略記号になる。0 までは縮めない — 名前が消えると、
+     並んだタイルがどの worktree か分からなくなる */
+  flex: 0 1 auto;
+  min-width: 56px;
+  max-width: 320px;
+  white-space: nowrap;
+}
+.tile-owner-repo {
+  /* 縮めるときは repo 名から先に (ブランチ名のほうが、同じ repo の worktree を見分ける) */
+  flex: 0 3 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-dim);
+}
+.tile-owner-sep {
+  color: var(--fg-dim);
+  opacity: 0.5;
+}
+.tile-owner-branch {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+/* ごく狭いタイルでだけ、repo 名を落としてブランチ名だけにする (全体はツールチップで読める)。
+   ふつうの狭さでは落とさない: 3 枚並べた程度 (各 450px) で落とすと、別々の repo の
+   タイルがどれも「main」になって見分けがつかない */
+@container tile (max-width: 300px) {
+  .tile-owner-repo,
+  .tile-owner-sep {
+    display: none;
+  }
+}
 .tile-actions {
   margin-left: auto;
   display: flex;
@@ -2183,8 +2587,12 @@ button.statusbar-item:hover:not(:disabled) {
     height: 14px;
   }
 }
-/* 狭いタイルでは分割ボタンを落とす (最小化 / 最大化 / クローズを優先) */
-@container tile (max-width: 280px) {
+/* 狭いタイルでは分割ボタンを落として、持ち主の名前に場所を回す (4〜5 枚並べた幅から)。
+   落とすのは分割だけ: 同じ worktree のタイルをもう 1 枚ほしいときは、左の一覧から
+   その worktree を落とせば足りる。最小化 / 最大化 / 閉じるは、ほかに入口が無いので残す。
+   この規則は .tile-actions .icon-btn (display を決めている) より**後ろ**に置くこと —
+   詳細度が同じなので、前に置くと負けて効かない (実測: 前に置いた版は 1px も隠れなかった) */
+@container tile (max-width: 400px) {
   .tile-actions .tile-split-btn {
     display: none;
   }
@@ -2200,8 +2608,36 @@ button.statusbar-item:hover:not(:disabled) {
   inset: 0;
   overflow: hidden;
 }
+/* 入力欄の無いタイルへキーボードの入力先を移すために tabIndex を持つ (TilePane の
+   focusInto)。枠は出さない — フォーカスの印はタイルの枠の色が担う */
+.tile-host:focus {
+  outline: none;
+}
+.tile-note-path {
+  font-family: 'Cascadia Code', Consolas, ui-monospace, monospace;
+  font-size: 11px;
+  opacity: 0.8;
+  word-break: break-all;
+  text-align: center;
+  padding: 0 16px;
+}
+/* タイルの中身: [中央の列 | 右ペイン]。中央の列は [ビュー / 下ペイン]。
+   右ペインはタイル本文の全高、下ペインはビューの下だけ (TileWorkspace.tsx) */
 .tile-workspace {
   height: 100%;
+  display: flex;
+  flex-direction: row;
+}
+.tile-center-col {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tile-views {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -2618,7 +3054,24 @@ button.statusbar-item:hover:not(:disabled) {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-left: 4px;
+  /* タブ列が 2 段に折り返したとき (下の .term-group > .editor-tabs) は右へ寄せる。
+     1 段のあいだはタブ列が残りを取りきるので auto は 0 になり、間隔は padding が作る */
+  margin-left: auto;
+  padding-left: 4px;
+  /* 2 段目にも入りきらない幅では、ボタン同士も折り返す (はみ出したボタンは押せない) */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+}
+/* 狭いグループ (右ペインを左右に割ったとき等) では、右端のボタン群がタブ列を押し潰し、
+   タブが 1 枚も見えず押せなくなる (実測: 幅 120px・ボタン 5 個でタブ列の幅 0)。
+   タブ列に最小幅を持たせ、ボタン群と並べて入りきらなければボタン群を 2 段目へ落とす。
+   入りきる幅では 1 段のまま — 見た目は変わらない */
+.term-group > .editor-tabs {
+  flex-wrap: wrap;
+}
+.term-group > .editor-tabs > .editor-tabs-strip {
+  min-width: min(100%, 96px);
 }
 .editor-tabs .term-claude {
   color: var(--primary);
@@ -2704,10 +3157,20 @@ button.statusbar-item:hover:not(:disabled) {
 }
 .term-empty p {
   margin: 0;
+  padding: 0 12px;
+  text-align: center;
 }
+/* 狭い場所 (タイルの中のペイン等) では折り返して縦に並ぶ。ボタンの文字は折り返させない —
+   折り返すと、ボタンが 1 文字幅の縦長になる */
 .term-empty-buttons {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
+  padding: 0 12px;
+}
+.term-empty-buttons button {
+  white-space: nowrap;
 }
 .term-empty-buttons .claude {
   color: var(--primary);

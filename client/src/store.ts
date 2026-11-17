@@ -4,17 +4,25 @@ import { metrics } from './metrics/core';
 import { applyRepoMeta, applyRepoMoveLocally, isActive } from './repoSections';
 import type { Repo, RepoGroup, RepoLayoutResponse, RepoMove } from './types';
 
+/** worktree の呼び名: 「repo / ブランチ」(ブランチに居なければコミット)。 */
+export function worktreeLabel(repo: { name: string }, worktree: { branch: string | null; head: string }): string {
+  return `${repo.name} / ${worktree.branch ?? worktree.head}`;
+}
+
+/** worktree の指し方 (findSelection で repos から repo と worktree を引く)。 */
 export interface Selection {
   repoId: string;
   worktreePath: string;
 }
 
+// どの worktree を開いているか・どれにフォーカスがあるかは、ここでは持たない
+// (layout/workspacesStore.ts — ワークスペースのタイルが worktree を持つ)。
+// このストアは「登録されている repo と worktree の一覧」だけ。
 interface DeckState {
   repos: Repo[];
   /** サイドバーのグループ定義 (配列順 = 表示順)。repos と同じ refresh() で取り直す。 */
   groups: RepoGroup[];
   loaded: boolean;
-  selected: Selection | null;
   error: string | null;
   /**
    * repos を取り直す。
@@ -25,7 +33,6 @@ interface DeckState {
    * 表示する。既定 (false) は常に新規取得。
    */
   refresh: (opts?: { reuseInFlight?: boolean }) => Promise<void>;
-  select: (selection: Selection | null) => void;
   setError: (error: string | null) => void;
   /**
    * 楽観更新する。失敗したら退避しておいた直前の配列に戻し setError する。
@@ -46,63 +53,6 @@ interface DeckState {
   /** 楽観更新する。失敗したら直前の並びに戻し setError する。 */
   reorderGroups: (order: string[]) => Promise<void>;
 }
-
-const SELECTED_STORAGE_KEY = 'prontella.selected';
-
-function isSelectionLike(value: unknown): value is Selection {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as Selection).repoId === 'string' &&
-    typeof (value as Selection).worktreePath === 'string'
-  );
-}
-
-/**
- * 初回ロード成功時のみ呼ばれる。localStorage の保存値を取得済み repos に対して
- * 検証し、有効なら復元後の Selection を、無効/破損/未保存なら null を返す。
- * 検証に失敗した場合は保存値を削除する(次回以降は Deck 一覧のまま静かに動く)。
- */
-function restoreSelection(repos: Repo[]): Selection | null {
-  let raw: string | null;
-  try {
-    raw = localStorage.getItem(SELECTED_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-  if (raw === null) return null;
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    try {
-      localStorage.removeItem(SELECTED_STORAGE_KEY);
-    } catch {
-      // storage unavailable — これ以上できることはない
-    }
-    return null;
-  }
-
-  if (parsed === null) return null; // 明示的に Deck 一覧に戻った状態を保存したもの
-
-  if (!isSelectionLike(parsed) || !findSelection(repos, parsed)) {
-    try {
-      localStorage.removeItem(SELECTED_STORAGE_KEY);
-    } catch {
-      // storage unavailable — これ以上できることはない
-    }
-    return null;
-  }
-
-  return parsed;
-}
-
-// 復元を「試みたか」を loaded とは独立に管理する。loaded は catch 側でも true に
-// なる(エラー表示制御のため)ので、これを復元ゲートに使うと初回 repos 取得が
-// 一時的に失敗しただけで以後ずっと復元が試行されなくなる。復元は成功パスで実際に
-// 試みたときにだけ true にし、失敗パスでは立てない(→ 次の成功時に再挑戦できる)。
-let restoreAttempted = false;
 
 // 直近に set() した repos と groups の内容 (JSON化) を覚えておき、次回取得分と一致するなら
 // set() 自体を呼ばない。useDeck をセレクターなしで購読している App 以下のツリーは
@@ -168,7 +118,6 @@ export const useDeck = create<DeckState>((set, get) => ({
   repos: [],
   groups: [],
   loaded: false,
-  selected: null,
   error: null,
   refresh: async (opts) => {
     // 進行中の取得への相乗りは opt-in。ポーラー以外 (変異直後の refresh) が
@@ -183,29 +132,22 @@ export const useDeck = create<DeckState>((set, get) => ({
         if (epoch !== reposEpoch) return; // 別の変異に割り込まれた古いレスポンス
         const reposJson = JSON.stringify([repos, groups]);
         const current = get();
-        // 内容が前回と同一で、かつ既に loaded/エラー解消済み/復元試行済みなら
+        // 内容が前回と同一で、かつ既に loaded/エラー解消済みなら
         // 何もすることがない (set() で新しい repos 配列を作ると参照が変わり、
         // useDeck() をセレクターなしで購読している側が無条件で再レンダーされる)。
         // error からの回復 (error !== null) や初回ロードはこの条件に当たらないため
         // 従来どおり set() を通る。
-        if (reposJson === lastReposJson && current.loaded && current.error === null && restoreAttempted) {
+        if (reposJson === lastReposJson && current.loaded && current.error === null) {
           metrics.count('repos.refresh.unchanged');
           return;
         }
         metrics.count('repos.refresh.changed');
         lastReposJson = reposJson;
-        set((state) => {
-          if (!restoreAttempted && state.selected === null) {
-            restoreAttempted = true;
-            return { repos, groups, loaded: true, error: null, selected: restoreSelection(repos) };
-          }
-          return { repos, groups, loaded: true, error: null };
-        });
+        set({ repos, groups, loaded: true, error: null });
       } catch (e) {
         if (epoch !== reposEpoch) return; // 別の変異に割り込まれた古いレスポンス
         // repos は渡さず直前の一覧を保持し、エラーだけ表示する
         // (サーバー一時エラーで UI が即座に空にならないようにする)
-        // ここでは restoreAttempted を立てない — 次回成功時に復元を再挑戦させる。
         set({ error: e instanceof Error ? e.message : String(e), loaded: true });
       }
     })();
@@ -218,15 +160,6 @@ export const useDeck = create<DeckState>((set, get) => ({
     });
     inflightRefresh = tracked;
     return tracked;
-  },
-  select: (selected) => {
-    try {
-      // null も保存する(明示的に Deck 一覧に戻った状態をリロード後も再現するため)
-      localStorage.setItem(SELECTED_STORAGE_KEY, JSON.stringify(selected));
-    } catch {
-      // storage unavailable — 選択状態はメモリ上でのみ有効になる
-    }
-    set({ selected });
   },
   setError: (error) => set({ error }),
   reorderRepos: async (order, move) => {
@@ -325,4 +258,20 @@ export function findSelection(repos: Repo[], selected: Selection | null) {
   const worktree = repo.worktrees.find((w) => w.path === selected.worktreePath);
   if (!worktree) return null;
   return { repo, worktree };
+}
+
+/**
+ * タイルの持ち主 (repo の id + worktree のパス) から repo と worktree を引く。
+ * repo の id が変わっていても (登録し直した等) パスで見つかれば、その repo のものとして返す —
+ * タイルはパスを基点に動くので、id の食い違いだけで中身を失わせない。
+ */
+export function findTileWorktree(repos: Repo[], owner: { repoId: string; root: string }) {
+  const exact = findSelection(repos, { repoId: owner.repoId, worktreePath: owner.root });
+  if (exact) return exact;
+  for (const repo of repos) {
+    if (!isActive(repo)) continue;
+    const worktree = repo.worktrees.find((w) => w.path === owner.root);
+    if (worktree) return { repo, worktree };
+  }
+  return null;
 }

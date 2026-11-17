@@ -23,8 +23,9 @@
     "dev": "cross-env NODE_ENV=development tsx watch server/index.ts",
     "build": "vite build && tsc -p server/tsconfig.build.json",
     "start": "node bin/prontella.js",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p server/tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p server/tsconfig.json && tsc --noEmit -p e2e/tsconfig.json",
     "test": "vitest run",
+    "test:e2e": "vite build && playwright test",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
@@ -42,6 +43,7 @@
   "devDependencies": {
     "@monaco-editor/react": "^4.7.0",
     "@novnc/novnc": "^1.7.0",
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/express": "^5.0.6",
     "@types/node": "^26.4.1",

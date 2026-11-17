@@ -5,6 +5,7 @@ import { chime, desktopNotify } from './notify';
 import { openLiveSocket } from './lib/liveSocket';
 import { resolveAgentStatus } from './agentStatus';
 import { useScratchTerm } from './layout/scratchTermStore';
+import { isWorktreeOnScreen, revealInWorkspace } from './layout/workspacesStore';
 import { locateSession, normPath } from './sessionLocate';
 import { useDeck } from './store';
 import { useTimeline } from './timeline/timelineStore';
@@ -108,13 +109,17 @@ export function waitingSessions(sessions: Record<string, TerminalSession>): Term
 }
 
 /**
- * cwd から選択先を解決して select() する。'archived' ならアーカイブ解除して再解決する
+ * cwd から worktree を解決して、そこへ移る。'archived' ならアーカイブ解除して再解決する
  * (setRepoArchived は needsRefresh を内部で処理するため、ここで別途 refresh() は呼ばない)。
  * 解決できたら true、できなければ false を返す。呼び出し側 (AttentionBell の pick() /
  * デスクトップ通知クリック) で解決不能時の見せ方が異なる (D5: setError は使わずベルパネル内に
  * 表示する) ため、失敗の表示自体はここでは行わない。
+ *
+ * `sessionId` を渡すと、そのセッションを持っているタイルへ移る (裏のワークスペースに
+ * あればそこへ切り替え、タブを前面に出す)。渡さない / 誰も持っていなければ、その
+ * worktree のタイルがある場所へ。どこにも無ければ表示中のワークスペースに並べる。
  */
-export async function resolveAndSelect(cwd: string): Promise<boolean> {
+export async function resolveAndSelect(cwd: string, sessionId?: string): Promise<boolean> {
   // どの worktree にも属さないホームのセッション (一時ターミナル) は
   // locateSession が解決できないので、先にモーダルを開く経路へ振る。
   const home = useScratchTerm.getState().homeDir;
@@ -124,7 +129,7 @@ export async function resolveAndSelect(cwd: string): Promise<boolean> {
   }
   const location = locateSession(useDeck.getState().repos, cwd);
   if (location?.kind === 'worktree') {
-    useDeck.getState().select({ repoId: location.repo.id, worktreePath: location.worktree.path });
+    revealInWorkspace({ repoId: location.repo.id, root: location.worktree.path }, sessionId);
     return true;
   }
   if (location?.kind === 'archived') {
@@ -132,7 +137,7 @@ export async function resolveAndSelect(cwd: string): Promise<boolean> {
     if (!ok) return false;
     const relocated = locateSession(useDeck.getState().repos, cwd);
     if (relocated?.kind !== 'worktree') return false;
-    useDeck.getState().select({ repoId: relocated.repo.id, worktreePath: relocated.worktree.path });
+    revealInWorkspace({ repoId: relocated.repo.id, root: relocated.worktree.path }, sessionId);
     return true;
   }
   return false;
@@ -142,16 +147,17 @@ export async function resolveAndSelect(cwd: string): Promise<boolean> {
 // サイレントに諦める(既存の「何も起きない」挙動を維持。ベル経由のクリック
 // (AttentionBell の pick()) は別途エラーをパネル内に表示する)。
 function focusSession(session: TerminalSession): void {
-  void resolveAndSelect(session.cwd);
+  void resolveAndSelect(session.cwd, session.id);
 }
 
 function notify(kind: 'waiting' | 'done', session: TerminalSession): void {
   const { desktopEnabled, soundEnabled } = useAgentEvents.getState();
-  // タブが見えていて該当 worktree を開いているなら、目の前の出来事なので通知しない
+  // タブが見えていて、表示中のワークスペースにその worktree のタイルが並んでいるなら、
+  // 目の前の出来事なので通知しない (フォーカスのあるタイルに限らない)。裏のワークスペースに
+  // しか無い worktree や、デッキ等を出しているあいだの出来事は通知する
   if (!document.hidden) {
     const hit = findWorktree(session.cwd);
-    const selected = useDeck.getState().selected;
-    if (hit && selected && normPath(selected.worktreePath) === normPath(hit.worktree.path)) return;
+    if (hit && isWorktreeOnScreen(hit.worktree.path)) return;
   }
   const label = sessionLabel(session);
   if (soundEnabled) chime(kind);

@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '../../i18n';
 import type { DropZone } from '../../layout/dropZones';
@@ -28,31 +38,39 @@ import { useTabGroups } from '../../layout/useTabGroups';
 import type { TerminalSession } from '../../types';
 import { useConfirm } from '../ConfirmDialog';
 import SplitTreeView from '../SplitTreeView';
+import { SessionContentsContext, TileFocusContext, type SessionContentState } from './SessionContents';
 import SessionGroupPane from './SessionGroupPane';
 import type { TabStripItem } from './TabStrip';
 
 /**
- * セッションをタブで並べるパネルの共通実装。**タブの層 (グループ分割・タブ DnD・
- * 均等割り・永続化) だけを持ち、タブの中身は知らない** — 中身は `renderContent` で
- * 差し込む。いまの利用者:
+ * タブで並べるパネルの共通実装。**タブの層 (グループ分割・タブ DnD・均等割り・
+ * 永続化) だけを持ち、タブの中身は知らない** — 中身は `renderContent` で差し込むか、
+ * worktree の SessionContents 層から借りる (`contentKeyOf`)。いまの利用者:
  *
  *   TermPanel  … 中身 = XTermView (worktree のターミナルビュー / ターミナルモニター / 一時ターミナル)
  *   ChatPanel  … 中身 = ChatView  (エージェント = SDK チャット / Claude Code (CLI) ビュー)
+ *   SidePane   … 右ペイン / 下ペイン。種類の混ざったタブ (上の全部 + ファイル)
  *
  * ファイルパネル (FilesTab + editorGroups) と同じ 2 段構成:
  *
- *   タイルツリー (leaf.sessions = 所有権)
- *     └ セッショングループツリー (layout/sessionGroups.ts = 所有 ID の分割)
+ *   持ち主 (タイルの leaf.sessions / ペインの sessions = 所有権)
+ *     └ グループツリー (layout/sessionGroups.ts = 所有キーの分割)
  *          └ グループごとのタブ列 (TabStrip) + 本文
  *
- * 所有権はタイルツリー側が持つ。ここは ownedIds を syncSessions で片方向に取り込む
- * だけで、セッションを作る/殺すのは呼び出し側 (useTileLayout のアクション等)。
+ * 所有権は持ち主側にある。ここは ownedIds を syncSessions で片方向に取り込む
+ * だけで、タブを作る / 閉じる / よそから引き取るのは呼び出し側 (useWorkspaceTiles の
+ * アクション等)。よそのパネルのタブを落とされたときも、ここは「落とされた場所」を
+ * 覚えて `onForeignDrop` へ頼むだけで、タブは ownedIds として戻ってくる。
  *
  * 中身は FilesTab の Monaco と違い再マウントに耐えられない前提で扱う (xterm は
  * WebSocket 再接続とスクロールバック消失、チャットは入力中の下書きとスクロール位置の
- * 消失)。そのため TileGrid.tsx と同じ host-div + createPortal をもう一段導入している:
- * セッションごとに安定した div を 1 つ持ち、中身はそこへポータルする。グループを跨ぐ
- * 移動も分割も appendChild による DOM の移動にしかならないので、インスタンスは生き続ける。
+ * 消失)。そのためキーごとに安定した div (host) を 1 つ持ち、中身はそこへポータルする。
+ * グループを跨ぐ移動も分割も appendChild による DOM の移動にしかならないので、
+ * インスタンスは生き続ける。host の持ち主は 2 通り:
+ *
+ *   contentKeyOf が層のキーを返すタブ … worktree の SessionContents 層 (パネルを
+ *     跨いで動かしても生き続ける)
+ *   それ以外 … このパネル (renderContent をここからポータルする)
  *
  * 終了したセッションのタブは、所有者が ownedIds に残しているあいだ残る (worktree の
  * ターミナル / エージェントは、最後の出力を確認できるよう手動で閉じるまで残す。
@@ -63,9 +81,9 @@ import type { TabStripItem } from './TabStrip';
 export interface SessionPanelActions {
   busy: boolean;
   /**
-   * `fn` (セッションを作る非同期処理) を走らせ、できたセッションを `groupId` の
-   * グループへ入れる。生成は所有者側を経由して ownedIds として返ってくるので、
-   * 押した瞬間に受け皿を覚えておく。
+   * `fn` (タブを作る非同期処理) を走らせ、できたタブを `groupId` のグループへ入れる。
+   * 生成は所有者側を経由して ownedIds として返ってくるので、押した瞬間に受け皿を
+   * 覚えておく。
    */
   launch: (groupId: string, fn: () => Promise<void>) => void;
 }
@@ -75,9 +93,31 @@ export interface SessionContentContext {
   visible: boolean;
   /** アクティブグループに属しているか。 */
   inActiveGroup: boolean;
-  /** 生存セッションの情報。終了済み (タブだけ残っている) なら null。 */
+  /** 生存セッションの情報。終了済み (タブだけ残っている) / セッションでないタブなら null。 */
   session: TerminalSession | null;
 }
+
+export interface CloseConfirm {
+  title: string;
+  message: string;
+  confirmLabel: string;
+}
+
+/** よそのパネルから落とされたタブの、到着後の置き方 (置くまで覚えておく)。 */
+interface PendingPlacement {
+  key: string;
+  at: number;
+  apply: (root: SessionGroupNode, key: string) => { root: SessionGroupNode; activate: string | null };
+}
+
+/** 落とされたタブが到着しないまま、置き方を覚えておく上限。 */
+const PLACEMENT_TTL_MS = 3000;
+/**
+ * 「次に現れたタブはこのグループへ」を覚えておく上限。作成が失敗した / 既にあるタブを
+ * 開き直しただけ、等でタブが現れなかったとき、ずっとあとの無関係な到着をそのグループへ
+ * 吸い込まないため。エージェントのセッション作成は数秒かかることがあるので長めに取る。
+ */
+const PENDING_GROUP_TTL_MS = 15_000;
 
 export default function SessionTabsPanel({
   scope,
@@ -92,22 +132,30 @@ export default function SessionTabsPanel({
   onCloseTab,
   tabItem,
   renderContent,
+  contentKeyOf,
   renderActions,
   renderEmpty,
   renderFooter,
   closeConfirm,
+  acceptsForeign,
+  onForeignDrop,
+  activateRequest,
   barContent,
   strings,
   defaultState,
   preferGroupFor,
 }: {
-  /** タブ DnD の受け入れ範囲と、永続化スロットを分ける種別。 */
-  scope: Exclude<TabScope, 'file'>;
-  /** worktree パス。グループツリーの永続化キー。 */
+  /**
+   * パネルの種類。永続化スロットを分け、タブのドラッグに載る種類の既定になる。
+   * 'pane' は種類の混ざるパネル (右ペイン / 下ペイン) で、種類は `tabItem` がタブごとに返す。
+   */
+  scope: Exclude<TabScope, 'file'> | 'pane';
+  /** worktree パス。グループツリーの永続化キーで、タブのドラッグの照合にも使う。 */
   root: string;
-  /** タイルの leaf id。タイルバーのスロット (tileBarSlots) の参照キー。 */
+  /** 持ち主の id (タイルの leaf id / ペインの id)。タイルバーのスロットと永続化スロットのキー。 */
   leafId: string;
   sessions: TerminalSession[] | null;
+  /** 持ち主が持っているタブのキー (セッション id。ペインはファイルタブのキーも混ざる)。 */
   ownedIds: string[];
   activeId: string | null;
   /** このパネルが表示中か (アクティブなタブのフォーカス制御用)。 */
@@ -124,14 +172,37 @@ export default function SessionTabsPanel({
   tabItem: (id: string, session: TerminalSession | null) => TabStripItem;
   /** タブ 1 枚の中身。安定 host へポータルされ、タブを動かしても remount されない。 */
   renderContent: (id: string, ctx: SessionContentContext) => ReactNode;
+  /**
+   * 中身を worktree の SessionContents 層に描かせるタブの、層でのキー。null を返した
+   * タブ (と、層が無い場所の全タブ) はこのパネルが `renderContent` で描く。
+   * 層に任せたタブは、よそのパネルへ動かしても中身が作り直されない。
+   */
+  contentKeyOf?: (id: string) => string | null;
   /** タブ列の右端に出す、このパネル固有のボタン (新規セッション等)。 */
   renderActions: (group: SessionGroup, actions: SessionPanelActions) => ReactNode;
   /** タブが 1 枚も無いグループの本文 (セッション一覧が届いたあと)。 */
   renderEmpty: (group: SessionGroup, actions: SessionPanelActions) => ReactNode;
   /** グループ本文の下の帯。 */
   renderFooter?: (group: SessionGroup, activeSession: TerminalSession | null) => ReactNode;
-  /** 生きているセッションのタブを閉じるときの確認ダイアログ。 */
-  closeConfirm: { title: string; message: string; confirmLabel: string };
+  /**
+   * タブを閉じるときの確認ダイアログ。オブジェクトなら「生きているセッションのタブ」に
+   * だけ出す。関数ならタブごとに決める (null = 確認しない)。
+   */
+  closeConfirm: CloseConfirm | ((id: string, session: TerminalSession | null) => CloseConfirm | null);
+  /** よそのパネル (別のタイル / ペイン) から来たタブを受けるか。同じ worktree のものだけが渡る。 */
+  acceptsForeign?: (drag: TabDrag) => boolean;
+  /**
+   * よそのパネルから落とされたタブを引き取る (所有の移転 / ファイルの転送)。落とされた
+   * 場所はこちらで覚えてあるので、`drag.key` が ownedIds に現れればそこへ入る。
+   * 引き取れなかったら false を返す。
+   */
+  onForeignDrop?: (drag: TabDrag) => boolean | void;
+  /**
+   * 既にあるタブを前面に出す要求 (`seq` が変わるたびに 1 回)。グループの中の状態は
+   * ここが持っているので、持ち主はこの形でしか頼めない (定義ジャンプで既に開いている
+   * ファイルへ飛ぶ、等)。
+   */
+  activateRequest?: { key: string; seq: number } | null;
   /** タイルヘッダーの主ゾーンへ出す内容 (タブはグループごとに 1 段下がったので空いている)。 */
   barContent?: ReactNode;
   strings: { split: string; equalize: string };
@@ -150,16 +221,44 @@ export default function SessionTabsPanel({
   const slot = sessionGroupsSlot(leafId, scope === 'term' ? undefined : scope);
 
   // Restored exactly once at mount (lazy initializer). Root changes after
-  // mount are handled by the root effect below (WorktreeView normally
-  // remounts this component via `key`, so that branch is defensive).
+  // mount are handled by the root effect below (a tile keeps its worktree
+  // for life, so that branch is defensive).
   const [initialState] = useState(() => loadSessionGroupsState(root, slot) ?? defaultState?.() ?? null);
   const groupsApi = useTabGroups<string>(initialState);
   const { root: groupRoot, activeGroupId } = groupsApi;
+  // DOM のリスナーや長寿命のコールバックから最新を読むための参照
+  const groupsApiRef = useRef(groupsApi);
+  groupsApiRef.current = groupsApi;
 
   // ---- コンテンツの安定ホスト ---------------------------------------------
 
+  const layer = useContext(SessionContentsContext);
+  // このパネルのタイルにフォーカスがあるか (タイルの外 = モニター等では常に true)
+  const tileFocused = useContext(TileFocusContext);
+  const panelId = useId();
+  // 層のキー (null = このパネルが描く)。毎レンダー新しい関数が来るので ref で読む。
+  const layerKeyRef = useRef<(id: string) => string | null>(() => null);
+  layerKeyRef.current = (id) => (layer && contentKeyOf ? contentKeyOf(id) : null);
+  const layerRef = useRef(layer);
+  layerRef.current = layer;
+
   const hostsRef = useRef(new Map<string, HTMLDivElement>());
   const hostFor = useCallback((id: string): HTMLDivElement => {
+    const layerKey = layerKeyRef.current(id);
+    if (layerKey && layerRef.current) {
+      // 途中から層に任せることになったタブ (種類があとで分かった) は、それまで
+      // このパネルが持っていた空の host を捨てる。残すと本文に空の箱が重なる。
+      const stale = hostsRef.current.get(id);
+      if (stale) {
+        stale.remove();
+        hostsRef.current.delete(id);
+      }
+      // 層の host はパネルを跨いで使い回される。タブのキーは持ち主が替わっても
+      // 同じ (セッション id) なので、書き込む値も変わらない。
+      const el = layerRef.current.hostFor(layerKey);
+      if (el.dataset.sessionId !== id) el.dataset.sessionId = id;
+      return el;
+    }
     let el = hostsRef.current.get(id);
     if (!el) {
       el = document.createElement('div');
@@ -170,7 +269,7 @@ export default function SessionTabsPanel({
     return el;
   }, []);
 
-  // タブが閉じたセッションの host を捨てる。
+  // タブが閉じたときに、このパネルが持つ host を捨てる (層の host は層が捨てる)。
   //
   // 捨ててよいのは **所有者もグループツリーも手放した id だけ**。host を本文へ取り込むのは
   // SessionGroupPane で、その基準は「ツリーにある id」。所有 ID だけを基準に捨てると、
@@ -188,23 +287,70 @@ export default function SessionTabsPanel({
     }
   });
 
+  // 層に描かせるタブの表示状態を届ける。対象は「持ち主が持っていて、ツリーにもある」
+  // タブ — 下の自前ポータル (portalIds) と同じ条件。ツリーがまだ知らないタブを描かせると、
+  // どこにも取り込まれていない host の中で中身が初期化される (portalIds のコメント参照)。
+  useLayoutEffect(() => {
+    if (!layer) return;
+    const owned = new Set(ownedIds);
+    const states = new Map<string, SessionContentState>();
+    for (const g of allSessionGroups(groupRoot)) {
+      for (const id of g.tabs) {
+        const key = owned.has(id) ? layerKeyRef.current(id) : null;
+        if (key) states.set(key, { visible: visible && g.activeKey === id, root, autoFocus: tileFocused });
+      }
+    }
+    // 内容が前回と同じなら層は何もしない
+    layer.publish(panelId, states);
+  });
+  useLayoutEffect(() => {
+    if (!layer) return;
+    return () => layer.publish(panelId, null);
+  }, [layer, panelId]);
+
   // ---- ownedIds への片方向追従 --------------------------------------------
 
-  // 新規セッションの受け皿にしたいグループ (ボタンを押したグループ)。
-  const pendingGroupRef = useRef<string | null>(null);
+  // 新規タブの受け皿にしたいグループ (ボタンを押したグループ / タブを落とされたグループ)。
+  const pendingGroupRef = useRef<{ id: string; at: number } | null>(null);
+  // よそから落とされたタブの置き方 (並びの位置 / 分割)。到着したら適用する。
+  const pendingPlaceRef = useRef<PendingPlacement | null>(null);
   const ownedKey = ownedIds.join(',');
   useEffect(() => {
     if (!ready) return;
     const st = groupsApi.stateRef.current;
-    const prefer = pendingGroupRef.current ?? st.activeGroupId;
+    const waiting = pendingGroupRef.current;
+    const pending = waiting && performance.now() - waiting.at <= PENDING_GROUP_TTL_MS ? waiting.id : null;
+    const prefer = pending ?? st.activeGroupId;
     // ボタンを押した直後の到着はそのグループへ (preferGroupFor より優先)。
-    const pending = pendingGroupRef.current;
-    const next = syncSessions(st.root, ownedIds, prefer, pending ? undefined : preferGroupFor);
+    let next = syncSessions(st.root, ownedIds, prefer, pending ? undefined : preferGroupFor);
+    let activate = prefer;
     pendingGroupRef.current = null;
-    if (next !== st.root) groupsApi.set(next, { activate: prefer });
+    const place = pendingPlaceRef.current;
+    if (place) {
+      if (groupOfSession(next, place.key)) {
+        const placed = place.apply(next, place.key);
+        next = placed.root;
+        activate = placed.activate ?? activate;
+        pendingPlaceRef.current = null;
+      } else if (performance.now() - place.at > PLACEMENT_TTL_MS) {
+        // 引き取りが成立しなかった。無関係な次の到着に当てないよう捨てる
+        pendingPlaceRef.current = null;
+      }
+    }
+    if (next !== st.root) groupsApi.set(next, { activate });
     // ownedIds の内容が変わったときだけ走らせる (配列の identity は毎回変わる)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownedKey, ready]);
+
+  const activateSeq = activateRequest?.seq;
+  useEffect(() => {
+    if (!activateRequest) return;
+    const st = groupsApi.stateRef.current;
+    const group = groupOfSession(st.root, activateRequest.key);
+    // まだツリーに無いタブ (開いた直後) は、上の追従が入れるときに前面へ出す
+    if (group) groupsApi.set(activateSession(st.root, group.id, activateRequest.key), { activate: group.id });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activateSeq]);
 
   // アクティブグループのアクティブタブを所有者 (leaf.activeSession) へ押し上げる。
   // TilePane の集約ステータスと DeckView がこれを見ている。逆向き
@@ -260,25 +406,66 @@ export default function SessionTabsPanel({
   const actions: SessionPanelActions = {
     busy,
     launch: (groupId, fn) => {
-      pendingGroupRef.current = groupId;
+      pendingGroupRef.current = { id: groupId, at: performance.now() };
       groupsApi.setActiveGroup(groupId);
       run(fn);
     },
   };
 
   const closeTab = async (id: string) => {
-    if (liveMap.has(id)) {
-      const ok = await confirm({ ...closeConfirm, severity: 'danger' });
+    const session = liveMap.get(id) ?? null;
+    const info = typeof closeConfirm === 'function' ? closeConfirm(id, session) : session ? closeConfirm : null;
+    if (info) {
+      const ok = await confirm({ ...info, severity: 'danger' });
       if (!ok) return;
     }
-    // kill + 所有者からの除去は呼び出し側。グループ側は syncSessions が追従する。
+    // 中身の後始末 (kill 等) + 所有者からの除去は呼び出し側。グループ側は syncSessions が追従する。
     run(() => onCloseTab(id));
+  };
+
+  // ---- タブのドラッグ -----------------------------------------------------
+  // dropOnTabStrip / dropOnZone は依存なしの useCallback なので、props は ref で読む。
+
+  const dndRef = useRef({ scope, root, leafId, acceptsForeign, onForeignDrop });
+  dndRef.current = { scope, root, leafId, acceptsForeign, onForeignDrop };
+
+  /** このパネル自身のタブか (グループ間の移動・並べ替えとして処理する)。 */
+  const isOwnDrag = (drag: TabDrag): boolean => {
+    const p = dndRef.current;
+    return drag.root === p.root && drag.sourceLeafId === p.leafId && (p.scope === 'pane' || drag.scope === p.scope);
+  };
+
+  const acceptsDrag = (drag: TabDrag): boolean => {
+    if (isOwnDrag(drag)) return true;
+    const p = dndRef.current;
+    return drag.root === p.root && !!p.onForeignDrop && (p.acceptsForeign?.(drag) ?? false);
+  };
+
+  /** よそのパネルのタブを引き取る。到着したら `apply` の置き方で `dstGroupId` へ入れる。 */
+  const adoptForeign = (drag: TabDrag, dstGroupId: string, apply?: PendingPlacement['apply']) => {
+    const adopt = dndRef.current.onForeignDrop;
+    if (!adopt) return;
+    pendingGroupRef.current = { id: dstGroupId, at: performance.now() };
+    pendingPlaceRef.current = apply ? { key: drag.key, at: performance.now(), apply } : null;
+    groupsApiRef.current.setActiveGroup(dstGroupId);
+    if (adopt(drag) === false) {
+      pendingGroupRef.current = null;
+      pendingPlaceRef.current = null;
+    }
   };
 
   /** タブストリップへのドロップ: 同一グループ = 並べ替え、別グループ = 移動。
    *  index はドラッグ元タブ込みの並びに対する挿入位置 (同一グループ内で元位置より
    *  右へ挿すときは 1 詰める)。EditorTabsBar/FilesTab と同じ規則。 */
   const dropOnTabStrip = useCallback((dstGroupId: string, index: number, drag: TabDrag) => {
+    if (!isOwnDrag(drag)) {
+      // 到着したタブは受け皿グループの末尾に入るので、落とされた位置へ並べ直す
+      adoptForeign(drag, dstGroupId, (tree, key) => ({
+        root: activateSession(reorderSession(tree, dstGroupId, key, index), dstGroupId, key),
+        activate: dstGroupId,
+      }));
+      return;
+    }
     const st = groupsApi.stateRef.current;
     let at = index;
     if (drag.sourceGroupId === dstGroupId) {
@@ -303,6 +490,23 @@ export default function SessionTabsPanel({
 
   /** 本文 5 ゾーンへのドロップ: 中央 = そのグループへ移動、上下左右 = その方向へ分割作成。 */
   const dropOnZone = useCallback((dstGroupId: string, zone: DropZone, drag: TabDrag) => {
+    const dir = zone === 'left' || zone === 'right' ? 'row' : 'column';
+    const before = zone === 'left' || zone === 'top';
+    if (!isOwnDrag(drag)) {
+      if (zone === 'center') {
+        adoptForeign(drag, dstGroupId);
+        return;
+      }
+      // 受け皿グループへ入ったあと、そこから分割して出す。受け皿が空だった
+      // (= 分けても片方が空になるだけ) なら splitWithSession は何もしない
+      adoptForeign(drag, dstGroupId, (tree, key) => {
+        const holder = groupOfSession(tree, key);
+        if (!holder) return { root: tree, activate: null };
+        const res = splitWithSession(tree, dstGroupId, dir, before, key, holder.id);
+        return { root: res.root, activate: res.newGroupId };
+      });
+      return;
+    }
     const st = groupsApi.stateRef.current;
     if (zone === 'center') {
       if (drag.sourceGroupId === dstGroupId) return;
@@ -311,8 +515,6 @@ export default function SessionTabsPanel({
       });
       return;
     }
-    const dir = zone === 'left' || zone === 'right' ? 'row' : 'column';
-    const before = zone === 'left' || zone === 'top';
     const { root: after, newGroupId } = splitWithSession(
       st.root,
       dstGroupId,
@@ -326,7 +528,7 @@ export default function SessionTabsPanel({
   }, []);
 
   /** タブバーの分割ボタン: アクティブなタブを右隣の新グループへ移す
-   *  (ファイルタブと違い「複製」はできない — 1 セッション = 1 グループ)。 */
+   *  (ファイルタブと違い「複製」はできない — 1 タブ = 1 グループ)。 */
   const splitGroup = useCallback((groupId: string) => {
     const st = groupsApi.stateRef.current;
     const g = findSessionGroup(st.root, groupId);
@@ -350,12 +552,14 @@ export default function SessionTabsPanel({
   const renderGroup = (group: SessionGroup) => (
     <SessionGroupPane
       key={group.id}
-      scope={scope}
+      scope={scope === 'pane' ? undefined : scope}
+      root={root}
       group={group}
       leafId={leafId}
       items={group.tabs.map((id) => tabItem(id, liveMap.get(id) ?? null))}
       isActiveGroup={group.id === activeGroupId}
       hostFor={hostFor}
+      accepts={acceptsDrag}
       emptyContent={
         sessions === null ? <p>{t('term.connecting')}</p> : renderEmpty(group, actions)
       }
@@ -396,11 +600,13 @@ export default function SessionTabsPanel({
 
   const barSlot = useTileBarSlots((s) => s.slots[leafId] ?? null);
 
+  // このパネルが描くタブ (層に任せたタブは層が描く)。
+  //
   // ポータルの描画順は木の走査順に依存させず id で安定ソートする
   // (TileGrid.tsx と同じ理由 — タブの並べ替えやグループ間移動で配列の並びが
   // 変わると、React の再調停で中身が remount されうる)。
   //
-  // **グループツリーがまだ知らないセッションはポータルしない**。ownedIds は
+  // **グループツリーがまだ知らないタブはポータルしない**。ownedIds は
   // 所有者側で先に増えるので、そのまま描くと「host を作る (detached) → その中で
   // 中身が mount する → 次のコミットで SessionGroupPane の effect が本文へ
   // appendChild する」という順序になり、**DOM から切り離された 0x0 の div の中で
@@ -409,22 +615,33 @@ export default function SessionTabsPanel({
   // host を本文へ入れる SessionGroupPane の effect (ツリー上こちらより先) が必ず先に
   // 走るので、中身は「接続済み・実寸あり」の div に対して mount される。
   const portalIds = ownedIds
-    .filter((id) => groupOfSession(groupRoot, id) !== null)
+    .filter((id) => layerKeyRef.current(id) === null && groupOfSession(groupRoot, id) !== null)
     .sort((a, b) => a.localeCompare(b));
 
-  // 本文 (コンテンツ) のクリックでそのグループをアクティブにする。中身はここからの
-  // ポータルなので、React の合成イベントは SessionGroupPane の <section> を通らず
-  // (DOM の祖先 ≠ React イベントの祖先)、こちらへ上がってくる。host から id を引く。
-  const focusGroupOfContent = (e: React.MouseEvent) => {
-    const host = (e.target as HTMLElement).closest?.<HTMLElement>('.term-host');
-    const id = host?.dataset.sessionId;
-    if (!id) return;
-    const group = groupOfSession(groupsApi.stateRef.current.root, id);
-    if (group) groupsApi.setActiveGroup(group.id);
-  };
+  // 本文 (コンテンツ) のクリックでそのグループをアクティブにする。
+  //
+  // React の onMouseDownCapture ではなく DOM のリスナーで拾う: 中身はポータルで、
+  // React のイベントは DOM ではなく React の木を辿る。層に任せた中身のイベントは
+  // このパネルを通らず層の親へ上がるので、React 側では拾えない。DOM では host が
+  // このパネルの本文の中にあるので、ここへ届く。host から id を引く。
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el) return;
+    const onMouseDown = (e: MouseEvent) => {
+      const host = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('.term-host');
+      const id = host?.dataset.sessionId;
+      if (!id) return;
+      const api = groupsApiRef.current;
+      const group = groupOfSession(api.stateRef.current.root, id);
+      if (group) api.setActiveGroup(group.id);
+    };
+    el.addEventListener('mousedown', onMouseDown, true);
+    return () => el.removeEventListener('mousedown', onMouseDown, true);
+  }, []);
 
   return (
-    <div className={`term-panel session-panel-${scope}`} onMouseDownCapture={focusGroupOfContent}>
+    <div className={`term-panel session-panel-${scope}`} ref={panelRef}>
       {visible && barSlot && barContent && createPortal(barContent, barSlot)}
       <div className="term-body">
         <SplitTreeView<SessionGroup>

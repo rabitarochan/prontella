@@ -88,8 +88,13 @@ export function useTerminalSessions(cwd: string) {
       // 種類を先に記録する (createAgent と同じ)。place でタイルに入った id が、一覧に
       // 載るまでの間「種類不明」になり、どのパネルにも出ない瞬間を作らないため
       recordSessionKinds([session]);
-      // Let the caller claim the session (e.g. assign it to a tile) before the
-      // reload publishes it — otherwise the layout adoption rule could grab it.
+      // Let the caller claim the session (e.g. assign it to a tile or a pane).
+      // ⚠ This is NOT guaranteed to run before the layout adoption rule sees the
+      // session: the server pushes the new session on /ws/events before it answers
+      // this request, and the push is what publishes it (see `merged`). A caller
+      // must therefore claim in a way that also holds when adoption already put
+      // the session somewhere (useTileLayout: tiles steer adoption to the same
+      // leaf beforehand; panes MOVE the session instead of adding it).
       place?.(session);
       await reload();
       await refreshDeck();
@@ -102,8 +107,7 @@ export function useTerminalSessions(cwd: string) {
     async (place?: (session: TerminalSession) => void, resume?: string) => {
       const session = await api.createAgent(cwd, resume);
       recordSessionKinds([session]);
-      // Let the caller claim the session (e.g. assign it to a tile) before the
-      // reload publishes it — otherwise the layout adoption rule could grab it.
+      // Same contract as `create` above: the claim may run after adoption.
       place?.(session);
       await reload();
       await refreshDeck();

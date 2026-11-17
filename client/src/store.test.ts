@@ -40,7 +40,7 @@ beforeEach(() => {
   reorderReposMock.mockReset();
   createGroupMock.mockReset();
   reorderGroupsMock.mockReset();
-  useDeck.setState({ repos: [], groups: [], loaded: false, selected: null, error: null });
+  useDeck.setState({ repos: [], groups: [], loaded: false, error: null });
 });
 
 describe('useDeck.refresh の in-flight 相乗り', () => {

@@ -15,6 +15,11 @@ export function sessionKind(id: string): 'pty' | 'sdk' {
   return kinds.get(id) ?? 'pty';
 }
 
+/** レジストリーが知っている種類。このページで一度も見ていない id は undefined (不明)。 */
+export function knownSessionKind(id: string): 'pty' | 'sdk' | undefined {
+  return kinds.get(id);
+}
+
 /**
  * タイルが持つセッション id を、ターミナル側 (pty) とエージェント側 (sdk) に分ける。
  *
@@ -27,7 +32,7 @@ export function sessionKind(id: string): 'pty' | 'sdk' {
  * | —     | pty / sdk   | —            | 一覧の値 |
  * | —     | 無い        | pty / sdk    | レジストリーの値 (「(終了)」タブとして残る) |
  * | false | 無い        | 無い         | pty — ページを読み込んだ直後は全 id がここに落ちる。パネルは ready まで追従しないので、復元済みのターミナルのタブを先に描くためだけに使われる |
- * | true  | 無い        | 無い         | どちらでもない — ページを閉じている間に終了したセッション。useTileLayout の pruneSessions が直後に leaf から落とす |
+ * | true  | 無い        | 無い         | どちらでもない — ページを閉じている間に終了したセッション。workspacesStore の reconcileSessions が直後に leaf から落とす |
  *
  * 最後の行を 'pty' に落とすと、終了済みの SDK セッションをターミナル側が一度取り込んでから
  * 外すことになり、ターミナルのアクティブなタブが動く。

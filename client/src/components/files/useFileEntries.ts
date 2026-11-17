@@ -12,7 +12,13 @@ import { useCallback, useRef, useState } from 'react';
 import type { OnMount } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
 import { api } from '../../api';
-import { hashText, tabKey, type OpenTabRef, type TabKind } from '../../editorState';
+import {
+  hashText,
+  MAX_DRAFT_TEXT_LENGTH,
+  tabKey,
+  type OpenTabRef,
+  type TabKind,
+} from '../../editorState';
 import { bumpGitEpoch } from '../../gitEpoch';
 import { notifyDocumentSaved } from '../../lsp/documents';
 import { useT, type StringKey } from '../../i18n';
@@ -41,6 +47,14 @@ export interface FileEntry {
 }
 
 export type MonacoEditor = Parameters<OnMount>[0];
+
+// sanitizeEditorState (editorState.ts) silently drops any draft over
+// MAX_DRAFT_TEXT_LENGTH on restore, so a draft that big is invisible to the
+// user unless flagged explicitly (flagOversizeDrafts below). Holds the StringKey
+// (not the resolved text) so translate() can resolve it at render time — this
+// constant also doubles as the sentinel value compared against, so the field
+// itself stays a StringKey end to end.
+const OVERSIZE_DRAFT_WARNING: StringKey = 'files.oversizeDraftWarning';
 
 // Preview tabs have no draft/file-content notion of their own (they render the editor
 // tab's — or disk's — content read-only), so dirtiness is an editor-only concept.
@@ -373,6 +387,58 @@ export function useFileEntries(root: string, leafId: string, init: FileEntriesIn
     setEntries((prev) => (prev[key] ? { ...prev, [key]: { ...prev[key], draft: value } } : prev));
   }, []);
 
+  // The unsaved edits to persist for `keys` (the tab keys currently open), keyed
+  // by path. Computed fresh from the live entries on every flush — not read back
+  // out of draftsRef, which only ever holds RESTORED entries not yet reconciled
+  // by loadFile:
+  //   - loaded, editable, dirty entries → the live draft text + a hash of the
+  //     disk content it was based on (baseHash). Skipped over MAX_DRAFT_TEXT_LENGTH
+  //     (sanitizeEditorState would drop it on restore anyway — symmetric by
+  //     construction, both reference the same constant).
+  //   - still-loading entries (file === null) → whatever restored draft
+  //     draftsRef still has pending, carried through as-is.
+  //   - loaded binary/tooLarge/clean entries → omitted entirely.
+  const collectDrafts = useCallback((keys: string[]): Record<string, { text: string; baseHash: string }> => {
+    const drafts: Record<string, { text: string; baseHash: string }> = {};
+    for (const key of keys) {
+      const e = entriesRef.current[key];
+      if (!e || e.kind !== 'editor') continue;
+      if (e.file === null) {
+        const pending = draftsRef.current[e.path];
+        if (pending) drafts[e.path] = pending;
+      } else if (e.file.content !== null && isDirtyEntry(e) && e.draft.length <= MAX_DRAFT_TEXT_LENGTH) {
+        drafts[e.path] = { text: e.draft, baseHash: hashText(e.file.content) };
+      }
+    }
+    return drafts;
+  }, []);
+
+  // collectDrafts silently skips oversize drafts, so tell the user instead of
+  // leaving them to discover it on the next reload: flag every entry whose
+  // unsaved edit is too big to persist, and clear the flag once it no longer is.
+  // Set/clear only ever touch OUR OVERSIZE_DRAFT_WARNING slot, and `prev` is
+  // returned as-is when nothing changes (so calling this from an effect that
+  // depends on `entries` cannot loop).
+  const flagOversizeDrafts = useCallback(() => {
+    setEntries((prev) => {
+      let changed = false;
+      const next: typeof prev = {};
+      for (const [key, e] of Object.entries(prev)) {
+        const oversize = isDirtyEntry(e) && e.draft.length > MAX_DRAFT_TEXT_LENGTH;
+        if (oversize && e.warning === '') {
+          changed = true;
+          next[key] = { ...e, warning: OVERSIZE_DRAFT_WARNING };
+        } else if (!oversize && e.warning === OVERSIZE_DRAFT_WARNING) {
+          changed = true;
+          next[key] = { ...e, warning: '' };
+        } else {
+          next[key] = e;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
   // Path/kind-keyed cleanup for entries whose LAST group reference was removed
   // (close / move-away / eviction). Callers compute the orphan set via
   // editorGroups.orphanedKeysAfter — an entry still referenced by another group
@@ -587,6 +653,8 @@ export function useFileEntries(root: string, leafId: string, init: FileEntriesIn
     applyDiskVersion,
     dismissDiskChange,
     setDraft,
+    collectDrafts,
+    flagOversizeDrafts,
     disposeKeys,
     save,
     reloadWithEncoding,

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { connectAgentEvents, useAgentEvents, waitingSessions } from './agentEvents';
 import { useT } from './i18n';
-import { useDeck, findSelection } from './store';
+import { useDeck } from './store';
 import { useSearchHotkeys } from './search/useSearchHotkeys';
 import type { FilesTabHandle } from './search/registry';
 import type { ActiveRepo } from './types';
@@ -14,11 +14,12 @@ import ScratchTermModal from './components/ScratchTermModal';
 import TerminalMonitorView from './components/TerminalMonitorView';
 import TimelineView from './components/TimelineView';
 import VncView from './components/VncView';
-import WorktreeView from './components/WorktreeView';
+import WorkspaceArea, { WorkspaceOpenDropOverlay } from './components/WorkspaceArea';
 import { useMonitorView } from './layout/monitorViewStore';
 import { useScratchTerm } from './layout/scratchTermStore';
 import { useTimelineView } from './layout/timelineViewStore';
 import { useVncView } from './layout/vncViewStore';
+import { useWorkspaces } from './layout/workspacesStore';
 import { usePageActivity, wirePageActivity } from './lib/pageActivity';
 import { createPollLoop } from './lib/pollLoop';
 import { metrics } from './metrics/core';
@@ -38,7 +39,9 @@ const POLL_UNFOCUSED_MS = 15_000;
 
 export default function App() {
   const t = useT();
-  const { repos, loaded, selected, error, refresh, setError } = useDeck();
+  const { loaded, error, refresh, setError } = useDeck();
+  // ワークスペースを画面に出しているか (false = デッキ / モニター / タイムライン / VNC)
+  const shown = useWorkspaces((s) => s.doc.shown);
   const sessions = useAgentEvents((s) => s.sessions);
   const [quickOpenTarget, setQuickOpenTarget] = useState<FilesTabHandle | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -132,26 +135,26 @@ export default function App() {
       waitingCount > 0 ? t('app.titleWaiting', { n: waitingCount }) : 'Prontella';
   }, [waitingCount, t]);
 
-  const current = findSelection(repos, selected);
-
-  // リポジトリー/worktree を選択したら VNC モードを抜ける (左ツリーの選択が常に優先)。
-  // VncView 自体は visited 維持で display:none にするだけなので RFB 接続は生存する。
+  // main 領域に出すものは 1 つ: ワークスペース / VNC / モニター / タイムライン / デッキ。
+  // ワークスペースを出したら (worktree を開いた・タブを切り替えた) VNC モードを抜ける —
+  // 左の一覧の操作が常に優先。VncView 自体は visited 維持で display:none にするだけなので
+  // RFB 接続は生存する。
   useEffect(() => {
-    if (current && vncActive) setVncActive(false);
-  }, [current, vncActive, setVncActive]);
+    if (shown && vncActive) setVncActive(false);
+  }, [shown, vncActive, setVncActive]);
 
-  // ターミナルモニターも同じ規則 (選択優先)。VNC とは排他で、両方が保存状態に
+  // ターミナルモニターも同じ規則。VNC とは排他で、両方が保存状態に
   // 残っていた場合 (通常は layout/mainMode が防ぐ) は VNC を優先しモニターを降ろす。
   useEffect(() => {
-    if (monitorActive && (current || vncActive)) setMonitorActive(false);
-  }, [current, vncActive, monitorActive, setMonitorActive]);
+    if (monitorActive && (shown || vncActive)) setMonitorActive(false);
+  }, [shown, vncActive, monitorActive, setMonitorActive]);
 
   // タイムラインビューも同じ規則。優先順位は VNC > モニター > タイムライン。
   useEffect(() => {
-    if (timelineActive && (current || vncActive || monitorActive)) setTimelineActive(false);
-  }, [current, vncActive, monitorActive, timelineActive, setTimelineActive]);
+    if (timelineActive && (shown || vncActive || monitorActive)) setTimelineActive(false);
+  }, [shown, vncActive, monitorActive, timelineActive, setTimelineActive]);
 
-  const vncVisible = loaded && vncActive && !current;
+  const vncVisible = loaded && vncActive && !shown;
 
   return (
     <div className="app">
@@ -164,8 +167,12 @@ export default function App() {
         )}
         {!loaded ? (
           <div className="placeholder">{t('common.loading')}</div>
-        ) : current ? (
-          <WorktreeView key={current.worktree.path} repo={current.repo} worktree={current.worktree} />
+        ) : shown ? (
+          // ワークスペース (タブで切り替える、worktree のタイルのグリッド)。デッキ等を
+          // 出しているあいだは外す — 並びは保存されていて、戻れば同じ並びで開き直す。
+          // 外すのは、モニターが同じターミナルへ別に接続するため (同じ端末を 2 か所で
+          // 開いたまま、大きさの取り合いをさせない)
+          <WorkspaceArea />
         ) : vncActive ? null : monitorActive ? (
           <TerminalMonitorView />
         ) : timelineActive ? (
@@ -173,10 +180,13 @@ export default function App() {
         ) : (
           <DeckView />
         )}
-        {/* VNC ビューは worktree 切替 (WorktreeView の key remount) の影響を受けない
-            main 直下の兄弟に置き、一度入ったらモードを抜けても unmount しない
+        {/* VNC ビューはワークスペースの出し入れの影響を受けない main 直下の兄弟に置き、
+            一度入ったらモードを抜けても unmount しない
             (display:none 保持が RFB 接続の生存条件)。 */}
         {vncVisited && <VncView visible={vncVisible} />}
+        {/* ワークスペースを出していないあいだの、一覧からのドラッグの落とし先
+            (出しているあいだは各タイルが落とし先になる) */}
+        {loaded && !shown && <WorkspaceOpenDropOverlay />}
       </main>
       {quickOpenTarget && (
         <QuickOpenModal target={quickOpenTarget} onClose={() => setQuickOpenTarget(null)} />

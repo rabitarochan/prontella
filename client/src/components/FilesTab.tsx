@@ -15,7 +15,6 @@ import { copyText } from '../clipboard';
 import {
   hashText,
   loadLeafEditorState,
-  MAX_DRAFT_TEXT_LENGTH,
   MAX_OPEN_FILES,
   refKey,
   saveLeafEditorState,
@@ -23,7 +22,7 @@ import {
   type LeafEditorState,
   type TabKind,
 } from '../editorState';
-import { useT, type StringKey } from '../i18n';
+import { useT } from '../i18n';
 import { isMarkdownPath } from '../markdown/paths';
 import { registerFilesTab, touchFilesTab, unregisterFilesTab } from '../search/registry';
 import { switchLspMode } from '../lsp';
@@ -70,6 +69,7 @@ import {
   type GroupNode,
 } from './files/editorGroups';
 import {
+  exportTabPayload,
   getTransferHandle,
   registerTransferHandle,
   sanitizeTransferPayload,
@@ -82,14 +82,6 @@ import { disposeModelsSoon } from './files/monacoSave';
 import { useEditorGroups } from './files/useEditorGroups';
 import { isDirtyEntry, useFileEntries, type MonacoEditor } from './files/useFileEntries';
 import { useGitGutter } from './files/useGitGutter';
-
-// sanitizeEditorState (editorState.ts) silently drops any draft over
-// MAX_DRAFT_TEXT_LENGTH on restore, so a draft that big is invisible to the
-// user unless flagged explicitly here. Holds the StringKey (not the resolved
-// text) so translate() can resolve it at render time — this constant also
-// doubles as the sentinel value compared against below, so the field itself
-// stays a StringKey end to end.
-const OVERSIZE_DRAFT_WARNING: StringKey = 'files.oversizeDraftWarning';
 
 // ウィンドウ復帰時のディスク突き合わせの最小間隔。focus と visibilitychange が
 // 続けて発火したときに 2 度走らせないためだけのもの (ポーリング間隔ではない)。
@@ -175,32 +167,14 @@ export default function FilesTab({
     for (const h of paneHandlesRef.current.values()) h.stash();
   }, []);
 
-  // drafts are computed fresh from the live entries on every flush (not read
-  // back out of draftsRef, which only ever holds RESTORED entries not yet
-  // reconciled by loadFile):
-  //   - loaded, editable, dirty entries → the live draft text + a hash of the
-  //     disk content it was based on (baseHash). Skipped over MAX_DRAFT_TEXT_LENGTH
-  //     (sanitizeEditorState would drop it on restore anyway — symmetric by
-  //     construction, both reference the same constant).
-  //   - still-loading entries (file === null) → whatever restored draft
-  //     draftsRef still has pending, carried through as-is.
-  //   - loaded binary/tooLarge/clean entries → omitted entirely.
-  const computeDrafts = useCallback((): Record<string, { text: string; baseHash: string }> => {
-    const drafts: Record<string, { text: string; baseHash: string }> = {};
-    for (const key of distinctKeys(groupsApi.stateRef.current.root)) {
-      const e = entriesApi.entriesRef.current[key];
-      if (!e || e.kind !== 'editor') continue;
-      if (e.file === null) {
-        const pending = entriesApi.draftsRef.current[e.path];
-        if (pending) drafts[e.path] = pending;
-      } else if (e.file.content !== null && isDirtyEntry(e) && e.draft.length <= MAX_DRAFT_TEXT_LENGTH) {
-        drafts[e.path] = { text: e.draft, baseHash: hashText(e.file.content) };
-      }
-    }
-    return drafts;
-    // groupsApi.stateRef / entriesApi refs are stable
+  // drafts are computed fresh from the live entries on every flush
+  // (the rules live in useFileEntries.collectDrafts).
+  const computeDrafts = useCallback(
+    () => entriesApi.collectDrafts(distinctKeys(groupsApi.stateRef.current.root)),
+    // groupsApi.stateRef / entriesApi.collectDrafts are stable
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    [],
+  );
 
   // Write the current state to localStorage under (flushRoot, flushLeafId).
   // Root/leafId are passed as arguments (not read from the closure) so callers
@@ -470,23 +444,7 @@ export default function FilesTab({
   const exportTab = useCallback(
     (key: string): TabTransferPayload | null => {
       const e = entriesApi.entriesRef.current[key];
-      if (!e) return null;
-      if (e.kind === 'preview') return { kind: 'preview', path: e.path };
-      if (e.file === null) {
-        // 未ロード: 復元待ち draft をそのまま運ぶ (落とさない — loadFile 前の
-        // 復元 draft は draftsRef にしか無い)
-        const pending = entriesApi.draftsRef.current[e.path];
-        return { kind: 'editor', path: e.path, draft: pending ? { ...pending } : undefined };
-      }
-      if (e.file.content !== null && isDirtyEntry(e)) {
-        if (e.draft.length > MAX_DRAFT_TEXT_LENGTH) return null;
-        return {
-          kind: 'editor',
-          path: e.path,
-          draft: { text: e.draft, baseHash: hashText(e.file.content) },
-        };
-      }
-      return { kind: 'editor', path: e.path };
+      return exportTabPayload(e, e ? entriesApi.draftsRef.current[e.path] : undefined);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -809,8 +767,8 @@ export default function FilesTab({
     if (!rootEffectRanRef.current) {
       rootEffectRanRef.current = true;
     } else {
-      // root actually changed (defensive — WorktreeView normally remounts
-      // this component via `key` on worktree switch, so this branch isn't
+      // root actually changed (defensive — a tile keeps its worktree for life and
+      // this component is keyed by the tile, so this branch isn't
       // reached in practice).
       setSide('tree');
       pendingRevealRef.current = null;
@@ -857,25 +815,8 @@ export default function FilesTab({
 
     // Same-effect, same trigger: flush() silently skips oversize drafts, so
     // tell the user right here instead of leaving them to discover it on the
-    // next reload. Set/clear only ever touch OUR OVERSIZE_DRAFT_WARNING slot,
-    // and `prev` is returned as-is when nothing changes (no re-trigger loop).
-    entriesApi.setEntries((prev) => {
-      let changed = false;
-      const next: typeof prev = {};
-      for (const [key, e] of Object.entries(prev)) {
-        const oversize = isDirtyEntry(e) && e.draft.length > MAX_DRAFT_TEXT_LENGTH;
-        if (oversize && e.warning === '') {
-          changed = true;
-          next[key] = { ...e, warning: OVERSIZE_DRAFT_WARNING };
-        } else if (!oversize && e.warning === OVERSIZE_DRAFT_WARNING) {
-          changed = true;
-          next[key] = { ...e, warning: '' };
-        } else {
-          next[key] = e;
-        }
-      }
-      return changed ? next : prev;
-    });
+    // next reload (no re-trigger loop — see useFileEntries.flagOversizeDrafts).
+    entriesApi.flagOversizeDrafts();
 
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps

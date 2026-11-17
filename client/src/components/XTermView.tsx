@@ -65,6 +65,19 @@ const RESIZE_SEND_MS = 80;
 /** 非表示中に保留する出力の上限。超えたら隠れたまま書き出す (表示時の一括処理を有界にする)。 */
 const DEFER_MAX_BYTES = 1024 * 1024;
 
+/**
+ * `self` と同じタイル (.tile-host) の中の、ほかの見えている入力欄にフォーカスがあるか。
+ * タイルの外 (コマンドパレットや別のタイル) にあるフォーカスは数えない — そちらは今までどおり。
+ */
+function typingElsewhereInTile(self: HTMLElement): boolean {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || active === self || active.offsetParent === null) return false;
+  if (!active.matches('input, textarea, [contenteditable]:not([contenteditable="false"]), .native-edit-context')) {
+    return false;
+  }
+  return self.closest('.tile-host')?.contains(active) ?? false;
+}
+
 export default function XTermView({
   id,
   claudeMode,
@@ -110,6 +123,11 @@ export default function XTermView({
   const claimRef = useRef<(() => void) | null>(null);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
+  // 見えるようになった瞬間の値だけを使う (下の effect)。依存に入れると、autoFocus が
+  // 真になっただけで — 別のタイルをクリックしてフォーカスが移っただけで — 見えている
+  // ターミナル全部が focus() を呼び、いまクリックしたエディターから入力を奪う。
+  const autoFocusRef = useRef(autoFocus);
+  autoFocusRef.current = autoFocus;
   // 非表示中に保留した出力を書き出す入口 (mount effect が差す)。
   const flushDeferredRef = useRef<(() => void) | null>(null);
 
@@ -415,8 +433,19 @@ export default function XTermView({
     if (!visible) return;
     // 表示に戻った: 非表示中に保留した出力を書き出す (ResizeObserver の refit より先)
     flushDeferredRef.current?.();
-    if (autoFocus) containerRef.current?.querySelector('textarea')?.focus();
-  }, [visible, autoFocus]);
+    // preventScroll は必須。xterm の入力用 textarea はカーソルの位置に絶対配置されていて、
+    // 隠れている間に枠が狭くなると (タイルを分割した / 狭いペインへ移した)、格子を
+    // 計算し直すまで**古い幅のときの位置**に残る。そこへ素の focus() を呼ぶと、ブラウザーが
+    // textarea を見せようとして .xterm-container を横スクロールし、画面全体が左へずれた
+    // まま残る (2026-11-17 実測: scrollLeft 108〜247、Enter を打つまで直らない)。
+    // xterm 自身の term.focus() も preventScroll 付きで呼んでいる。
+    const input = containerRef.current?.querySelector('textarea');
+    // 同じタイルのほかの入力欄で打っている最中なら、取らない。タイルにはビューのほかに
+    // 右 / 下のペインがあり、ワークスペースを切り替えて戻ると、そこのターミナルが全部
+    // 同時に「見えるようになった」になる — 取り合うと、エディターへ返したフォーカスを
+    // ペインのターミナルが持っていき、エディターで打っていた続きがシェルへ入る (実測 6/9)
+    if (input && autoFocusRef.current && !typingElsewhereInTile(input)) input.focus({ preventScroll: true });
+  }, [visible]);
 
   // ページがアクティブになったとき / 表示に戻ったときに自分の寸法を取り返す
   // (枠が可視のときだけ。枠が 0 の間は主張しても意味がない)。

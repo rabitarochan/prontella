@@ -23,6 +23,7 @@ export const FILES_STRINGS = {
     en: 'Discard edits and load latest',
   },
   'files.keepEditing': { ja: '編集を継続', en: 'Keep editing' },
+  'files.saveCommand': { ja: 'ファイルを保存', en: 'Save file' },
   'files.discardChangesTitle': { ja: '変更を破棄', en: 'Discard changes' },
   'files.discardChangesMessage': {
     ja: '{name} の変更を破棄して閉じますか?',
@@ -179,6 +180,33 @@ export const FILES_STRINGS = {
     en: 'Even out the terminal groups',
   },
 
+  // ---- 右ペイン / 下ペイン (SidePane / PaneFrame) ----
+  'pane.openRight': { ja: '右ペインを開く', en: 'Open right pane' },
+  'pane.closeRight': { ja: '右ペインを閉じる (タブは残ります)', en: 'Close right pane (tabs are kept)' },
+  'pane.openBottom': { ja: '下ペインを開く', en: 'Open bottom pane' },
+  'pane.closeBottom': { ja: '下ペインを閉じる (タブは残ります)', en: 'Close bottom pane (tabs are kept)' },
+  'pane.tabCount': { ja: '{n} 枚のタブ', en: '{n} tab(s)' },
+  'pane.hideTooltip': { ja: 'ペインを閉じる (タブは残ります)', en: 'Close pane (tabs are kept)' },
+  'pane.empty': {
+    ja: 'タブをここへドラッグするか、新しく開きます',
+    en: 'Drag a tab here, or open a new one',
+  },
+  'pane.newTabTooltip': { ja: '新しいタブ', en: 'New tab' },
+  'pane.menuShell': { ja: 'シェル', en: 'Shell' },
+  'pane.menuClaude': { ja: 'Claude Code を起動', en: 'Launch Claude Code' },
+  'pane.menuAgent': { ja: 'エージェント', en: 'Agent' },
+  'pane.newAgentButton': { ja: '＋ エージェント', en: '+ Agent' },
+  'pane.resizeTooltip': {
+    ja: 'ドラッグでサイズを変更 (ダブルクリックで既定に戻す)',
+    en: 'Drag to resize (double-click to reset)',
+  },
+  'pane.tooManyFiles': {
+    ja: 'ペインに置けるファイルは {n} 枚までです',
+    en: 'A pane can hold up to {n} files',
+  },
+  'pane.splitTooltip': { ja: 'アクティブなタブを右隣へ分割', en: 'Split the active tab to the right' },
+  'pane.equalizeTooltip': { ja: 'タブグループを均等割り', en: 'Even out the tab groups' },
+
   // ---- Claude 使用量 (ターミナルタイルのヘッダー) ----
   'usage.loading': { ja: '使用量を取得中…', en: 'Loading usage…' },
   'usage.fiveHour': { ja: '5h', en: '5h' },
@@ -301,7 +329,7 @@ export const FILES_STRINGS = {
     en: 'Even out the session groups',
   },
 
-  // ---- タイル (TilePane / TileGrid / useTileLayout) ----
+  // ---- タイル (TilePane / TileGrid / useWorkspaceTiles) ----
   'tile.viewFiles': { ja: 'ファイル', en: 'Files' },
   'tile.viewGit': { ja: 'Git', en: 'Git' },
   'tile.viewTerm': { ja: 'ターミナル', en: 'Terminal' },
@@ -348,8 +376,10 @@ export const FILES_STRINGS = {
   'tile.minimizeTooltip': { ja: '最小化 (ヘッダーだけ残す)', en: 'Minimize (header only)' },
   'tile.maximizeTooltip': { ja: '最大化 (他のパネルを畳む)', en: 'Maximize (fold the other panels)' },
   'tile.restoreTooltip': { ja: '元のサイズに戻す', en: 'Restore' },
-  'tile.empty': { ja: 'タイルがありません', en: 'No tiles' },
-  'tile.resetLayout': { ja: 'レイアウト初期化', en: 'Reset layout' },
+  'tile.missingWorktree': {
+    ja: 'この worktree は一覧に見つかりません (削除された可能性があります)。タイルは × で閉じられます。',
+    en: 'This worktree is not in the list (it may have been removed). Close the tile with ×.',
+  },
   'tile.closeSessionsConfirm': {
     ja: 'このタイルを閉じますか? (ターミナル {n} 件を終了します)',
     en: 'Close this tile? ({n} terminal session(s) will be closed.)',

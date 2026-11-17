@@ -851,6 +851,10 @@ textarea:focus {
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
+  /* 先頭 / 末尾のタブの外側に出る落とし先の線が、スクロールの枠で切れないように、内側に
+     3px の余白を持つ。同じぶん外へ広げて、タブの位置は変えない */
+  padding: 0 3px;
+  margin: 0 -3px;
 }
 .ws-tabs::-webkit-scrollbar {
   display: none;
@@ -858,6 +862,7 @@ textarea:focus {
 /* 名前は左、× は右端。最小幅を持たせて、名前が 1 文字でもタブの真ん中が × にならない
    ようにする (既定の名前は「1」「2」…。幅が成り行きだと、中央を押したつもりで閉じる) */
 .ws-tab {
+  position: relative; /* 並べ替えの落とし先の線 (::before / ::after) の基準 */
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
@@ -887,16 +892,29 @@ textarea:focus {
   background: color-mix(in srgb, var(--primary) 14%, transparent);
   color: var(--fg);
 }
-/* 並べ替えのドラッグ: 動かしているタブは薄く、落とし先には入る側の縁に線を出す。
-   線は内側の影で描く — 幅を持たせるとタブが動き、ドラッグ中に落とし先がずれる */
+/* 並べ替えのドラッグ: 動かしているタブは薄く、落とし先には入る側に縦線を出す。
+   線はタブとタブの間 (4px の隙間の中央) に、まっすぐ引く。タブの縁 (影や罫線) で描くと
+   角丸に沿って曲がる。場所を取らない絶対配置なので、出してもタブは動かない
+   (動くと、ドラッグ中に落とし先がずれる) */
 .ws-tab.dragging {
   opacity: 0.45;
 }
-.ws-tab.drop-before {
-  box-shadow: inset 2px 0 0 var(--primary);
+.ws-tab.drop-before::before,
+.ws-tab.drop-after::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--primary);
+  pointer-events: none;
 }
-.ws-tab.drop-after {
-  box-shadow: inset -2px 0 0 var(--primary);
+.ws-tab.drop-before::before {
+  left: -3px;
+}
+.ws-tab.drop-after::after {
+  right: -3px;
 }
 .ws-tab-name {
   max-width: 180px;

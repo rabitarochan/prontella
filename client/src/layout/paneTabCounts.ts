@@ -8,7 +8,7 @@ import { create } from 'zustand';
  * レイアウト (leaf.panes) から数えないのは、ファイルタブの持ち主がレイアウトではなく
  * ペインのファイル状態 (usePaneFiles) だから。両者は React の木では兄弟 (タイルの chrome と
  * 安定ホストの中身) なので、tileBarSlots と同じくストア経由で受け渡す。
- * キーはペインの id (全 worktree を通して一意) なので、worktree 画面を並べても混ざらない。
+ * キーはペインの id (全ワークスペースを通して一意) なので、別々の worktree のタイルが並んでも混ざらない。
  */
 interface PaneTabCountsState {
   counts: Record<string, number>;

@@ -58,7 +58,7 @@ import type { TabStripItem } from './TabStrip';
  *          └ グループごとのタブ列 (TabStrip) + 本文
  *
  * 所有権は持ち主側にある。ここは ownedIds を syncSessions で片方向に取り込む
- * だけで、タブを作る / 閉じる / よそから引き取るのは呼び出し側 (useTileLayout の
+ * だけで、タブを作る / 閉じる / よそから引き取るのは呼び出し側 (useWorkspaceTiles の
  * アクション等)。よそのパネルのタブを落とされたときも、ここは「落とされた場所」を
  * 覚えて `onForeignDrop` へ頼むだけで、タブは ownedIds として戻ってくる。
  *
@@ -221,8 +221,8 @@ export default function SessionTabsPanel({
   const slot = sessionGroupsSlot(leafId, scope === 'term' ? undefined : scope);
 
   // Restored exactly once at mount (lazy initializer). Root changes after
-  // mount are handled by the root effect below (WorktreeView normally
-  // remounts this component via `key`, so that branch is defensive).
+  // mount are handled by the root effect below (a tile keeps its worktree
+  // for life, so that branch is defensive).
   const [initialState] = useState(() => loadSessionGroupsState(root, slot) ?? defaultState?.() ?? null);
   const groupsApi = useTabGroups<string>(initialState);
   const { root: groupRoot, activeGroupId } = groupsApi;

@@ -10,7 +10,7 @@ export const metrics = new Registry({
 });
 
 let tileCount = 0;
-/** useTileLayout から現在のタイル (leaf) 数を通知する。サンプラーはこれを読むだけ。 */
+/** WorkspaceArea から現在のタイル (leaf) 数を通知する。サンプラーはこれを読むだけ。 */
 export function reportTileCount(n: number): void {
   tileCount = n;
 }

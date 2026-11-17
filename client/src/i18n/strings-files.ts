@@ -329,7 +329,7 @@ export const FILES_STRINGS = {
     en: 'Even out the session groups',
   },
 
-  // ---- タイル (TilePane / TileGrid / useTileLayout) ----
+  // ---- タイル (TilePane / TileGrid / useWorkspaceTiles) ----
   'tile.viewFiles': { ja: 'ファイル', en: 'Files' },
   'tile.viewGit': { ja: 'Git', en: 'Git' },
   'tile.viewTerm': { ja: 'ターミナル', en: 'Terminal' },

@@ -43,7 +43,7 @@ export type PaneSessionView = 'term' | 'chat' | 'cli';
  * | 不明                | なし     | null — まだ決められない。中身は描かずタブだけ出す |
  *
  * 最後の行は、ページを読み込んだ直後 (一覧が届く前) の全セッションと、ページを閉じて
- * いる間に終了したセッション。前者は一覧が届けば決まり、後者は useTileLayout の
+ * いる間に終了したセッション。前者は一覧が届けば決まり、後者は workspacesStore の
  * pruneSessions がペインから落とす。'term' に倒すと、エージェントのセッションへ
  * ターミナルとして繋ぎに行ってしまう (sessionKinds.partitionSessions と同じ理由)。
  */

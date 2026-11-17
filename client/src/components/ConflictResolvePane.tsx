@@ -246,8 +246,8 @@ export default function ConflictResolvePane({
   // 安定、他 leaf とは衝突しない) を名前空間に使う。判別子 `-conflict` は第 1 セグメント側
   // (ユーザーのパスが届かない位置) に付ける: `${leafId}/conflict/${path}` 形式だと、リポジトリーに
   // 実在する `conflict/...` パスを FilesTab (`${leafId}/${path}`) で開いたとき URI が完全一致し、
-  // モデルを取り合って別ファイルの内容を保存し得る。leafId は 8 桁 hex 固定 (tileTree.newId) で
-  // `-` を含まないため `<hex8>-conflict` はどの leafId とも一致しない。これで Map の増加は
+  // モデルを取り合って別ファイルの内容を保存し得る。leafId は hex だけ (splitTree.newId) で
+  // `-` を含まないため `<hex>-conflict` はどの leafId とも一致しない。これで Map の増加は
   // 「leaf 数 × これまで開いた競合ファイル数」で頭打ちになる。
   const modelPath = `${leafId}-conflict/${path}`;
 

@@ -1004,13 +1004,16 @@ textarea:focus {
   min-height: 0;
 }
 /* 保存したサイズが今のタイルに収まらなくても、ビューとハンドル (7px) を残す。
-   ビューに残す量は PaneFrame.tsx の CENTER_MIN と、下限は tileTree.ts の PANE_MIN_SIZE と揃える */
+   ビューに残す量は PaneFrame.tsx の CENTER_MIN と、下限は tileTree.ts の PANE_MIN_SIZE と揃える。
+   下限は「120px、ただしタイルの 45% まで」: min は max に勝つので、固定の 120px だと
+   小さいタイルでペインがビューを押し潰す (幅 200px のタイルで右ペインを開くとビューが
+   32px になり、本体のタブが押せなくなった)。45% なら、どんなに小さくてもビューが半分強残る */
 .side-pane-frame-right {
-  min-width: 120px;
+  min-width: min(120px, 45%);
   max-width: calc(100% - 167px);
 }
 .side-pane-frame-bottom {
-  min-height: 120px;
+  min-height: min(120px, 45%);
   max-height: calc(100% - 107px);
 }
 .side-pane {

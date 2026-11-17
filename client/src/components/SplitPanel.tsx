@@ -26,7 +26,7 @@ import { Panel } from 'react-resizable-panels';
  * for the rendered sizes.
  */
 /**
- * ライブラリーへ渡す Panel id。アプリ側の id (`newId()` の 8 桁 hex 等) に接頭辞を
+ * ライブラリーへ渡す Panel id。アプリ側の id (`newId()` の hex 等) に接頭辞を
  * 付けて **数値文字列になり得ない** 形にする。react-resizable-panels は layout を
  * `{ [panelId]: pct }` で持ち、ドラッグ計算で `Object.values(layout)` を panels 配列の
  * 添字と突き合わせる。JS のオブジェクトは `"57412659"` のような正準整数キーを
@@ -40,14 +40,11 @@ export default function SplitPanel({
   id,
   initialSize,
   fixedPx,
-  minSize = '120px',
   className,
   style,
   children,
 }: {
   id: string;
-  /** ドラッグで縮められる下限 (既定 120px)。中身が大きい区画 (worktree 画面) は広めに取る。 */
-  minSize?: string;
   /** 省略すると Panel は defaultSize 無しになり、**残りを兄弟と等分**で受け取る
    *  (react-resizable-panels の既定レイアウト計算)。畳まれた兄弟がいる Group で
    *  展開中のペインに使う — px と % を兄弟で混ぜずに合計 100% を保てる。 */
@@ -67,7 +64,7 @@ export default function SplitPanel({
     <Panel
       id={panelId(id)}
       defaultSize={fixed ?? frozen.initialSize}
-      minSize={fixed ?? minSize}
+      minSize={fixed ?? '120px'}
       maxSize={fixed ?? undefined}
       className={className}
       style={{ overflow: 'hidden', ...style }}

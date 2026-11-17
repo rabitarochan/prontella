@@ -24,7 +24,7 @@ export function resolveAgentStatus(
   worktree: { path: string; agent: { status: AgentStatus } },
 ): AgentStatus {
   // snapshot 未受信 (未接続・切断中) はポーリング由来の値へフォールバックする。
-  // useTerminalSessions.ts が /ws/events の死亡時に API を保険に使うのと同じ方針。
+  // layout/allSessions.ts が /ws/events の死亡時に API を保険に使うのと同じ方針。
   if (!loaded) return worktree.agent.status;
   const key = normPath(worktree.path);
   const matched = Object.values(sessions).filter((s) => normPath(s.cwd) === key);

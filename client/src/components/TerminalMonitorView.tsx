@@ -66,7 +66,7 @@ export default function TerminalMonitorView() {
   // 新規作成は「+」を押したグループのアクティブなセッションと同じ worktree で
   // (空グループの案内ボタンなら、直前にフォーカスしていたセッション → 先頭のセッション)。
   // 作られたセッションはどのタイルにも所有されないが、その worktree を開いたときに
-  // useTileLayout の adoptSessions が拾う。
+  // workspacesStore の reconcileSessions が拾う。
   const create = useCallback(
     async (run: string | undefined, ctx: { activeSessionId: string | null }) => {
       const base =

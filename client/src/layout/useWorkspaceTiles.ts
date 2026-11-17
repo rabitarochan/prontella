@@ -42,7 +42,7 @@ import {
   updateWorkspace,
   type WorkspacesDoc,
 } from './workspaces';
-import { applyDoc, dropWorktreeTile, getDoc, useWorkspaces } from './workspacesStore';
+import { adoptPending, applyDoc, dropWorktreeTile, getDoc, useWorkspaces } from './workspacesStore';
 
 export function useWorkspaceTiles(workspaceId: string, sessions: TerminalSession[] | null): TileActions {
   const t = useT();
@@ -146,10 +146,15 @@ export function useWorkspaceTiles(workspaceId: string, sessions: TerminalSession
         applyDoc((doc) => closeLeaf(doc, workspaceId, leafId));
       },
 
-      setView: (leafId, view) =>
+      setView: (leafId, view) => {
         applyDoc((doc) =>
           focusOf(leafId)(treeOf((r) => updateLeaf(r, leafId, (l) => (l.view === view ? l : { ...l, view })))(doc)),
-        ),
+        );
+        // エージェントのビューにしたタイルは、その worktree の「どのタイルにも入れずに
+        // 待たせていたエージェントのセッション」の受け皿になる。切り替えた瞬間に入れる
+        // (入れないと、セッション一覧が次に変わるまでタブが出ない)
+        adoptPending();
+      },
 
       setActiveSession: (leafId, sessionId) =>
         applyDoc(

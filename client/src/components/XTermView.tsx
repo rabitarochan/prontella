@@ -111,7 +111,7 @@ export default function XTermView({
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   // 見えるようになった瞬間の値だけを使う (下の effect)。依存に入れると、autoFocus が
-  // 真になっただけで — worktree 画面をクリックしてフォーカスが移っただけで — 見えている
+  // 真になっただけで — 別のタイルをクリックしてフォーカスが移っただけで — 見えている
   // ターミナル全部が focus() を呼び、いまクリックしたエディターから入力を奪う。
   const autoFocusRef = useRef(autoFocus);
   autoFocusRef.current = autoFocus;

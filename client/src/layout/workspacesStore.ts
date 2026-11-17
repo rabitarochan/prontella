@@ -12,7 +12,16 @@ import type { TerminalSession } from '../types';
 import type { DropZone } from './dropZones';
 import { foldLegacyLayout } from './legacyLayout';
 import { knownSessionKind } from './sessionKinds';
-import { leaves, PANE_SIDES, sanitize, type LeafNode, type TileNode, type TileOwner } from './tileTree';
+import { newId } from './splitTree';
+import {
+  DEFAULT_TILE_VIEW,
+  leaves,
+  PANE_SIDES,
+  sanitize,
+  type LeafNode,
+  type TileNode,
+  type TileOwner,
+} from './tileTree';
 import {
   activateWorkspace,
   activeWorkspace,
@@ -80,11 +89,18 @@ function readLegacySubtree(
   seenIds: Set<string>,
   seenSessions: Set<string>,
 ): TileNode | null {
-  const layout = sanitize(readJson(TILE_LAYOUT_STORAGE_PREFIX + owner.root), {
-    fallback: owner,
-    seenIds,
-    seenSessions,
-  });
+  let raw = readJson(TILE_LAYOUT_STORAGE_PREFIX + owner.root);
+  // タイルを全部閉じて、worktree に 1 組だったペインだけを残した形 (試作版の一時期に
+  // あり得た: root が null で panes がある)。ペインの持ち主になるタイルを 1 枚立てる —
+  // 立てないとペインが捨てられ、そこに置いたファイルタブと未保存の編集が、持ち主の id を
+  // 失って確認なしに消える。立てておけば sanitize がそのタイルのペインとして引き継ぐ
+  if (typeof raw === 'object' && raw !== null) {
+    const v = raw as { root?: unknown; panes?: unknown };
+    if (v.root === null && typeof v.panes === 'object' && v.panes !== null) {
+      raw = { ...v, root: { type: 'leaf', id: newId(), view: DEFAULT_TILE_VIEW, sessions: [], activeSession: null } };
+    }
+  }
+  const layout = sanitize(raw, { fallback: owner, seenIds, seenSessions });
   if (!layout?.root) return null;
   const sliceIds = leaves(layout.root).flatMap((l) => [l.id, ...PANE_SIDES.map((side) => l.panes[side].id)]);
   const withTabs = sliceIdsWithOpenTabs(owner.root, sliceIds);
@@ -233,8 +249,13 @@ export function reconcileSessions(sessions: TerminalSession[]): void {
   });
 }
 
-/** タイルが増えた直後に、行き場の無かったセッションを入れる (次の一覧の更新を待たない)。 */
-function adoptPending(): void {
+/**
+ * 行き場の無かったセッションを、いまのタイルへ入れ直す (次の一覧の更新を待たない)。
+ * 受け皿が増えたときに呼ぶ: タイルが増えた / ワークスペースを閉じて持ち主がいなくなった /
+ * タイルをエージェントのビューにした (エージェントのセッションは、そのビューのタイルに
+ * しか入らない)。
+ */
+export function adoptPending(): void {
   const sessions = lastSessions;
   if (sessions) applyDoc((doc) => adoptAll(doc, located(doc, sessions)));
 }

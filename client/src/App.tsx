@@ -180,7 +180,7 @@ export default function App() {
         ) : (
           <DeckView />
         )}
-        {/* VNC ビューは worktree 画面の出し入れの影響を受けない main 直下の兄弟に置き、
+        {/* VNC ビューはワークスペースの出し入れの影響を受けない main 直下の兄弟に置き、
             一度入ったらモードを抜けても unmount しない
             (display:none 保持が RFB 接続の生存条件)。 */}
         {vncVisited && <VncView visible={vncVisible} />}

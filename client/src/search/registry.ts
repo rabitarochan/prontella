@@ -42,7 +42,7 @@ export function touchFilesTab(id: string): void {
 /**
  * Most recently touched visible FilesTab, else the first visible one.
  *
- * `root` を渡すと、その worktree の FilesTab に限る。worktree 画面は並べて開けるので、
+ * `root` を渡すと、その worktree の FilesTab に限る。別々の worktree のタイルが並ぶので、
  * 呼び出し側は「いまフォーカスのある worktree」を渡す — 渡さないと、Git パネルや
  * チャットにいるときの Ctrl+P が、最後にファイルを触った別の worktree で開く。
  */

@@ -1,6 +1,6 @@
 // Per-worktree editor UI state (editor-group tree, open tabs, active tab, Monaco
 // view states, dirty drafts) persisted to localStorage, keyed by tile leaf id.
-// Sibling of layout/useTileLayout.ts's WorktreeLayout persistence but a separate
+// Sibling of the tile layout persistence (layout/workspacesStore.ts) but a separate
 // document, since which files are open is a property of a leaf's editor, not of
 // the tile tree shape.
 //

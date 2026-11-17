@@ -166,7 +166,13 @@ describe('openWorktree (一覧のクリック)', () => {
     expect(sizesOf(activeWorkspace(doc).root)).toEqual([25, 25, 25, 25]);
 
     // 縦に 70/30 で積んだ上のタイルの隣へ足す → 上の行だけが 50/50 になり、縦の 70/30 は残る
-    const stacked: TileNode = { ...split('column', leaf('a1', A), leaf('b1', B)), sizes: [70, 30] };
+    const stacked: TileNode = {
+      type: 'split',
+      id: 'stacked',
+      dir: 'column',
+      sizes: [70, 30],
+      children: [leaf('a1', A), leaf('b1', B)],
+    };
     const base = emptyDoc();
     const withTree = focusLeaf(setShown(updateTree(base, base.activeId, () => stacked), true), base.activeId, 'a1');
     const root = activeWorkspace(openWorktree(withTree, C)).root;

@@ -145,8 +145,8 @@ export interface PaneFiles {
 }
 
 export function usePaneFiles(root: string, paneId: string): PaneFiles {
-  // Restored exactly once at mount (lazy initializer). WorktreeView は worktree ごとに
-  // key を付けてマウントされるので、root がマウント中に変わることは無い。
+  // Restored exactly once at mount (lazy initializer). タイルは作られたときの worktree を
+  // 持ち続けるので、root がマウント中に変わることは無い。
   const [initial] = useState(() => {
     const state = loadLeafEditorState(root, paneId);
     return {

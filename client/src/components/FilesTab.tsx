@@ -767,8 +767,8 @@ export default function FilesTab({
     if (!rootEffectRanRef.current) {
       rootEffectRanRef.current = true;
     } else {
-      // root actually changed (defensive — WorktreeView normally remounts
-      // this component via `key` on worktree switch, so this branch isn't
+      // root actually changed (defensive — a tile keeps its worktree for life and
+      // this component is keyed by the tile, so this branch isn't
       // reached in practice).
       setSide('tree');
       pendingRevealRef.current = null;

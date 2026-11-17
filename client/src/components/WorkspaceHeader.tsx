@@ -8,6 +8,7 @@ import { equalize, leaves, paneSessionIds } from '../layout/tileTree';
 import {
   activeWorkspace,
   focusedOwner,
+  moveWorkspace,
   renameWorkspace,
   updateTree,
   type Workspace,
@@ -62,6 +63,16 @@ export default function WorkspaceHeader({ sessions }: { sessions: TerminalSessio
     tabsRef.current?.querySelector('.ws-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [doc.activeId, doc.workspaces.length]);
 
+  // タブのドラッグ (並べ替え)。`over` は落とし先のタブと、その前 / 後ろのどちらへ入るか。
+  // このヘッダーの中で始まって終わるので、ストアは持たない。ほかのドラッグ (一覧の
+  // worktree・タイル・ファイルのタブ) がタブの上を通っても、`drag` が無いので受けない
+  const [drag, setDrag] = useState<{ id: string; over: string | null; before: boolean } | null>(null);
+  /** ポインターがタブの左半分にあれば「前へ」。 */
+  const isBefore = (e: React.DragEvent<HTMLElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return e.clientX < rect.left + rect.width / 2;
+  };
+
   const commitRename = () => {
     if (!editing) return;
     const { id, value } = editing;
@@ -89,19 +100,55 @@ export default function WorkspaceHeader({ sessions }: { sessions: TerminalSessio
       {/* 「+」はタブ列 (横にスクロールする) の外に置く。中に入れると、タブがはみ出した
           とたんに押せなくなる */}
       <div className="ws-tabs-wrap">
-        <div className="ws-tabs" role="tablist" ref={tabsRef}>
+        <div
+          className="ws-tabs"
+          role="tablist"
+          ref={tabsRef}
+          onDragLeave={(e) => {
+            // タブ列の外へ出たら、落とし先の印を消す (タブからタブへ移るあいだは消さない)
+            if (drag?.over && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setDrag({ ...drag, over: null });
+            }
+          }}
+        >
           {doc.workspaces.map((ws) => {
             const isActive = ws.id === doc.activeId;
             const attention = isActive ? null : attentionOf(ws, live);
             const isEditing = editing?.id === ws.id;
+            const dropMark =
+              drag && drag.over === ws.id && drag.id !== ws.id ? (drag.before ? 'drop-before' : 'drop-after') : '';
             return (
               <div
                 key={ws.id}
-                className={`ws-tab ${isActive ? 'active' : ''}`}
+                className={`ws-tab ${isActive ? 'active' : ''} ${drag?.id === ws.id ? 'dragging' : ''} ${dropMark}`}
                 role="tab"
                 aria-selected={isActive}
                 tabIndex={0}
                 title={isEditing ? undefined : `${ws.name} — ${t('workspace.tabHint')}`}
+                // ドラッグで左右に並べ替える (名前の変更中は、文字の選択を優先する)
+                draggable={!isEditing && doc.workspaces.length > 1}
+                onDragStart={(e) => {
+                  // dragover 中は getData が読めないので値は使わないが、Firefox はデータが
+                  // 無いとドラッグ自体を始めない
+                  e.dataTransfer.setData('text/plain', ws.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  setDrag({ id: ws.id, over: null, before: false });
+                }}
+                onDragOver={(e) => {
+                  if (!drag) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  const before = isBefore(e);
+                  if (drag.over !== ws.id || drag.before !== before) setDrag({ ...drag, over: ws.id, before });
+                }}
+                onDrop={(e) => {
+                  if (!drag) return;
+                  e.preventDefault();
+                  const before = isBefore(e);
+                  applyDoc((d) => moveWorkspace(d, drag.id, ws.id, before));
+                  setDrag(null);
+                }}
+                onDragEnd={() => setDrag(null)}
                 onClick={() => switchWorkspace(ws.id)}
                 onDoubleClick={() => setEditing({ id: ws.id, value: ws.name })}
                 onKeyDown={(e) => {

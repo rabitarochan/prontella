@@ -189,8 +189,8 @@ const CORE_STRINGS = {
     en: 'Close "{name}"? Its tiles leave the screen, but terminals and agents keep running and open files and unsaved edits are kept. Opening the same worktree brings its tiles back.',
   },
   'workspace.tabHint': {
-    ja: 'クリックで切り替え / ダブルクリックで名前を変更',
-    en: 'Click to switch, double-click to rename',
+    ja: 'クリックで切り替え / ダブルクリックで名前を変更 / ドラッグで並べ替え',
+    en: 'Click to switch, double-click to rename, drag to reorder',
   },
   'workspace.dropToOpen': { ja: 'ここに落として開く', en: 'Drop here to open' },
   'workspace.rowHint': {

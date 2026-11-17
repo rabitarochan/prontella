@@ -17,6 +17,7 @@ import {
   focusedOwner,
   focusLeaf,
   migrateLegacy,
+  moveWorkspace,
   openWorktree,
   ownedSessionIds,
   pruneAll,
@@ -145,6 +146,32 @@ describe('ワークスペースの出し入れ', () => {
     expect(view(out)).toMatchObject({ tabs: ['*1:∅', '2:∅'], shown: true });
     // 既にそこを表示中なら同じ参照
     expect(activateWorkspace(out, out.activeId)).toBe(out);
+  });
+});
+
+describe('moveWorkspace (タブの並べ替え)', () => {
+  /** 1 / 2 / 3 の 3 つ (1 に a が開いている。表示中は 3)。 */
+  const three = () => addWorkspace(addWorkspace(opened(A)));
+  const id = (doc: WorkspacesDoc, name: string) => doc.workspaces.find((w) => w.name === name)!.id;
+  const names = (doc: WorkspacesDoc) => doc.workspaces.map((w) => w.name).join(' ');
+
+  it('落とし先のタブの前 / 後ろへ動かす。表示中のワークスペースも中身も変わらない', () => {
+    const doc = three();
+    const toFront = moveWorkspace(doc, id(doc, '3'), id(doc, '1'), true);
+    expect(view(toFront).tabs).toEqual(['*3:∅', '1:a', '2:∅']);
+    expect(names(moveWorkspace(doc, id(doc, '1'), id(doc, '3'), false))).toBe('2 3 1');
+    expect(names(moveWorkspace(doc, id(doc, '1'), id(doc, '3'), true))).toBe('2 1 3');
+    expect(names(moveWorkspace(doc, id(doc, '3'), id(doc, '1'), false))).toBe('1 3 2');
+    expectValid(toFront);
+  });
+
+  it('並びが変わらない動かし方 (自分の上・隣のタブの手前側) と、知らない id は何もしない', () => {
+    const doc = three();
+    expect(moveWorkspace(doc, id(doc, '2'), id(doc, '2'), true)).toBe(doc);
+    expect(moveWorkspace(doc, id(doc, '2'), id(doc, '3'), true)).toBe(doc); // 3 の前 = いまの場所
+    expect(moveWorkspace(doc, id(doc, '2'), id(doc, '1'), false)).toBe(doc); // 1 の後ろ = いまの場所
+    expect(moveWorkspace(doc, 'nope', id(doc, '1'), true)).toBe(doc);
+    expect(moveWorkspace(doc, id(doc, '1'), 'nope', true)).toBe(doc);
   });
 });
 

@@ -178,6 +178,24 @@ export function renameWorkspace(doc: WorkspacesDoc, workspaceId: string, name: s
   return updateWorkspace(doc, workspaceId, (w) => (w.name === next ? w : { ...w, name: next }));
 }
 
+/**
+ * タブの並びを変える: `workspaceId` を、`targetId` のタブの前 (before) / 後ろへ動かす。
+ * 表示中のワークスペースは変わらない。並びが変わらないなら同じ文書を返す。
+ */
+export function moveWorkspace(
+  doc: WorkspacesDoc,
+  workspaceId: string,
+  targetId: string,
+  before: boolean,
+): WorkspacesDoc {
+  const moving = findWorkspace(doc, workspaceId);
+  if (!moving || workspaceId === targetId || !findWorkspace(doc, targetId)) return doc;
+  const rest = doc.workspaces.filter((w) => w.id !== workspaceId);
+  const at = rest.findIndex((w) => w.id === targetId) + (before ? 0 : 1);
+  const workspaces = [...rest.slice(0, at), moving, ...rest.slice(at)];
+  return workspaces.every((w, i) => w === doc.workspaces[i]) ? doc : { ...doc, workspaces };
+}
+
 /** ワークスペースへ切り替える (デッキ等を出していたら、ワークスペースの表示へ戻る)。 */
 export function activateWorkspace(doc: WorkspacesDoc, workspaceId: string): WorkspacesDoc {
   if (!findWorkspace(doc, workspaceId)) return doc;

@@ -887,6 +887,17 @@ textarea:focus {
   background: color-mix(in srgb, var(--primary) 14%, transparent);
   color: var(--fg);
 }
+/* 並べ替えのドラッグ: 動かしているタブは薄く、落とし先には入る側の縁に線を出す。
+   線は内側の影で描く — 幅を持たせるとタブが動き、ドラッグ中に落とし先がずれる */
+.ws-tab.dragging {
+  opacity: 0.45;
+}
+.ws-tab.drop-before {
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+.ws-tab.drop-after {
+  box-shadow: inset -2px 0 0 var(--primary);
+}
 .ws-tab-name {
   max-width: 180px;
   overflow: hidden;

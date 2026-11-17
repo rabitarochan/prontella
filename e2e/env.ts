@@ -14,7 +14,7 @@ export const APP = `http://127.0.0.1:${PORT}`;
  * 全テストで共有するので、同じ worktree を使い回すと、前のテストのターミナルが次のテストの
  * タイルに現れる。名前は末尾一致で選べるよう、互いの末尾にならないものにする。
  */
-export const REPOS = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf'] as const;
+export const REPOS = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel'] as const;
 export type Repo = (typeof REPOS)[number];
 
 export const repoDir = (name: Repo): string => path.join(BASE, name);

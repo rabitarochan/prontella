@@ -18,7 +18,7 @@ const base = path.join(root, 'vt', 'e2e');
 const home = path.join(base, 'home');
 const port = process.env.E2E_PORT ?? '4799';
 // e2e/env.ts の REPOS と揃える
-const repos = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf'];
+const repos = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel'];
 
 // 前回の残りを消す。消せないなら、前回のサーバーかシェルがまだ掴んでいる — 黙って続けると
 // 古い状態の上でテストが走るので、ここで止める

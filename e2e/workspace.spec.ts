@@ -146,6 +146,30 @@ test('設定で、一覧のクリックを「その worktree の画面へ切り�
   await expect(workspaceTabs(page).nth(1)).toHaveAttribute('aria-selected', 'true');
 });
 
+test('ワークスペースのタブを、ドラッグして左右に並べ替えられる', async ({ page }) => {
+  // 何か開くまではデッキが出ていて、ワークスペースのヘッダーが無い
+  await openWorktree(page, 'hotel');
+  await addWorkspace(page);
+  await addWorkspace(page);
+  const tabs = workspaceTabs(page);
+  const names = () => tabs.locator('.ws-tab-name').allTextContents();
+  expect(await names()).toEqual(['1', '2', '3']);
+
+  // 「3」を「1」の左半分へ落とす → 先頭へ。表示中のワークスペース (3) は変わらない
+  await tabs.nth(2).dragTo(tabs.nth(0), { targetPosition: { x: 4, y: 10 } });
+  await expect.poll(names).toEqual(['3', '1', '2']);
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+
+  // 並びは読み込み直しても残る
+  await page.reload();
+  await expect.poll(names).toEqual(['3', '1', '2']);
+
+  // 「3」を「2」の右半分へ落とす → 末尾へ
+  const last = await tabs.nth(2).boundingBox();
+  await tabs.nth(0).dragTo(tabs.nth(2), { targetPosition: { x: (last?.width ?? 72) - 4, y: 10 } });
+  await expect.poll(names).toEqual(['1', '2', '3']);
+});
+
 test('上限に張り付いた右ペインの境目を広げる方向へ引いても、保存した幅が縮まない', async ({ page }) => {
   const tile = await openWorktree(page, 'echo');
   await openPane(tile, 'right');

@@ -1,5 +1,9 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import iconv from 'iconv-lite';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   decodeBlameContent,
   isBlameNoSuchPathError,
@@ -10,6 +14,7 @@ import {
   parseUpstreamTrack,
   qualifyRef,
   resolveExplicitPushRefspec,
+  resolveGitCommonDir,
   unquoteGitPath,
   type PushResolveInput,
   type RawBlameLine,
@@ -992,5 +997,66 @@ describe('resolveExplicitPushRefspec', () => {
 
   it('pushDefault が current のときも null を返す (simple 以外は既存コードパスに委ねる)', () => {
     expect(resolveExplicitPushRefspec({ ...base, pushDefault: 'current' })).toBeNull();
+  });
+});
+
+describe('resolveGitCommonDir', () => {
+  let base: string;
+  afterEach(() => fs.rmSync(base, { recursive: true, force: true }));
+
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  /** git 自身の答え (git rev-parse --git-common-dir) と同じ場所を指しているか。 */
+  const sameDir = (a: string, b: string) => fs.realpathSync(a) === fs.realpathSync(b);
+
+  function makeRepo(): { main: string; linked: string } {
+    base = fs.mkdtempSync(path.join(os.tmpdir(), 'prontella-commondir-'));
+    const main = path.join(base, 'main');
+    const linked = path.join(base, 'linked');
+    fs.mkdirSync(main);
+    git(main, 'init', '-q', '-b', 'main');
+    git(main, 'config', 'user.email', 'test@example.invalid');
+    git(main, 'config', 'user.name', 'test');
+    fs.writeFileSync(path.join(main, 'a.txt'), 'a\n');
+    git(main, 'add', '-A');
+    git(main, 'commit', '-q', '-m', 'init');
+    git(main, 'worktree', 'add', '-q', '-b', 'side', linked);
+    return { main, linked };
+  }
+
+  it('main worktree は自分の .git', () => {
+    const { main } = makeRepo();
+    const expected = path.resolve(main, git(main, 'rev-parse', '--git-common-dir').trim());
+    expect(sameDir(resolveGitCommonDir(main)!, expected)).toBe(true);
+  });
+
+  it('linked worktree は main の .git (gitdir → commondir を辿る)', () => {
+    const { main, linked } = makeRepo();
+    const expected = path.resolve(linked, git(linked, 'rev-parse', '--git-common-dir').trim());
+    const actual = resolveGitCommonDir(linked)!;
+    expect(sameDir(actual, expected)).toBe(true);
+    expect(sameDir(actual, path.join(main, '.git'))).toBe(true);
+  });
+
+  it('gitdir が相対パスで書かれた linked worktree も辿れる', () => {
+    const { main, linked } = makeRepo();
+    // worktree.useRelativePaths 相当: .git ファイルの中身を相対パスに書き換える。
+    // Windows では git がこのファイルに隠し属性を付けていて上書きできないので、消してから作る。
+    const gitDir = path.join(main, '.git', 'worktrees', 'linked');
+    const dotGit = path.join(linked, '.git');
+    fs.rmSync(dotGit, { force: true });
+    fs.writeFileSync(dotGit, `gitdir: ${path.relative(linked, gitDir).replace(/\\/g, '/')}\n`);
+    expect(sameDir(resolveGitCommonDir(linked)!, path.join(main, '.git'))).toBe(true);
+  });
+
+  it('git リポジトリーでなければ null', () => {
+    base = fs.mkdtempSync(path.join(os.tmpdir(), 'prontella-commondir-'));
+    expect(resolveGitCommonDir(base)).toBeNull();
+  });
+
+  it('.git ファイルが壊れていれば null', () => {
+    base = fs.mkdtempSync(path.join(os.tmpdir(), 'prontella-commondir-'));
+    fs.writeFileSync(path.join(base, '.git'), 'not a gitdir pointer\n');
+    expect(resolveGitCommonDir(base)).toBeNull();
   });
 });

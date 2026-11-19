@@ -21,6 +21,7 @@ import { pickTarget } from './timeline/instruct.js';
 import { PtyCapture, type TimelineDeps } from './timeline/capture.js';
 import { PtyChat } from './ptyChat.js';
 import { createSnapshotCache, type SnapshotCache } from './reposSnapshot.js';
+import { createRepoWatch } from './repoWatch.js';
 import { getUsage } from './usage.js';
 import { initMetrics, metrics, metricsInfo, packageVersion, setMetricsTier, writeHeapSnapshot, writeRecord } from './metrics/index.js';
 import { ingestClientRecords } from './metrics/ingest.js';
@@ -59,41 +60,120 @@ const app = express();
 // tier が off のときは next() を呼ぶだけ。
 app.use(httpMetricsMiddleware(metrics));
 app.use(express.json({ limit: '10mb' }));
-// ---- /api/repos スナップショットの鮮度ゲート --------------------------------
+// ---- /api/repos の repo 単位キャッシュ ---------------------------------------
 //
-// GET /api/repos は git を約 40 プロセス起動する重い処理 (18 repo / 22 worktree で
-// 1 本 3〜9 秒)。応答より短い間隔でポーリングされると in-flight が積み上がって
-// 自己輻輳する (実測: 同時 21 本で 1 リクエスト 40 秒超、同時数を増やしても
-// スループットは一切上がらない)。reposSnapshot が同時実行を 1 本に畳む。
+// GET /api/repos が返すうち git を叩いて作る部分 (worktree 一覧と各 worktree の status) は
+// repo ごとにキャッシュし、**変わったかもしれない repo だけ**計算し直す。
 //
-// 畳んだときの唯一の危険は「コミット直後の refresh に、コミット**前**に始まった
-// 計算の結果を渡してしまう」こと。それを防ぐのがこの epoch (世代カウンター) で、
-// GET/HEAD/OPTIONS 以外のリクエストを **無条件に**「状態を変えうる」とみなして進める。
+// なぜ必要か: 全 repo を毎回計算すると git を約 40 プロセス起動する (17 repo / 22 worktree)。
+// 実運用の計測 (2026-11-18、26 時間) では応答の 93.4% が前回と同一だった。
 //
-// ルートを選別しないのは意図的。書き込み系ルートは現時点で 56 本あり (/api/git/* だけで
+// キャッシュを捨てる契機は 3 つ:
+//   (1) GET/HEAD/OPTIONS 以外のリクエスト — 下のミドルウェアが全 repo を無効化する
+//   (2) ファイル監視 — 作業ツリーか .git の中が変わった repo だけ無効化する (repoWatch.ts)
+//   (3) 時間切れ — 監視できている repo は REPOS_WATCHED_TTL_MS (監視の取りこぼしに備えた保険)、
+//       監視できていない repo は REPOS_TTL_MS (= ポーリングのたびに計算する従来動作)
+//
+// 同じ repo への同時計算は 1 本に畳む (reposSnapshot.ts)。畳んだときの唯一の危険は
+// 「コミット直後の refresh に、コミット**前**に始まった計算の結果を渡してしまう」こと。
+// それを防ぐのが reposSnapshot の epoch (世代カウンター) で、(1) も (2) も epoch を進める。
+//
+// (1) でルートを選別しないのは意図的。書き込み系ルートは現時点で 56 本あり (/api/git/* だけで
 // 38 本)、そこから「git 状態を変えるもの」を人手で選ぶ設計は、1 本の入れ忘れが
 // そのまま「コミットしたのに UI が古いまま」という再現しづらいバグになる。
 // 偽陽性 (/api/fs/reveal, /api/editor/open, POST /api/terminals など git 状態を
-// 変えないもの) のコストは「次の 1 回だけ再計算」で、いずれも低頻度のユーザー操作。
+// 変えないもの) のコストは「次の 1 回だけ全 repo を再計算」で、いずれも低頻度のユーザー操作
+// (実運用 28 時間で、下の除外 3 本を除く非 GET は合計 45 回)。
 const REPOS_TTL_MS = 1000;
-const reposSnapshot: SnapshotCache<ReposSkeleton> = createSnapshotCache({ ttlMs: REPOS_TTL_MS });
+// repo ごとに 45〜75 秒へずらす。全 repo が同時に切れると git をまとめて起動する山ができる。
+const REPOS_WATCHED_TTL_MS = 45_000;
+const REPOS_WATCHED_TTL_SPREAD_MS = 30_000;
 
-// 唯一の除外。/api/agent-events は Claude Code の hook 受け口で、**ツール呼び出しごとに
-// エージェントから飛んでくる唯一の高頻度 POST**。除外しないとエージェント稼働中は
-// キャッシュが常時無効化され、対策そのものが死ぬ。安全な根拠は 2 つあり、両方必要:
+/** repo の応答のうち git を叩いて作る部分。 */
+interface RepoGitState {
+  gitMode: 'none' | 'subdir' | 'root';
+  worktrees: Array<git.WorktreeInfo & { status: git.BranchStatus | null }>;
+  error: string | null;
+}
+
+interface RepoEntry {
+  cache: SnapshotCache<RepoGitState>;
+  /**
+   * 直近の計算結果を長く持ってよいか: 監視が全部張れていて、かつ結果に失敗が混じっていない。
+   * 失敗 (ロック競合などの一時的なものを含む) を長く見せ続けないため、混じっていれば短命にする。
+   */
+  longLived: boolean;
+  watchedTtlMs: number;
+  /**
+   * キャッシュに載った直近の結果 (監視の見逃しを数えるための比較対象)。
+   * epoch はその時点の cache の世代 — 次の計算まで世代が動いていなければ、その間に
+   * 無効化は 1 度も無かった (= 時間切れで計算し直した) と分かる。
+   */
+  kept: { json: string; epoch: number } | null;
+}
+
+const repoEntries = new Map<string /* repoId */, RepoEntry>();
+
+function repoEntry(id: string): RepoEntry {
+  let entry = repoEntries.get(id);
+  if (!entry) {
+    const created: RepoEntry = {
+      cache: createSnapshotCache({ ttlMs: () => (created.longLived ? created.watchedTtlMs : REPOS_TTL_MS) }),
+      longLived: false,
+      watchedTtlMs: REPOS_WATCHED_TTL_MS + Math.random() * REPOS_WATCHED_TTL_SPREAD_MS,
+      kept: null,
+    };
+    repoEntries.set(id, created);
+    entry = created;
+  }
+  return entry;
+}
+
+// PRONTELLA_REPOS_TRACE=1: どの repo を、何をきっかけに計算し直したかをコンソールに出す
+// (「この repo だけ毎回 git が走る」の調査用。PRONTELLA_LSP_TRACE と同じ流儀)。
+const REPOS_TRACE = process.env.PRONTELLA_REPOS_TRACE === '1';
+function traceRepos(id: string, message: string): void {
+  if (REPOS_TRACE) console.log(`[repos] ${config.getRepo(id)?.name ?? id}: ${message}`);
+}
+
+const repoWatch = createRepoWatch({
+  onChange: (id, cause) => {
+    traceRepos(id, `changed (${cause})`);
+    repoEntries.get(id)?.cache.invalidate();
+  },
+});
+
+function dropRepoEntry(id: string): void {
+  repoWatch.drop(id);
+  repoEntries.delete(id);
+}
+
+function invalidateAllRepos(): void {
+  for (const entry of repoEntries.values()) entry.cache.invalidate();
+}
+
+// 無効化しない非 GET。**高頻度で、かつ git 状態を変えないもの**だけを載せる
+// (載せないと、その頻度でキャッシュが全滅して対策そのものが死ぬ)。
+//
+// /api/agent-events は Claude Code の hook 受け口で、ツール呼び出しごとにエージェントから
+// 飛んでくる。安全な根拠は 2 つあり、両方必要:
 //   (1) ハンドラーは ptyManager.applyHookEvent を呼ぶだけで git 状態を一切変えない。
 //   (2) agent フィールドはキャッシュに載せず withAgentStatus が毎レスポンス合成する。
 // **(2) と対で成立する除外**なので、agent をキャッシュに載せる変更をするなら
-// この除外も同時に外すこと (computeReposSkeleton のコメント参照)。
+// この除外も同時に外すこと (computeRepoGitState のコメント参照)。
 // /api/agent-decisions は同じ hook 受け口の保留版 (人が答えるまで応答しない。git 状態は変えない)。
-const EPOCH_EXEMPT = new Set(['/api/agent-events', '/api/agent-decisions']);
+//
+// /api/metrics/ingest はクライアントのメトリクスのバッチ。ハンドラーは記録を
+// ~/.prontella/metrics へ書くだけ。メトリクスが有効な間は開いているタブごとに 15 秒おきに届き、
+// 実運用では非 GET の 94% を占めていた (28 時間で 6919 回)。
+const EPOCH_EXEMPT = new Set(['/api/agent-events', '/api/agent-decisions', '/api/metrics/ingest']);
 
 app.use((req, res, next) => {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
   if (EPOCH_EXEMPT.has(req.path)) return next();
 
   // (1) 変異の開始。これで「変異の最中に始まった計算」がキャッシュに載らなくなる。
-  reposSnapshot.invalidate();
+  invalidateAllRepos();
 
   // (2) レスポンス送出の直前に同期で進める。res.on('finish') を使わないのは、
   // finish がソケット書き込みのコールバック由来で、クライアントが本文を受け取って
@@ -105,7 +185,7 @@ app.use((req, res, next) => {
   const bump = () => {
     if (bumped) return;
     bumped = true;
-    reposSnapshot.invalidate();
+    invalidateAllRepos();
   };
   const originalEnd = res.end.bind(res) as (...args: unknown[]) => unknown;
   res.end = function patchedEnd(...args: unknown[]) {
@@ -256,7 +336,7 @@ function sendLayout(res: express.Response, result: config.LayoutResult): void {
   res.json({ repos: toRepoMeta(result.repos), groups: toGroupMeta(result.groups) });
 }
 
-// GET /api/repos の応答のうち、git を叩いて作る「重い部分」だけを組み立てる。
+// repo 1 つぶんの「git を叩いて作る部分」(worktree 一覧と各 worktree の status) を組み立てる。
 // エージェント状態 (agent フィールド) はここに含めない — withAgentStatus が
 // レスポンスごとに合成する。
 //
@@ -265,9 +345,127 @@ function sendLayout(res: express.Response, result: config.LayoutResult): void {
 // プロセス起動を伴わない in-memory 参照なので、キャッシュに載せず毎回合成すれば
 // 「キャッシュのせいでステータスが古い」という問題自体が消える。
 // **この決定は EPOCH_EXEMPT (/api/agent-events を epoch bump から除外すること) と
-// 一蓮托生**で、片方だけ変えてはいけない (下の EPOCH_EXEMPT のコメント参照)。
+// 一蓮托生**で、片方だけ変えてはいけない (EPOCH_EXEMPT のコメント参照)。
+const repoGitCalls = metrics.counter('repos.poll.gitCalls'); // この更新のために起動した git の数
+const repoWatchMissed = metrics.counter('repos.watch.missed');
+
+async function computeRepoGitState(repo: { id: string; path: string }, entry: RepoEntry): Promise<RepoGitState> {
+  const epochAtStart = entry.cache.stats().epoch;
+  traceRepos(repo.id, entry.kept?.epoch === epochAtStart ? 'compute (expired)' : 'compute');
+  // 「これから計算する」の合図。以後に届いた変化は、この計算の結果をキャッシュさせない。
+  repoWatch.arm(repo.id);
+  if (!fs.existsSync(repo.path)) {
+    repoWatch.drop(repo.id);
+    entry.longLived = false;
+    entry.kept = null;
+    return { gitMode: 'none', worktrees: [], error: `ディレクトリーが存在しません: ${repo.path}` };
+  }
+  const gitRoot = git.resolveGitRoot(repo.path);
+  const root = gitRoot ?? repo.path;
+  // 計算より先に監視を始め、計算中に起きた変化を取りこぼさない。root の再帰監視は .git も覆うので、
+  // 全 worktree の HEAD / index / refs の変化はここで拾える。linked worktree の作業ツリーは
+  // 一覧が出てから下で足す (初回の計算中に linked 側の作業ツリーだけが変わった場合は、時間切れまで
+  // 気づけない。2 回目以降は既に張ってある)。
+  repoWatch.sync(repo.id, [root], false);
+
+  let state: RepoGitState;
+  let watchDirs = [root];
+  // status の取得に失敗した worktree がある。一時的な失敗 (ロック競合など) を長く見せ続けないよう、
+  // その結果は長持ちさせない。
+  let failed = false;
+  if (!gitRoot) {
+    // none: git リポジトリーではない
+    const pseudo = {
+      path: repo.path, head: '', branch: null as string | null, isMain: true, locked: false,
+      status: null as git.BranchStatus | null,
+    };
+    worktreeCache.set(repo.id, [pseudo.path]);
+    state = { gitMode: 'none', worktrees: [pseudo], error: null };
+  } else if (gitRoot !== repo.path) {
+    // subdir: git リポジトリー下位のディレクトリー。Git タブは repo 全体スコープ
+    try {
+      repoGitCalls.add(2);
+      const all = await git.listWorktrees(repo.path); // cwd=subdir でも repo 全体を返す
+      const container = all
+        .filter((wt) => contains(wt.path, repo.path))
+        .sort((a, b) => b.path.length - a.path.length)[0]; // ネスト worktree は最深を採用
+      let status: git.BranchStatus | null = null;
+      try {
+        status = await git.getBranchStatus(repo.path);
+      } catch {
+        failed = true; // 破損時
+      }
+      const worktree = {
+        path: repo.path, head: container?.head ?? '', branch: container?.branch ?? null,
+        isMain: true /* 削除✕を出さない */, locked: container?.locked ?? false,
+        status,
+      };
+      worktreeCache.set(repo.id, [worktree.path]);
+      state = { gitMode: 'subdir', worktrees: [worktree], error: null };
+    } catch (e) {
+      state = { gitMode: 'subdir', worktrees: [], error: e instanceof Error ? e.message : String(e) };
+    }
+  } else {
+    try {
+      repoGitCalls.add();
+      const worktrees = await git.listWorktrees(repo.path);
+      const detailed = await Promise.all(
+        worktrees.map(async (wt) => {
+          let status: git.BranchStatus | null = null;
+          // ディレクトリーが消えた worktree (prune 待ち) に git を起動しても必ず失敗する。
+          // 先に存在を見て、無駄なプロセス起動を 1 つ省く。
+          if (fs.existsSync(wt.path)) {
+            try {
+              repoGitCalls.add();
+              status = await git.getBranchStatus(wt.path);
+            } catch {
+              failed = true; // worktree directory may be missing/prunable
+            }
+          }
+          return { ...wt, status };
+        }),
+      );
+      worktreeCache.set(repo.id, detailed.map((wt) => wt.path));
+      state = { gitMode: 'root', worktrees: detailed, error: null };
+      watchDirs = detailed.map((wt) => wt.path).filter((p) => fs.existsSync(p));
+    } catch (e) {
+      state = { gitMode: 'root', worktrees: [], error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  if (repoEntries.get(repo.id) !== entry) {
+    // 計算中に登録を外された。監視を張り直すと誰にも閉じられずに残る。
+    repoWatch.drop(repo.id);
+    return state;
+  }
+  // .git が repo の外にある構成 (linked worktree を repo として登録した・submodule) では、
+  // refs の実体があるディレクトリーも見る。repo の中にあれば repoWatch が親の監視にまとめる。
+  const commonDir = gitRoot ? git.resolveGitCommonDir(gitRoot) : null;
+  if (commonDir) watchDirs.push(commonDir);
+  const watched = repoWatch.sync(repo.id, watchDirs, true);
+
+  // 監視の見逃しを数える: 前回の結果を長持ちさせていて、そこから 1 度も無効化されていない
+  // (= 時間切れで計算し直した) のに、結果が変わっていた。これが 0 のままなら
+  // REPOS_WATCHED_TTL_MS は伸ばしてよい。
+  const json = JSON.stringify(state);
+  const untouched = entry.cache.stats().epoch === epochAtStart; // 計算中にも無効化されていない
+  if (entry.longLived && entry.kept !== null && entry.kept.epoch === epochAtStart && untouched && entry.kept.json !== json) {
+    repoWatchMissed.add();
+    traceRepos(repo.id, 'MISSED: the result changed without a watch event');
+  }
+  // 計算中に無効化された結果はキャッシュに載らない (reposSnapshot)。比較対象にもしない。
+  entry.kept = untouched ? { json, epoch: epochAtStart } : null;
+  entry.longLived = watched && !failed && state.error === null;
+  return state;
+}
+
 async function computeReposSkeleton() {
   const { repos } = config.loadConfig();
+  // 登録を外された・アーカイブされた repo のキャッシュと監視を片付ける
+  const active = new Set(repos.filter((r) => r.archived !== true).map((r) => r.id));
+  for (const id of [...repoEntries.keys()]) {
+    if (!active.has(id)) dropRepoEntry(id);
+  }
   return await Promise.all(
     repos.map(async (raw) => {
       // group は「キーが無い」ではなく必ず string | null で返す。以降の分岐はどれも
@@ -281,79 +479,20 @@ async function computeReposSkeleton() {
           path: repo.path,
           name: repo.name,
           pinned: false,
-          archived: true,
+          archived: true as const,
           group: repo.group,
           knownWorktreePaths: worktreeCache.get(repo.id) ?? [],
         };
       }
-      if (!fs.existsSync(repo.path)) {
-        return {
-          ...repo, pinned: repo.pinned === true, archived: false,
-          gitMode: 'none', worktrees: [], error: `ディレクトリーが存在しません: ${repo.path}`,
-        };
-      }
-      const gitRoot = git.resolveGitRoot(repo.path);
-      if (!gitRoot) {
-        // none: git リポジトリーではない
-        const pseudo = {
-          path: repo.path, head: '', branch: null as string | null, isMain: true, locked: false,
-          status: null as git.BranchStatus | null,
-        };
-        worktreeCache.set(repo.id, [pseudo.path]);
-        return { ...repo, pinned: repo.pinned === true, archived: false, gitMode: 'none', worktrees: [pseudo], error: null };
-      }
-      if (gitRoot !== repo.path) {
-        // subdir: git リポジトリー下位のディレクトリー。Git タブは repo 全体スコープ
-        try {
-          const all = await git.listWorktrees(repo.path); // cwd=subdir でも repo 全体を返す
-          const container = all
-            .filter((wt) => contains(wt.path, repo.path))
-            .sort((a, b) => b.path.length - a.path.length)[0]; // ネスト worktree は最深を採用
-          let status: git.BranchStatus | null = null;
-          try {
-            status = await git.getBranchStatus(repo.path);
-          } catch {
-            // 破損時
-          }
-          const entry = {
-            path: repo.path, head: container?.head ?? '', branch: container?.branch ?? null,
-            isMain: true /* 削除✕を出さない */, locked: container?.locked ?? false,
-            status,
-          };
-          worktreeCache.set(repo.id, [entry.path]);
-          return { ...repo, pinned: repo.pinned === true, archived: false, gitMode: 'subdir', worktrees: [entry], error: null };
-        } catch (e) {
-          return {
-            ...repo, pinned: repo.pinned === true, archived: false,
-            gitMode: 'subdir', worktrees: [], error: e instanceof Error ? e.message : String(e),
-          };
-        }
-      }
-      try {
-        const worktrees = await git.listWorktrees(repo.path);
-        const detailed = await Promise.all(
-          worktrees.map(async (wt) => {
-            let status: git.BranchStatus | null = null;
-            // ディレクトリーが消えた worktree (prune 待ち) に git を起動しても必ず失敗する。
-            // 先に存在を見て、無駄なプロセス起動を 1 つ省く。
-            if (fs.existsSync(wt.path)) {
-              try {
-                status = await git.getBranchStatus(wt.path);
-              } catch {
-                // worktree directory may be missing/prunable
-              }
-            }
-            return { ...wt, status };
-          }),
-        );
-        worktreeCache.set(repo.id, detailed.map((wt) => wt.path));
-        return { ...repo, pinned: repo.pinned === true, archived: false, gitMode: 'root', worktrees: detailed, error: null };
-      } catch (e) {
-        return {
-          ...repo, pinned: repo.pinned === true, archived: false,
-          gitMode: 'root', worktrees: [], error: e instanceof Error ? e.message : String(e),
-        };
-      }
+      const entry = repoEntry(repo.id);
+      // runInBackground: この更新の git は、コミットや差分表示のような対話操作に枠を譲る。
+      const state = await entry.cache.get(() => git.runInBackground(() => computeRepoGitState(repo, entry)));
+      // キーの並び (repo の項目 → pinned → archived → gitMode → worktrees → error) は変えない。
+      // client の lastReposJson 比較と Express の ETag が応答の文字列そのものを見ている。
+      return {
+        ...repo, pinned: repo.pinned === true, archived: false as const,
+        gitMode: state.gitMode, worktrees: state.worktrees, error: state.error,
+      };
     }),
   );
 }
@@ -380,10 +519,10 @@ function withAgentStatus(skeleton: ReposSkeleton) {
 }
 
 app.get('/api/repos', asyncHandler(async (_req, res) => {
-  const result = withAgentStatus(await reposSnapshot.get(computeReposSkeleton));
+  const result = withAgentStatus(await computeReposSkeleton());
   // ムダな処理の指標: ポーリングに対して応答が前回と同一だった割合 (agent 合成後の本体で比較する。
-  // スナップショットキャッシュに乗った分も「同一」として現れる)。ハッシュは応答 JSON の FNV-1a で、
-  // 内容は残さない。
+  // キャッシュに乗った分も「同一」として現れる)。ハッシュは応答 JSON の FNV-1a で、内容は残さない。
+  // 実際に git を起動した数は repos.poll.gitCalls に出る。
   if (metrics.enabled) {
     const hash = fnv1a(JSON.stringify(result));
     metrics.count(hash === lastReposHash ? 'repos.poll.unchanged' : 'repos.poll.changed');
@@ -411,6 +550,7 @@ app.post('/api/repos', asyncHandler(async (req, res) => {
 app.delete('/api/repos/:id', asyncHandler(async (req, res) => {
   config.removeRepo(pathParam(req, 'id'));
   worktreeCache.delete(pathParam(req, 'id'));
+  dropRepoEntry(pathParam(req, 'id'));
   res.json({ ok: true });
 }));
 
@@ -539,6 +679,8 @@ async function releaseCwd(dir: string): Promise<void> {
   // 外部ターミナルの cwd までは追わない。残っていれば従来どおり git のエラーが出る
   // chat の再開用の記録も消す (worktree ごと無くなるので再開先が無い)
   for (const s of [...ptyManager.list(dir), ...agentManager.list(dir)]) ptyManager.kill(s.id) || agentManager.kill(s.id, { discard: true });
+  // 監視のハンドルも先に手放す (消えたディレクトリーの監視はイベントを吐き続ける。repoWatch.ts)
+  repoWatch.releaseUnder(dir);
   const gone = () => ptyManager.list(dir).length === 0 && agentManager.list(dir).length === 0;
   await Promise.all([lspHost.stopUnder(dir), waitFor(gone, 5_000)]);
 }

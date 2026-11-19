@@ -1,126 +1,100 @@
-import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { childEnv } from './childEnv.js';
 import { decodeBuffer, decodeWithEncoding } from './encoding.js';
 import { MAX_FILE_SIZE } from './files.js';
+import { gitRunner, type GitExecResult } from './gitRunner.js';
 import { metrics } from './metrics/index.js';
 import { gitSubcommand } from './metrics/names.js';
 
 const US = '\x1f'; // unit separator for log formatting
 
-// runGit(execFile の maxBuffer)と runGitInput(手動の累積バイト数ガード)で共有する出力上限
+// stdout + stderr の合計がこれを超えたら git を止める (無制限に貯め込むとメモリを圧迫するため)
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
-export function runGit(
+/**
+ * 定期更新など「人が待っていない」git 呼び出しを fn の中で行う。同時数の枠を、コミットや差分表示の
+ * ような対話操作に先に譲る (gitRunner.ts)。
+ */
+export function runInBackground<T>(fn: () => Promise<T>): Promise<T> {
+  return gitRunner.background(fn);
+}
+
+/** git の失敗をエラーにする。成功なら null。 */
+function gitFailure(result: GitExecResult, args: string[], timeoutMs: number): Error | null {
+  if (result.failure === 'timeout') return new Error(`git ${args.join(' ')} がタイムアウトしました (${timeoutMs}ms)`);
+  if (result.failure === 'overflow') {
+    return new Error(`git ${args.join(' ')} の出力が上限 (${MAX_OUTPUT_BYTES} バイト) を超えました`);
+  }
+  if (result.failure === 'spawn') return new Error(result.message || 'git を起動できませんでした');
+  if (result.code !== 0) return new Error(result.stderr.trim() || `git exited with code ${result.code}`);
+  return null;
+}
+
+/**
+ * git を起動して結果を待つ。プロセスの起動は gitRunner (worker thread) に任せる —
+ * メインスレッドで spawn すると、その間 PTY の中継まで止まる (gitRunner.ts 冒頭の実測)。
+ */
+async function execGit(
+  cwd: string,
+  args: string[],
+  timeoutMs: number,
+  env: Record<string, string | undefined>,
+  input?: Buffer,
+): Promise<Buffer> {
+  // メトリクス: ラベルはサブコマンド (語彙内) のみ。cwd と引数は dev 層でだけ slow イベントに付く。
+  // 枠が空くのを待った時間も含む (待ちだけの内訳は git.wait / git.wait.bg)。
+  const endSpan = metrics.startSpan(
+    'git',
+    { git: gitSubcommand(args) },
+    { cwd, args: args.join(' '), ...(input ? { stdin: input.length } : {}) },
+  );
+  let result: GitExecResult;
+  try {
+    result = await gitRunner.exec({
+      cwd,
+      // quotepath=false: output non-ASCII paths (日本語ファイル名 etc.) as raw
+      // UTF-8 instead of octal escapes like "\346\227\245"
+      args: ['-c', 'core.quotepath=false', ...args],
+      env,
+      timeoutMs,
+      maxBytes: MAX_OUTPUT_BYTES,
+      input,
+    });
+  } catch (err) {
+    endSpan({ err: true });
+    throw err;
+  }
+  const failure = gitFailure(result, args, timeoutMs);
+  if (failure) {
+    endSpan({ err: true });
+    throw failure;
+  }
+  endSpan();
+  return result.stdout;
+}
+
+export async function runGit(
   cwd: string,
   args: string[],
   timeoutMs = 30_000,
   extraEnv?: NodeJS.ProcessEnv,
 ): Promise<string> {
-  // メトリクス: ラベルはサブコマンド (語彙内) のみ。cwd と引数は dev 層でだけ slow イベントに付く。
-  const endSpan = metrics.startSpan('git', { git: gitSubcommand(args) }, { cwd, args: args.join(' ') });
-  return new Promise((resolve, reject) => {
-    execFile(
-      'git',
-      // quotepath=false: output non-ASCII paths (日本語ファイル名 etc.) as raw
-      // UTF-8 instead of octal escapes like "\346\227\245"
-      ['-c', 'core.quotepath=false', ...args],
-      {
-        cwd,
-        maxBuffer: MAX_OUTPUT_BYTES,
-        windowsHide: true,
-        timeout: timeoutMs,
-        // Fail fast instead of hanging when a remote asks for credentials.
-        // extraEnv: 呼び出し元が個別コマンド向けに env を上書きしたいケース用
-        // (例: operationAction の GIT_EDITOR=true でエディター起動を抑止)。
-        env: { ...childEnv({ GIT_TERMINAL_PROMPT: '0' }), ...extraEnv },
-      },
-      (err, stdout, stderr) => {
-        if (err) {
-          endSpan({ err: true });
-          reject(new Error(stderr.trim() || err.message));
-        } else {
-          endSpan();
-          resolve(stdout);
-        }
-      },
-    );
-  });
+  // GIT_TERMINAL_PROMPT=0: Fail fast instead of hanging when a remote asks for credentials.
+  // extraEnv: 呼び出し元が個別コマンド向けに env を上書きしたいケース用
+  // (例: operationAction の GIT_EDITOR=true でエディター起動を抑止)。
+  const env = { ...childEnv({ GIT_TERMINAL_PROMPT: '0' }), ...extraEnv };
+  return (await execGit(cwd, args, timeoutMs, env)).toString('utf8');
 }
 
 /**
  * runGit と同じ設定(shell 無効・windowsHide・GIT_TERMINAL_PROMPT=0)で git を起動し、
  * input を stdin に書き込んでから閉じる。`git apply --cached --check -` のように
- * stdin からパッチ/バイナリを受け取るコマンド用。stdout/stderr は Buffer で扱う
- * (パッチにバイナリを含み得るため UTF-8 前提の execFile は使わない)。
+ * stdin からパッチ/バイナリを受け取るコマンド用。stdout は Buffer で返す
+ * (パッチにバイナリを含み得るため UTF-8 に決め打ちしない)。
  */
 export function runGitInput(cwd: string, args: string[], input: Buffer, timeoutMs = 30_000): Promise<Buffer> {
-  const endSpan = metrics.startSpan('git', { git: gitSubcommand(args) }, { cwd, args: args.join(' '), stdin: input.length });
-  return new Promise((resolve, reject) => {
-    const child = spawn('git', ['-c', 'core.quotepath=false', ...args], {
-      cwd,
-      windowsHide: true,
-      env: childEnv({ GIT_TERMINAL_PROMPT: '0' }),
-    });
-
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
-    let totalBytes = 0;
-    let settled = false;
-    // 決着点は 4 つ (タイムアウト / 出力上限 / spawn エラー / close)。settled を立てる場所で 1 回だけ終える。
-    const finish = (err: boolean) => endSpan(err ? { err: true } : undefined);
-
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      finish(true);
-      child.kill();
-      reject(new Error(`git ${args.join(' ')} がタイムアウトしました (${timeoutMs}ms)`));
-    }, timeoutMs);
-
-    // stdout/stderr 合算の累積バイト数が上限を超えたら kill + reject する(runGit の
-    // execFile maxBuffer 相当のガード。無制限に貯め込むとメモリを圧迫するため)。
-    const pushChunk = (chunks: Buffer[], chunk: Buffer) => {
-      if (settled) return;
-      totalBytes += chunk.length;
-      if (totalBytes > MAX_OUTPUT_BYTES) {
-        settled = true;
-        finish(true);
-        clearTimeout(timer);
-        child.kill();
-        reject(new Error(`git ${args.join(' ')} の出力が上限 (${MAX_OUTPUT_BYTES} バイト) を超えました`));
-        return;
-      }
-      chunks.push(chunk);
-    };
-
-    child.stdout.on('data', (chunk: Buffer) => pushChunk(stdoutChunks, chunk));
-    child.stderr.on('data', (chunk: Buffer) => pushChunk(stderrChunks, chunk));
-    // 早期終了(タイムアウト kill 等)で stdin への write が EPIPE することがあるため無視する
-    child.stdin.on('error', () => {});
-    child.on('error', (err) => {
-      if (settled) return;
-      settled = true;
-      finish(true);
-      clearTimeout(timer);
-      reject(err);
-    });
-    child.on('close', (code) => {
-      if (settled) return;
-      settled = true;
-      finish(code !== 0);
-      clearTimeout(timer);
-      if (code !== 0) {
-        reject(new Error(Buffer.concat(stderrChunks).toString('utf8').trim() || `git exited with code ${code}`));
-      } else {
-        resolve(Buffer.concat(stdoutChunks));
-      }
-    });
-
-    child.stdin.write(input);
-    child.stdin.end();
-  });
+  return execGit(cwd, args, timeoutMs, childEnv({ GIT_TERMINAL_PROMPT: '0' }), input);
 }
 
 const NETWORK_TIMEOUT = 120_000;
@@ -168,6 +142,30 @@ export function resolveGitRoot(dir: string): string | null {
     const parent = path.dirname(current);
     if (parent === current) return null; // ドライブルートで停止
     current = parent;
+  }
+}
+
+/**
+ * root (worktree のルート) が使う共通 git ディレクトリー — refs / packed-refs / worktrees/ の実体。
+ * `.git` がディレクトリーならそれ自身。ファイル (linked worktree・submodule) なら `gitdir:` を辿り、
+ * その先に `commondir` があればさらに辿る。git を起動しない。解決できなければ null。
+ */
+export function resolveGitCommonDir(root: string): string | null {
+  const dotGit = path.join(root, '.git');
+  try {
+    if (fs.statSync(dotGit).isDirectory()) return dotGit;
+    const match = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(dotGit, 'utf8'));
+    if (!match) return null;
+    const gitDir = path.resolve(root, match[1]);
+    try {
+      const common = fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim();
+      if (common) return path.resolve(gitDir, common);
+    } catch {
+      // commondir が無い = gitDir 自身が共通ディレクトリー (submodule など)
+    }
+    return gitDir;
+  } catch {
+    return null;
   }
 }
 

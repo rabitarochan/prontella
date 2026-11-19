@@ -152,6 +152,25 @@ describe('createSnapshotCache: TTL', () => {
 
     expect(await cache.get(compute)).toBe('again'); // 完了後はヒットしない
   });
+
+  it('ttlMs が関数なら get() のたびに評価する (直近の結果に応じて寿命を変えられる)', async () => {
+    const c = clock();
+    let ttl = 60_000;
+    let n = 0;
+    const compute = vi.fn(() => Promise.resolve(`snap${(n += 1)}`));
+    const cache = createSnapshotCache<string>({ ttlMs: () => ttl, now: c.now });
+
+    expect(await cache.get(compute)).toBe('snap1');
+    c.advance(5_000);
+    expect(await cache.get(compute)).toBe('snap1'); // 長い寿命の間はヒット
+
+    ttl = 1_000; // 計算し直さなくても、短くした瞬間から効く
+    expect(await cache.get(compute)).toBe('snap2');
+    c.advance(999);
+    expect(await cache.get(compute)).toBe('snap2');
+    c.advance(1);
+    expect(await cache.get(compute)).toBe('snap3');
+  });
 });
 
 describe('createSnapshotCache: 失敗の扱い', () => {

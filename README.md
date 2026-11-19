@@ -13,7 +13,8 @@ There are two ways to start Claude Code, and **both keep using your subscription
 ## Architecture
 
 - **Server** (`server/`): Node.js + Express + ws + node-pty
-  - Git operations run the `git` CLI via `execFile` (parsing porcelain output).
+  - Git operations run the `git` CLI (parsing porcelain output). The processes are started from a worker thread, at
+    most six at a time — see the Notes below.
   - Terminals are created with node-pty and relayed over WebSocket (`/ws/term?id=`).
   - Chat sessions are created with the Claude Agent SDK (`server/agentSession.ts`) and relayed over WebSocket
     (`/ws/agent?id=`) as structured events (text deltas, tool_use, permission requests). Status comes straight from
@@ -134,6 +135,17 @@ Open a worktree and hit "✦ Start Claude" to launch Claude Code with that direc
   then re-renders it; the newer one passes VT straight through. Measured, scrolling a large amount of output is about
   1.5x faster and time-to-first-byte is 5-7x shorter (reproduce it with `node scripts/bench/conpty-ab.mjs`). If anything
   breaks, `PRONTELLA_CONPTY_DLL=0` goes back to the OS ConPTY. If loading fails, the deck warns and falls back automatically.
+- **git never runs on the server's main thread, and the repository list only re-runs git for what changed.** Starting
+  a process blocks the thread that starts it, and on Windows the more processes are starting at once the longer each
+  start takes: refreshing 17 repositories / 22 worktrees (about 40 `git` processes) used to freeze the whole server —
+  terminals included — for seconds at a time. Now a worker thread starts them, six at a time, and operations you are
+  waiting for (a commit, a diff) go ahead of the background refresh. On top of that, `GET /api/repos` keeps each
+  repository's worktree list and status and recomputes a repository only when its working tree or `.git` changed (a
+  recursive file watch), when a non-GET request went through the server, or after 45–75 seconds as a safety net.
+  The file watch is **Windows only** for now: the rule that tells a real change from the events `git status` itself
+  causes was measured on Windows, so on macOS and Linux every poll still re-runs git (off the main thread).
+  `PRONTELLA_REPOS_TRACE=1` logs which repository was recomputed and why; `node scripts/bench/repos-bench.mjs --label x`
+  measures all of this against your registered repositories (read-only) on an isolated server.
 - **Metrics are off by default and never leave your machine.** Performance metrics can be collected in two tiers:
   `anon` (no paths, repository or branch names, session titles, prompts, or user/host names; every string must match a
   closed vocabulary or the record is dropped) and `dev` (verbose, for working on Prontella itself). Turn `anon` on from

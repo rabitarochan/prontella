@@ -137,6 +137,63 @@ node scripts/bench/compare.mjs results/before.json results/after.json
   タイムアウトで足りない場合はコード側の `timeoutMs` を調整すること (CLI 化はしていない)。
 - スモークテストの結果は `results/smoke.json` に置いてある (Conductor が捨てる想定)。
 
+## repos-bench.mjs — /api/repos のポーリング負荷
+
+サイドバーの git 状態 (`GET /api/repos`、クライアントが 12 秒おきに取る) が、サーバーを
+どれだけ止め、git を何本起動するかを測る。ブラウザーは使わない。
+
+```
+node scripts/bench/repos-bench.mjs --label after
+node scripts/bench/repos-bench.mjs --label before --tree <比較したいソースツリー> --port 4733
+node scripts/bench/repos-bench.mjs --label dist --dist      # ビルド済み (npm run build 後) を本番ランチャーから
+```
+
+| オプション | 既定 | 説明 |
+| --- | --- | --- |
+| `--label <name>` | (必須) | 表示名と隔離領域の名前 |
+| `--tree <dir>` | このリポジトリー | 起動するソースツリー。変更前後の比較は main の checkout などを指して 2 回走らせる |
+| `--port <n>` | 4734 | 隔離サーバーのポート |
+| `--rounds <n>` | 8 | ポーリング回数。時間切れ (45〜75 秒) による再計算まで見るなら 8 以上 |
+| `--interval <ms>` | 12000 | ポーリング間隔 (クライアントの既定と同じ) |
+| `--dist` | off | `dist/server` を `bin/prontella.js` から起動する |
+| `--out <file>` | なし | 生の結果 (応答内容の要約 `snapshot` を含む) を JSON で保存 |
+
+対象は `~/.prontella/config.json` に登録済みの**実リポジトリー**で、読むだけ (git status /
+worktree list とファイル監視)。書き込みは隔離領域に作る一時リポジトリーにだけ行う。
+
+### 読み方
+
+- **probe**: git を呼ばない軽い GET を 20ms おきに打った応答時間。サーバーのメインスレッドが
+  止まるとその長さがここに出る。`over100ms` が 0 でなければ、ターミナルの中継も同じだけ止まっている。
+- **recomputed after poll 1**: 2 回目以降のポーリングで計算し直した repo と理由。
+  `compute (expired)` は保険の時間切れ、`changed (...)` はファイル監視。**何も触っていないのに
+  `changed` が並ぶなら誤発火** — 括弧の中のパスが原因。
+- **change checks**: 一時リポジトリーへの変更 (ファイル編集・CLI からの add / commit /
+  checkout / worktree add・remove、API 経由の stage) が、150ms 後の取得に出ているか。
+
+### 実測 (2026-11-19、17 repo / 23 worktree、稼働中の本物と並走)
+
+| | 変更前 | 変更後 |
+| --- | --- | --- |
+| ポーリング 1 回の所要 | 1.5〜1.9 秒 (毎回) | 初回 1.6 秒、以後 2〜4ms (時間切れの回は 0.2〜0.8 秒) |
+| その間のメインスレッド停止 (probe 最大) | 620〜690ms (毎回) | 2〜15ms |
+| probe が 100ms を超えた回数 / 合計 | 41 回 / 22.6 秒 | 0 回 |
+| git の起動数 (同じ手順の合計) | 578 | 200 |
+| 変更が 150ms 後の取得に出たか | 8 / 14 (残りは 1 秒のキャッシュ切れ待ち) | 14 / 14 |
+
+応答の中身 (全 repo・全 worktree の branch / ahead / behind / 変更件数) は変更前後で一致した。
+
+### 設計上の注意 (踏んだ罠)
+
+- **隔離領域をリポジトリーの中 (`vt/`) に置かない**。サーバーは dev 層のメトリクスを 5 秒ごとに
+  隔離ホームへ書く。それが登録済み repo の worktree の中だと「その repo が変わった」として
+  監視に届き、毎回その repo を計算し直す (実測: 2 回目以降もずっと 200ms かかった)。
+  このスクリプトは OS の一時ディレクトリーに作る。
+- **隔離ホームでは `GIT_CONFIG_GLOBAL` で実際の `~/.gitconfig` を指す**。無いと autocrlf が
+  システム既定に落ち、status の結果も所要時間も実運用と変わる。
+- **変更前のツリーを測るときも同じ時間帯に続けて走らせる**。git の起動コストは時間帯で数倍ぶれる
+  (同じ 39 本の同時起動が、別の時間帯には 5〜9 秒かかった)。1 回の差で結論を出さない。
+
 ## conpty-ab.mjs — ConPTY 2 世代の A/B
 
 `term-bench.mjs` はブラウザーまで含むので ConPTY 単体の差はノイズに埋もれる。

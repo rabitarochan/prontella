@@ -28,6 +28,8 @@ export const METRIC_NAMES = [
   // ---- server: HTTP / git
   'http',
   'git',
+  'git.wait', // 同時数の枠が空くのを待った時間 (対話操作)
+  'git.wait.bg', // 同 (背景 = /api/repos の更新)
   // ---- server: PTY
   'pty.chunk',
   'pty.chunk.chars',
@@ -70,6 +72,9 @@ export const METRIC_NAMES = [
   'repos.poll.changed',
   'repos.poll.unchanged',
   'repos.poll.gitCalls',
+  'repos.watch.events', // ファイル監視が受けたイベント (無視したものも含む)
+  'repos.watch.fired', // そのうち repo のキャッシュを無効化したもの
+  'repos.watch.missed', // 監視が知らせなかったのに、時間切れの再計算で結果が変わっていた回数
   // ---- both: sessions
   'session.create',
   'session.exit',

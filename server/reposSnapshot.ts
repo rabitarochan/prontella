@@ -1,8 +1,9 @@
 /**
  * GET /api/repos の計算結果を「同時実行 1 本」に畳むためのスナップショットキャッシュ。
+ * server/index.ts が repo ごとに 1 つ持つ。
  *
  * なぜ必要か: /api/repos は 18 repo / 22 worktree で `git worktree list` と
- * `git status` を約 40 プロセス起動し、1 本で 3〜9 秒かかる。実測では同時数を
+ * `git status` を約 40 プロセス起動する。実測では同時数を
  * 1 : 3 : 5 : 8 と増やしても総スループットは一切上がらず、wall は 1.0 : 3.2 : 6.4 : 13.7 倍に
  * 悪化した (1 本でマシンが飽和している)。クライアントが応答より短い間隔でポーリング
  * していたため in-flight が最大 21 本まで積み上がり、1 リクエストが 40 秒超かかっていた。
@@ -10,7 +11,7 @@
  *
  * 鮮度の保証は TTL ではなく **epoch (世代カウンター)** が担う。コミット直後の
  * refresh に「コミット前に始まった計算」の結果を渡さないことが、この設計の存在理由。
- * epoch を進めるのは呼び出し側 (server/index.ts の変更系ミドルウェア) の責務。
+ * epoch を進めるのは呼び出し側 (server/index.ts の変更系ミドルウェアとファイル監視) の責務。
  */
 
 export interface SnapshotCache<T> {
@@ -23,11 +24,14 @@ export interface SnapshotCache<T> {
 }
 
 export function createSnapshotCache<T>(opts: {
-  ttlMs: number;
+  /** 関数なら get() のたびに評価する (直近の結果の性質に応じて寿命を変える呼び出し側のため)。 */
+  ttlMs: number | (() => number);
   /** テストから時刻を注入する (既定は Date.now)。 */
   now?: () => number;
 }): SnapshotCache<T> {
   const now = opts.now ?? Date.now;
+  const fixedTtlMs = opts.ttlMs;
+  const ttlMs = typeof fixedTtlMs === 'function' ? fixedTtlMs : () => fixedTtlMs;
   let epoch = 0;
   let inflight: { epoch: number; promise: Promise<T> } | null = null;
   let cached: { epoch: number; at: number; value: T } | null = null;
@@ -54,7 +58,7 @@ export function createSnapshotCache<T>(opts: {
       // 「経過が負 = 常に TTL 未満」となってエントリーが永久に fresh 判定される事故を防ぐため。
       if (cached !== null && cached.epoch === epoch) {
         const age = now() - cached.at;
-        if (age >= 0 && age < opts.ttlMs) {
+        if (age >= 0 && age < ttlMs()) {
           hits += 1;
           return Promise.resolve(cached.value);
         }

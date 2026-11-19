@@ -1000,7 +1000,9 @@ describe('resolveExplicitPushRefspec', () => {
   });
 });
 
-describe('resolveGitCommonDir', () => {
+// 実 git を 6〜7 回起動してリポジトリーを作る。全テストを並列に回している最中は 1 回の起動が
+// 1 秒近くかかることがあり、既定の 5 秒では時間切れになった (6.4 秒)。
+describe('resolveGitCommonDir', { timeout: 30_000 }, () => {
   let base: string;
   afterEach(() => fs.rmSync(base, { recursive: true, force: true }));
 

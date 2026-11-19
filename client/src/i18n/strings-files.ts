@@ -409,8 +409,8 @@ export const FILES_STRINGS = {
   },
 
   // ---- デスクトップ通知 (agentEvents.ts → notify.ts) ----
-  'notify.waitingTitle': { ja: '確認待ち — Prontella', en: 'Needs input — Prontella' },
-  'notify.doneTitle': { ja: '完了 — Prontella', en: 'Done — Prontella' },
+  'notify.waitingTitle': { ja: '確認待ち — Mori', en: 'Needs input — Mori' },
+  'notify.doneTitle': { ja: '完了 — Mori', en: 'Done — Mori' },
   'notify.waitingBody': {
     ja: '{label}: エージェントが応答を待っています',
     en: '{label}: The agent is waiting for a response',

@@ -4,7 +4,7 @@
  * 集計時に束ねるためだけの鍵。
  */
 
-const KEY = 'prontella.metrics.tab';
+const KEY = 'mori.metrics.tab';
 const ID_RE = /^[0-9a-f]{8}$/;
 
 function randomId(): string {

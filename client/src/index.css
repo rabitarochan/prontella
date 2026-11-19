@@ -18,42 +18,46 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * テーマトークン。:root = ライト、.dark = ダーク。パレットは stone(暖色
- * ニュートラル)。Claude オレンジの --primary と相性が良いため zinc から移行した。
+ * テーマトークン。:root = ライト、.dark = ダーク。製品名 Mori (森) に合わせた緑系:
+ * ニュートラルはわずかに緑へ寄せたグレー、--primary はライトが深緑、ダークがミント
+ * (#8cd2bc、ユーザーの好きな水浅葱色)。ミントは白地とのコントラスト比が 1.64 しかなく
+ * ライトの文字・線に使えないため、ライトはミントを深くした #2f7f69 にしている。
+ * 意味の緑 (--status-green: 待機中・git の追加など) はアクセントと同じ色相 (161°) だと
+ * 見分けがつかないため、黄緑側 (142°) に置く。
  * shadcn のホバー色トークンは意図的に --accent という名前を使わず --surface-hover
  * とし、@theme inline で --color-accent に写像する(旧 CSS の --accent =
  * アクセントオレンジと名前が衝突するため。旧 --accent は --primary へ移行する)。
  */
 :root {
-  --background: #fafaf9;
-  --foreground: #292524;
+  --background: #f6f8f7;
+  --foreground: #1c2422;
   --card: #ffffff;
-  --card-foreground: #292524;
+  --card-foreground: #1c2422;
   --popover: #ffffff;
-  --popover-foreground: #292524;
-  --primary: #d97757;
+  --popover-foreground: #1c2422;
+  --primary: #2f7f69;
   --primary-foreground: #ffffff;
-  --primary-dim: #c4603f;
-  --secondary: #f5f5f4;
-  --secondary-foreground: #292524;
-  --muted: #f5f5f4;
-  --muted-foreground: #78716c;
-  --surface-hover: #f5f5f4;
-  --surface-active: #e7e5e4;
+  --primary-dim: #256a57;
+  --secondary: #eef2f0;
+  --secondary-foreground: #1c2422;
+  --muted: #eef2f0;
+  --muted-foreground: #66756f;
+  --surface-hover: #eef2f0;
+  --surface-active: #dfe6e3;
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
   --destructive-hover: #b91c1c;
-  --border: #e7e5e4;
-  --input: #e7e5e4;
-  --ring: #d97757;
-  --hairline: rgba(28, 25, 23, 0.08);
+  --border: #e1e7e4;
+  --input: #e1e7e4;
+  --ring: #2f7f69;
+  --hairline: rgba(28, 36, 34, 0.08);
   /* ワークツリービューの地。アプリ地ともカードとも別トーンにして
      「地の上に浮かぶカード」の立体感を出す (モックアップの --canvas) */
-  --canvas: #f0efed;
+  --canvas: #edf1ef;
   --radius: 0.5rem;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 12px rgb(0 0 0 / 0.05);
   --terminal-bg: #ffffff;
-  --status-green: #059669;
+  --status-green: #16a34a;
   --status-yellow: #d97706;
   --status-orange: #ea580c;
   --status-red: #dc2626;
@@ -72,34 +76,34 @@
   --file-icon-css: #9333ea;
 }
 
-/* stone ダーク(管制塔デザイン)。--primary のみ Claude オレンジ */
+/* 緑寄りのダーク(管制塔デザイン)。--primary はミント、その上の文字は濃い緑 (白だと比 1.7) */
 .dark {
-  --background: #0c0a09;
-  --foreground: #fafaf9;
-  --card: #1c1917;
-  --card-foreground: #fafaf9;
-  --popover: #1c1917;
-  --popover-foreground: #fafaf9;
-  --primary: #d97757;
-  --primary-foreground: #ffffff;
-  --primary-dim: #a85a40;
-  --secondary: #292524;
-  --secondary-foreground: #fafaf9;
-  --muted: #292524;
-  --muted-foreground: #a8a29e;
-  --surface-hover: #292524;
-  --surface-active: #44403c;
+  --background: #0c1110;
+  --foreground: #eef3f1;
+  --card: #151c1a;
+  --card-foreground: #eef3f1;
+  --popover: #151c1a;
+  --popover-foreground: #eef3f1;
+  --primary: #8cd2bc;
+  --primary-foreground: #0f3d31;
+  --primary-dim: #6fbfa6;
+  --secondary: #1c2522;
+  --secondary-foreground: #eef3f1;
+  --muted: #1c2522;
+  --muted-foreground: #9aa8a3;
+  --surface-hover: #1c2522;
+  --surface-active: #2a3632;
   --destructive: #991b1b;
   --destructive-foreground: #ffffff;
   --destructive-hover: #b91c1c;
-  --border: #292524;
-  --input: #292524;
-  --ring: #d97757;
-  --hairline: rgba(250, 250, 249, 0.07);
-  --canvas: #131110;
+  --border: #24302c;
+  --input: #24302c;
+  --ring: #8cd2bc;
+  --hairline: rgba(238, 243, 241, 0.07);
+  --canvas: #101614;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 20px rgb(0 0 0 / 0.35);
-  --terminal-bg: #0c0a09;
-  --status-green: #34d399;
+  --terminal-bg: #0c1110;
+  --status-green: #4ade80;
   --status-yellow: #fbbf24;
   --status-orange: #fb923c;
   --status-red: #f87171;

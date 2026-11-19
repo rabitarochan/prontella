@@ -15,7 +15,7 @@ const texts = (r: { blocks: { type: string; text: string }[] }) => r.blocks.map(
 let dir: string;
 let file: string;
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prontella-capture-'));
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mori-capture-'));
   file = path.join(dir, 't.jsonl');
 });
 afterEach(() => {

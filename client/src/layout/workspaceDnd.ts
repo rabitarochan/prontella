@@ -27,7 +27,7 @@ export const useWorkspaceDnd = create<WorkspaceDndState>((set) => ({
  * ドラッグを開始しない。text/plain にしない: エディターやターミナルへ落としたときに
  * 文字として入力されてしまう。
  */
-export const WORKSPACE_DRAG_MIME = 'application/x-prontella-worktree';
+export const WORKSPACE_DRAG_MIME = 'application/x-mori-worktree';
 
 // ドラッグが終わらなかったときの保険 (tabDnd.ts と同じ)。ドラッグ元の要素がドラッグ中に
 // DOM から消えると dragend がどこにも届かず、オーバーレイが画面を覆ったまま残る。

@@ -1,7 +1,7 @@
 ---
 name: pj-child-env
 description: >
-  prontella で子プロセス (PTY ターミナル・Agent SDK・git・ripgrep・ファイルマネージャー) に
+  mori で子プロセス (PTY ターミナル・Agent SDK・git・ripgrep・ファイルマネージャー) に
   渡す環境変数を組み立てる・変更する・spawn を新しく足すときの定石。2 系統の使い分け、
   deny-list が誤りである理由、Windows のレジストリーからの再構成規則、同期ウォームアップと
   フォールバック、汚染検証まで。PATH からの実行ファイル解決 (既定シェルの選択・`.cmd` の
@@ -10,7 +10,7 @@ description: >
   brief の References にこのファイルのパスを入れる。
 ---
 
-# pj-child-env — 子プロセスへ渡す環境変数 (prontella)
+# pj-child-env — 子プロセスへ渡す環境変数 (mori)
 
 ## Overview
 
@@ -34,7 +34,7 @@ Why 2 系統: 内部ツールは deck が動く前提の環境で動いてほし
 git を入れている環境を壊さない)。一方ユーザーのコードは、**deck をどの端末から起動したかで
 挙動が変わってはいけない**。
 
-`bin/prontella.js` は `process.env` を書き換える前に `captureInheritedEnv()` を呼ぶ。
+`bin/mori.js` は `process.env` を書き換える前に `captureInheritedEnv()` を呼ぶ。
 この順序が `childEnv()` の正しさの前提なので、bin の先頭部分を編集するときは順序を壊さない。
 
 ## 決定則: deny-list で消してはいけない
@@ -157,7 +157,7 @@ Microsoft Store / winget の MSIX 版アプリは、PATH には
 
 つまり**起動できるのに存在判定だけが落ちる**。打ち手は、stat が通らなかった候補を
 lstat で見て、エントリーがあれば採用する (`pty.ts` の `isWindowsExecutable()`)。
-判定関数は 1 つに寄せる — PATH 走査と絶対パス指定 (`PRONTELLA_SHELL`) で別の判定を書くと、
+判定関数は 1 つに寄せる — PATH 走査と絶対パス指定 (`MORI_SHELL`) で別の判定を書くと、
 片方だけ直して「明示指定しても効かない」が残る。
 
 **症状は「機能が黙って劣化する」形で出る**。ここで拾えないと
@@ -216,7 +216,7 @@ Why この順序: env を戻すと「deck をどの端末から起動したか�
   保たれ、`mise activate` 自身も shims を PATH に入れているので併用して解決順は変わらない (実測)。
   (2) shims で届かないもの (mise.toml の `[env]`、`DOTNET_ROOT`) は明示設定を `terminalEnv` の上に
   重ねる (`lsp.csharp.dotnetRoot` → `server/lsp/registry.ts` の `launchEnv`)。
-  prontella が `mise env` を実行して重ねる案は採らない (ツール固有のコードになり、他のバージョン
+  mori が `mise env` を実行して重ねる案は採らない (ツール固有のコードになり、他のバージョン
   マネージャーで同じ穴が別の形で開く)
 - `process.env.ANTHROPIC_API_KEY` のような**判定も、実際に渡す env で行う**。
   渡す env と判定する env がズレると誤検知・見落としになる
@@ -228,14 +228,14 @@ Why この順序: env を戻すと「deck をどの端末から起動したか�
 
 ```sh
 DECK_LEAK_PROBE=leaked NO_COLOR=1 GIT_EDITOR=true CLAUDECODE=1 \
-  node bin/prontella.js --port 3799 --no-open
+  node bin/mori.js --port 3799 --no-open
 ```
 
 確認項目:
 
 1. **漏れていないこと**: `NODE_ENV` `PORT` `NO_COLOR` `GIT_EDITOR` `GIT_ASKPASS`
    `CLAUDECODE` `DECK_LEAK_PROBE`
-2. **届いていること**: `PRONTELLA_PORT` / `PRONTELLA_TERM`(hooks 検知が依存)、
+2. **届いていること**: `MORI_PORT` / `MORI_TERM`(hooks 検知が依存)、
    `APPDATA` `SystemRoot` `USERPROFILE` `TEMP` `Path` `PATHEXT` `ComSpec`
 3. **OS 側の設定が届くこと**: `[Environment]::SetEnvironmentVariable('X','1','User')` を
    設定 → deck 再起動 → ターミナルに届く(**確認後に必ず削除する**)

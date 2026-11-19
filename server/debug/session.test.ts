@@ -93,18 +93,18 @@ async function setup(opts: { launchJson?: string | null; failStart?: string; res
 describe('attachDebug: 起動と状態', () => {
   it('resolving → starting → ready、root セッションを告げる', async () => {
     const { ws, adapter } = await setup();
-    expect(ws.events('prontella/status').map((e) => (e.body as { state: string }).state)).toEqual(['resolving', 'starting', 'ready']);
-    expect(ws.events('prontella/session')[0]!.body).toEqual({ sessionId: 's1', parentSessionId: null, request: null });
+    expect(ws.events('mori/status').map((e) => (e.body as { state: string }).state)).toEqual(['resolving', 'starting', 'ready']);
+    expect(ws.events('mori/session')[0]!.body).toEqual({ sessionId: 's1', parentSessionId: null, request: null });
     expect(adapter.conns).toHaveLength(1);
   });
   it('未検出ならダウンロードしてから起動する', async () => {
     const { ws, downloads } = await setup({ resolveNull: true });
     expect(downloads()).toBe(1);
-    expect(ws.events('prontella/status').map((e) => (e.body as { state: string }).state)).toEqual(['resolving', 'downloading', 'starting', 'ready']);
+    expect(ws.events('mori/status').map((e) => (e.body as { state: string }).state)).toEqual(['resolving', 'downloading', 'starting', 'ready']);
   });
   it('起動失敗は failed + close(4004)', async () => {
     const { ws } = await setup({ failStart: 'boom' });
-    expect(ws.events('prontella/status').at(-1)!.body).toMatchObject({ state: 'failed', error: 'boom' });
+    expect(ws.events('mori/status').at(-1)!.body).toMatchObject({ state: 'failed', error: 'boom' });
     expect(ws.closedWith).toBe(4004);
   });
 });
@@ -174,12 +174,12 @@ describe('attachDebug: アダプター → クライアント', () => {
     adapter.conns[0]!.emit({ seq: 1, type: 'event', event: 'breakpoint', body: { breakpoint: { id: 1, verified: true, source: { path: path.join(lower, 'Src', 'Program.cs') } } } });
     expect(ws.events('breakpoint')[0]!.body).toEqual({ breakpoint: { id: 1, verified: true, source: { path: 'Src/Program.cs' } } });
   });
-  it('startDebugging → 2 本目の接続 + prontella/session、子の launch には configuration を注入', async () => {
+  it('startDebugging → 2 本目の接続 + mori/session、子の launch には configuration を注入', async () => {
     const { ws, adapter } = await setup();
     adapter.conns[0]!.emit({ seq: 5, type: 'request', command: 'startDebugging', arguments: { request: 'launch', configuration: { type: 'pwa-node', __pendingTargetId: 'p1' } } });
     expect(adapter.conns).toHaveLength(2);
     expect(adapter.conns[0]!.received).toEqual([{ seq: 1_000_000, type: 'response', request_seq: 5, command: 'startDebugging', success: true }]);
-    expect(ws.events('prontella/session').at(-1)!.body).toEqual({ sessionId: 's2', parentSessionId: 's1', request: 'launch' });
+    expect(ws.events('mori/session').at(-1)!.body).toEqual({ sessionId: 's2', parentSessionId: 's1', request: 'launch' });
     ws.push({ seq: 3, type: 'request', command: 'launch', arguments: { program: 'C:\\evil.js' }, sessionId: 's2' });
     expect(adapter.conns[1]!.received).toEqual([{ seq: 3, type: 'request', command: 'launch', arguments: { type: 'pwa-node', __pendingTargetId: 'p1' } }]);
     adapter.conns[1]!.emit({ seq: 1, type: 'event', event: 'stopped', body: { threadId: 0 } });

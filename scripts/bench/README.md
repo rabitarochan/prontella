@@ -1,7 +1,7 @@
 # scripts/bench — ターミナルパネル計測ハーネス
 
-prontella のターミナルパネル (PTY + xterm.js + `/ws/term`) の高速化を、隔離環境で
-再現可能に計測するためのハーネス。実 `~/.prontella` / 実インスタンス (server 3711 /
+mori のターミナルパネル (PTY + xterm.js + `/ws/term`) の高速化を、隔離環境で
+再現可能に計測するためのハーネス。実 `~/.mori` / 実インスタンス (server 3711 /
 vite 8110) には一切触れない。
 
 ## 前提
@@ -44,10 +44,10 @@ node scripts/bench/compare.mjs results/before.json results/after.json
 3. `POST /api/repos` で repo1 を登録し、`POST /api/terminals` で `--sessions` 本の PTY
    セッションを **API 経由で** 作る (`run` は渡さない — Claude は絶対に起動しない)。
 4. 隔離プロファイルで Chrome を起動し、CDP 直叩きで 2 ページを開く:
-   - **ページ A (worktree)**: `localStorage['prontella.selected']` を repo1 に向けて
+   - **ページ A (worktree)**: `localStorage['mori.selected']` を repo1 に向けて
      worktree ページを開く。タイルの `adoptSessions` が既存の PTY セッションを
      全てタブとして拾う (可視 1 枚 + 非表示 N-1 枚)。
-   - **ページ B (monitor, 別ウィンドウ)**: `sessionStorage['prontella.monitorActive']='1'`
+   - **ページ B (monitor, 別ウィンドウ)**: `sessionStorage['mori.monitorActive']='1'`
      でターミナルモニターを開く (全セッションが同じグループのタブとして並ぶ)。
    - 両ページに `window.WebSocket` のラッパーと `PerformanceObserver({type:'longtask'})`
      を `Page.addScriptToEvaluateOnNewDocument` で仕込む (`lib/inject.mjs`)。
@@ -155,10 +155,10 @@ node scripts/bench/repos-bench.mjs --label dist --dist      # ビルド済み (n
 | `--port <n>` | 4734 | 隔離サーバーのポート |
 | `--rounds <n>` | 8 | ポーリング回数。時間切れ (45〜75 秒) による再計算まで見るなら 8 以上 |
 | `--interval <ms>` | 12000 | ポーリング間隔 (クライアントの既定と同じ) |
-| `--dist` | off | `dist/server` を `bin/prontella.js` から起動する |
+| `--dist` | off | `dist/server` を `bin/mori.js` から起動する |
 | `--out <file>` | なし | 生の結果 (応答内容の要約 `snapshot` を含む) を JSON で保存 |
 
-対象は `~/.prontella/config.json` に登録済みの**実リポジトリー**で、読むだけ (git status /
+対象は `~/.mori/config.json` に登録済みの**実リポジトリー**で、読むだけ (git status /
 worktree list とファイル監視)。書き込みは隔離領域に作る一時リポジトリーにだけ行う。
 
 ### 読み方

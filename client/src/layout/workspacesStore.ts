@@ -58,11 +58,11 @@ import {
 } from './workspaces';
 import { useWorktreeClick } from './worktreeClick';
 
-const STORAGE_KEY = 'prontella.workspaces';
+const STORAGE_KEY = 'mori.workspaces';
 /** ワークスペースを保存していなかった頃の「選択中の worktree」。 */
-const LEGACY_SELECTED_KEY = 'prontella.selected';
+const LEGACY_SELECTED_KEY = 'mori.selected';
 /** 短いあいだだけ存在した試作版の「並べて開いた worktree 画面」。 */
-const LEGACY_VIEWS_KEY = 'prontella.workspace';
+const LEGACY_VIEWS_KEY = 'mori.workspace';
 
 function readJson(key: string): unknown {
   try {
@@ -96,7 +96,7 @@ let prunedOnce = false;
 
 // --- worktree ごとに取ってあるタイル一式 --------------------------------------------
 //
-// `prontella.tileLayout.<worktree のパス>` には、その worktree の「いま画面に無いタイル」が
+// `mori.tileLayout.<worktree のパス>` には、その worktree の「いま画面に無いタイル」が
 // 入っている。次にその worktree のタイルを作るときに、新しいタイルの代わりにこれを入れる。
 // 中身は 2 種類:
 //

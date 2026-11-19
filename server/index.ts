@@ -43,17 +43,17 @@ import { defaultAvailable, parseLaunchConfigs } from './debug/launchConfig.js';
 
 const PORT = Number(process.env.PORT) || 3711;
 // 既定はループバックのみ。deck は認証を持たないため、LAN へ公開するときは
-// PRONTELLA_HOST=0.0.0.0 等を明示的に指定する (起動時に警告を出す)。
-const HOST = process.env.PRONTELLA_HOST || '127.0.0.1';
+// MORI_HOST=0.0.0.0 等を明示的に指定する (起動時に警告を出す)。
+const HOST = process.env.MORI_HOST || '127.0.0.1';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // 単発の未捕捉例外でサーバープロセス全体が落ちるのを防ぐ。ローカル開発ツールとして、
 // ログだけ出してプロセスは生かし続け、個別リクエストが 500 を返すだけに留める。
 process.on('uncaughtException', (err) => {
-  console.error('[prontella] uncaughtException:', err);
+  console.error('[mori] uncaughtException:', err);
 });
 process.on('unhandledRejection', (reason) => {
-  console.error('[prontella] unhandledRejection:', reason);
+  console.error('[mori] unhandledRejection:', reason);
 });
 
 const app = express();
@@ -130,9 +130,9 @@ function repoEntry(id: string): RepoEntry {
   return entry;
 }
 
-// PRONTELLA_REPOS_TRACE=1: どの repo を、何をきっかけに計算し直したかをコンソールに出す
-// (「この repo だけ毎回 git が走る」の調査用。PRONTELLA_LSP_TRACE と同じ流儀)。
-const REPOS_TRACE = process.env.PRONTELLA_REPOS_TRACE === '1';
+// MORI_REPOS_TRACE=1: どの repo を、何をきっかけに計算し直したかをコンソールに出す
+// (「この repo だけ毎回 git が走る」の調査用。MORI_LSP_TRACE と同じ流儀)。
+const REPOS_TRACE = process.env.MORI_REPOS_TRACE === '1';
 function traceRepos(id: string, message: string): void {
   if (REPOS_TRACE) console.log(`[repos] ${config.getRepo(id)?.name ?? id}: ${message}`);
 }
@@ -165,7 +165,7 @@ function invalidateAllRepos(): void {
 // /api/agent-decisions は同じ hook 受け口の保留版 (人が答えるまで応答しない。git 状態は変えない)。
 //
 // /api/metrics/ingest はクライアントのメトリクスのバッチ。ハンドラーは記録を
-// ~/.prontella/metrics へ書くだけ。メトリクスが有効な間は開いているタブごとに 15 秒おきに届き、
+// ~/.mori/metrics へ書くだけ。メトリクスが有効な間は開いているタブごとに 15 秒おきに届き、
 // 実運用では非 GET の 94% を占めていた (28 時間で 6919 回)。
 const EPOCH_EXEMPT = new Set(['/api/agent-events', '/api/agent-decisions', '/api/metrics/ingest']);
 
@@ -227,7 +227,7 @@ function lspConfig(): LspConfig {
   if (check.ok) return check.config;
   if (!warnedLspConfig) {
     warnedLspConfig = true;
-    console.warn(`[prontella] config.json の lsp を無視します: ${check.error}`);
+    console.warn(`[mori] config.json の lsp を無視します: ${check.error}`);
   }
   return structuredClone(LSP_DEFAULT_CONFIG);
 }
@@ -245,18 +245,18 @@ function debugConfig(): DebugConfig {
   if (check.ok) return check.config;
   if (!warnedDebugConfig) {
     warnedDebugConfig = true;
-    console.warn(`[prontella] config.json の debug を無視します: ${check.error}`);
+    console.warn(`[mori] config.json の debug を無視します: ${check.error}`);
   }
   return structuredClone(DEBUG_DEFAULT_CONFIG);
 }
 /** 自動ダウンロードしたデバッグアダプターの置き場 */
 const TOOLS_DIR = path.join(config.CONFIG_DIR, 'tools');
 
-// メトリクス収集 (既定 off)。PRONTELLA_METRICS=dev|anon か config.json の metrics.tier で有効化。
+// メトリクス収集 (既定 off)。MORI_METRICS=dev|anon か config.json の metrics.tier で有効化。
 // off のときはタイマーもファイルも作らない。
 initMetrics({
   stats: () => ({ ...ptyManager.stats(), ...agentManager.stats(), wsEvents: eventsSocketCount() }),
-  log: (message) => console.log(`[prontella] ${message}`),
+  log: (message) => console.log(`[mori] ${message}`),
 });
 
 // worktree の集約ステータスは PTY と chat (SDK) の両セッションを合算する
@@ -1926,7 +1926,7 @@ app.post('/api/agents/resumable/:id/discard', asyncHandler(async (req, res) => {
 }));
 
 // Claude Code の hooks (HTTP hook) からのイベント通知。既定の 127.0.0.1 バインド
-// ではローカルプロセスのみ到達できる (PRONTELLA_HOST で公開した場合は LAN からも
+// ではローカルプロセスのみ到達できる (MORI_HOST で公開した場合は LAN からも
 // 届くが、未知のターミナル id は黙って無視するため実害は誤ステータス表示まで)。
 // 未知 id の無視はセッション終了とフック POST のレースで普通に起きるための仕様。
 //
@@ -1945,14 +1945,14 @@ app.post('/api/agent-events', asyncHandler(async (req, res) => {
   });
   const applied = term ? ptyManager.applyHookEvent(term, body) : false;
   if (!applied) metrics.count('hook.unknownTerm');
-  // タイムライン: Prontella 管理下のセッションの指示と本文を拾う (server/timeline/capture.ts)。
+  // タイムライン: Mori 管理下のセッションの指示と本文を拾う (server/timeline/capture.ts)。
   // タイムラインの都合で hook を失敗させない
   if (applied) {
     try {
       ptyCapture.onHook(term, body);
       ptyChat.onHook(term, body);
     } catch (err) {
-      console.warn('[prontella] timeline capture failed:', err);
+      console.warn('[mori] timeline capture failed:', err);
     }
   }
   res.json({});
@@ -2027,7 +2027,7 @@ app.use(['/api/agent-events', '/api/agent-decisions'], ((
   next: express.NextFunction,
 ) => {
   if (res.headersSent) return next(err);
-  console.warn('[prontella] agent-events の本文を解釈できませんでした:', err);
+  console.warn('[mori] agent-events の本文を解釈できませんでした:', err);
   res.json({});
 }) as express.ErrorRequestHandler);
 
@@ -2124,7 +2124,7 @@ app.put('/api/metrics/config', (req, res) => {
     return;
   }
   if (metricsInfo().locked) {
-    res.status(409).json({ error: 'メトリクスの tier は環境変数 PRONTELLA_METRICS で固定されています' });
+    res.status(409).json({ error: 'メトリクスの tier は環境変数 MORI_METRICS で固定されています' });
     return;
   }
   res.json(setMetricsTier(tier));
@@ -2144,8 +2144,8 @@ app.get('/api/metrics/export', (_req, res) => {
   const { gz, files, lines } = buildAnonBundle(packageVersion());
   res.setHeader('Content-Type', 'application/gzip');
   res.setHeader('Content-Disposition', `attachment; filename="${bundleFileName()}"`);
-  res.setHeader('X-Prontella-Metrics-Files', String(files));
-  res.setHeader('X-Prontella-Metrics-Lines', String(lines));
+  res.setHeader('X-Mori-Metrics-Files', String(files));
+  res.setHeader('X-Mori-Metrics-Lines', String(lines));
   res.send(gz);
 });
 
@@ -2208,7 +2208,7 @@ if (process.env.NODE_ENV === 'development') {
 // 認識される条件のため _next を省略しない。
 app.use(
   (err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    console.error('[prontella] request error:', err);
+    console.error('[mori] request error:', err);
     if (res.headersSent) return;
     res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
   },
@@ -2260,7 +2260,7 @@ server.on('upgrade', (req, socket, head) => {
       instrumentSocket(metrics, ws, '/ws/lsp');
       if (!root || !isKnownRoot(root) || !fs.existsSync(root) || !isServerId(server) || lspConfig()[server].mode !== 'lsp') {
         // クライアントが再接続ループに入らないよう、閉じる前に refused を告げる
-        ws.send(JSON.stringify({ jsonrpc: '2.0', method: '$/prontella/status', params: { state: 'disabled', refused: true } }));
+        ws.send(JSON.stringify({ jsonrpc: '2.0', method: '$/mori/status', params: { state: 'disabled', refused: true } }));
         ws.close(4003, 'lsp unavailable for this root');
         return;
       }
@@ -2274,7 +2274,7 @@ server.on('upgrade', (req, socket, head) => {
     wss.handleUpgrade(req, socket, head, (ws) => {
       instrumentSocket(metrics, ws, '/ws/debug');
       if (!root || !isKnownRoot(root) || !fs.existsSync(root) || !isAdapterId(adapter)) {
-        ws.send(JSON.stringify({ type: 'event', event: 'prontella/status', body: { state: 'failed', error: '登録済みリポジトリーの配下ではありません', refused: true } }));
+        ws.send(JSON.stringify({ type: 'event', event: 'mori/status', body: { state: 'failed', error: '登録済みリポジトリーの配下ではありません', refused: true } }));
         ws.close(4003, 'debug unavailable for this root');
         return;
       }
@@ -2301,36 +2301,36 @@ server.on('upgrade', (req, socket, head) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[prontella] server: http://localhost:${PORT}`);
-  console.log(`[prontella] mode: ${process.env.NODE_ENV ?? 'development'}`);
+  console.log(`[mori] server: http://localhost:${PORT}`);
+  console.log(`[mori] mode: ${process.env.NODE_ENV ?? 'development'}`);
   // どちらの ConPTY で動いているかは外から見分けにくい (プロセスツリーに
   // OpenConsole.exe が出るか、node が node_modules 配下の conpty.dll を
   // ロードしているかを見るしかない)。正常時にも 1 行出しておく。
   const conpty = conptyMode();
   if (conpty) {
-    console.log(`[prontella] ConPTY: ${conpty}`);
+    console.log(`[mori] ConPTY: ${conpty}`);
   }
   // フック資材を起動時に書き出す。「✦ Claude 起動」でも生成されるが、それを待つと
   // 更新直後の設定ファイルが旧版のまま残り、(1) 新版が有効なのか設定を見ても
   // 確認できない (2) 旧転送スクリプト deck-hook.mjs が掃除されない
-  // (3) `claude --settings ~/.prontella/hook-settings.json` を手で叩くと
+  // (3) `claude --settings ~/.mori/hook-settings.json` を手で叩くと
   // 旧設定で起動する、の 3 つが起きる。ポートは起動時点で確定しているので待つ理由もない。
   try {
     ensureHookAssets(PORT);
   } catch (err) {
     // 書けなくても起動は続ける (検知が TUI ヒューリスティックのみに落ちるだけ)。
-    console.warn('[prontella] フック資材を書き出せませんでした:', err);
+    console.warn('[mori] フック資材を書き出せませんでした:', err);
   }
   // hooks が丸ごと無効化される設定を早めに気づけるようにする (無音で
   // ヒューリスティック検知のみに落ちるのが一番わかりにくい)。
-  warnIfHooksBlocked(PORT, (message) => console.warn(`[prontella] ${message}`));
+  warnIfHooksBlocked(PORT, (message) => console.warn(`[mori] ${message}`));
   if (HOST !== '127.0.0.1' && HOST !== 'localhost' && HOST !== '::1') {
     console.warn(
-      `[prontella] ******************************************************************\n` +
-      `[prontella] 警告: ${HOST} にバインドしています。deck は認証を持たず、到達できる\n` +
-      `[prontella] 相手すべてにフルアクセスのターミナル・ファイル編集・VNC 操作を許します。\n` +
-      `[prontella] 信頼できるネットワーク (VPN/トンネル内など) でのみ使用してください。\n` +
-      `[prontella] ******************************************************************`,
+      `[mori] ******************************************************************\n` +
+      `[mori] 警告: ${HOST} にバインドしています。deck は認証を持たず、到達できる\n` +
+      `[mori] 相手すべてにフルアクセスのターミナル・ファイル編集・VNC 操作を許します。\n` +
+      `[mori] 信頼できるネットワーク (VPN/トンネル内など) でのみ使用してください。\n` +
+      `[mori] ******************************************************************`,
     );
   }
 });

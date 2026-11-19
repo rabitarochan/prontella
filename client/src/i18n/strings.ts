@@ -40,10 +40,10 @@ const CORE_STRINGS = {
   },
 
   // ---- アプリ / タブタイトル ----
-  'app.titleWaiting': { ja: '({n}) 確認待ち — Prontella', en: '({n}) needs input — Prontella' },
+  'app.titleWaiting': { ja: '({n}) 確認待ち — Mori', en: '({n}) needs input — Mori' },
 
   // ---- モバイル (/m) ----
-  'mobile.title': { ja: 'Prontella', en: 'Prontella' },
+  'mobile.title': { ja: 'Mori', en: 'Mori' },
   'mobile.back': { ja: '一覧', en: 'List' },
   'mobile.refresh': { ja: '更新', en: 'Refresh' },
   'mobile.activeTitle': { ja: '稼働中のエージェント', en: 'Active agents' },
@@ -230,7 +230,7 @@ const CORE_STRINGS = {
   'timeline.empty': { ja: 'タイムラインはまだ空です', en: 'Nothing on the timeline yet' },
   'timeline.emptyHint': {
     ja: '「✦ Claude 起動」やチャットで開いたセッションの指示と、エージェントの思考の要点、最後の報告がここに並びます。',
-    en: 'Instructions, the gist of each agent thought and the final report show up here for sessions started from Prontella.',
+    en: 'Instructions, the gist of each agent thought and the final report show up here for sessions started from Mori.',
   },
   'timeline.close': { ja: 'タイムラインを閉じる', en: 'Close timeline' },
   'timeline.openWorktree': { ja: 'この worktree を開く', en: 'Open this worktree' },
@@ -293,7 +293,7 @@ const CORE_STRINGS = {
   'vnc.paletteToggle': { ja: 'リモートデスクトップ (VNC) を開閉', en: 'Toggle remote desktop (VNC)' },
   'metrics.paletteEnable': { ja: '診断: 匿名メトリクスの収集を有効にする (ローカル保存のみ)', en: 'Diagnostics: enable anonymous metrics (stored locally only)' },
   'metrics.paletteDisable': { ja: '診断: 匿名メトリクスの収集を無効にする', en: 'Diagnostics: disable anonymous metrics' },
-  'metrics.paletteLocked': { ja: '診断: メトリクスは PRONTELLA_METRICS で固定されています ({tier})', en: 'Diagnostics: metrics tier is locked by PRONTELLA_METRICS ({tier})' },
+  'metrics.paletteLocked': { ja: '診断: メトリクスは MORI_METRICS で固定されています ({tier})', en: 'Diagnostics: metrics tier is locked by MORI_METRICS ({tier})' },
   'metrics.paletteExport': { ja: '診断: 匿名メトリクスのバンドルをダウンロード', en: 'Diagnostics: download anonymous metrics bundle' },
   'metrics.railTooltip': { ja: 'メトリクス収集中: {tier}', en: 'Collecting metrics: {tier}' },
   'vnc.connect': { ja: '接続', en: 'Connect' },
@@ -341,8 +341,8 @@ const CORE_STRINGS = {
     en: 'Linux: run x11vnc (X11) / wayvnc (Wayland) / gnome-remote-desktop, etc.',
   },
   'vnc.configHint': {
-    ja: '接続先は ~/.prontella/config.json の "vnc" キー (例: {"vnc": {"host": "127.0.0.1", "port": 5900}}) か、環境変数 PRONTELLA_VNC_HOST / PRONTELLA_VNC_PORT で変更できます。',
-    en: 'The target can be changed via the "vnc" key in ~/.prontella/config.json (e.g. {"vnc": {"host": "127.0.0.1", "port": 5900}}) or the PRONTELLA_VNC_HOST / PRONTELLA_VNC_PORT environment variables.',
+    ja: '接続先は ~/.mori/config.json の "vnc" キー (例: {"vnc": {"host": "127.0.0.1", "port": 5900}}) か、環境変数 MORI_VNC_HOST / MORI_VNC_PORT で変更できます。',
+    en: 'The target can be changed via the "vnc" key in ~/.mori/config.json (e.g. {"vnc": {"host": "127.0.0.1", "port": 5900}}) or the MORI_VNC_HOST / MORI_VNC_PORT environment variables.',
   },
   'vnc.retryProbe': { ja: '再確認', en: 'Check again' },
 } as const satisfies Record<string, Record<Lang, string>>;

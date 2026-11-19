@@ -11,7 +11,7 @@ function input(over: Partial<ReportInput> = {}): ReportInput {
 
 describe('TimelineStore', () => {
   it('kind / title の無い旧スキーマの DB を開くと列が足され、旧行は空文字で読める', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prontella-timeline-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mori-timeline-'));
     const file = path.join(dir, 'timeline.db');
     const legacy = new DatabaseSync(file);
     legacy.exec(`
@@ -80,7 +80,7 @@ describe('TimelineStore', () => {
 
 describe('timelineDbPath', () => {
   it('旧称 times.db を付随ファイルごと timeline.db に引き継ぎ、既に timeline.db があれば触らない', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prontella-timeline-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mori-timeline-'));
     try {
       fs.writeFileSync(path.join(dir, 'times.db'), 'db');
       fs.writeFileSync(path.join(dir, 'times.db-wal'), 'wal');

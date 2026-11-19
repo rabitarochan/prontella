@@ -25,7 +25,7 @@ function trendFlag(m) {
 
 export function renderMarkdown(runs, { tier, dir, bad, files }) {
   const out = [];
-  out.push(`# Prontella metrics summary (${tier})\n`);
+  out.push(`# Mori metrics summary (${tier})\n`);
   out.push(`- source: \`${dir}\` (${files} files, ${bad} unreadable lines)`);
   out.push(`- runs: ${runs.length}\n`);
 

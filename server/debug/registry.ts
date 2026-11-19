@@ -113,7 +113,7 @@ export interface ResolveEnv {
   config: DebugAdapterConfig;
   execPath: string;
   home: string;
-  /** `~/.prontella/tools` */
+  /** `~/.mori/tools` */
   toolsDir: string;
   /** terminalEnv() の PATH (csharp の `netcoredbg` を探す) */
   envPath?: string;
@@ -129,9 +129,9 @@ export function toolsEntry(toolsDir: string, id: AdapterId): string {
 }
 
 /**
- * 解決順: 1. config の明示指定 2. `~/.prontella/tools/<dir>/<ver>/` 3. node は VS Code 拡張 `ms-vscode.js-debug-*`
+ * 解決順: 1. config の明示指定 2. `~/.mori/tools/<dir>/<ver>/` 3. node は VS Code 拡張 `ms-vscode.js-debug-*`
  * (新しい版から。ponytail: 文字列降順)、csharp は PATH の `netcoredbg` 4. null (= 呼び出し側がダウンロードして 2 を作る)。
- * `.js` は必ず prontella と同じ node (execPath) で起動する — `.cmd` シム問題も PATH 依存も無い
+ * `.js` は必ず mori と同じ node (execPath) で起動する — `.cmd` シム問題も PATH 依存も無い
  */
 export function resolveAdapter(r: ResolveEnv, id: AdapterId): Launch | null {
   if (id === 'csharp') {

@@ -39,13 +39,13 @@ const oldDefault = (prefix: string, termSessions: string[] = []) => ({
     children: [oldLeaf(`${prefix}-files`, 'files'), oldLeaf(`${prefix}-term`, 'term', termSessions)],
   },
 });
-const setOld = (root: string, layout: unknown) => storage.set(`prontella.tileLayout.${root}`, JSON.stringify(layout));
+const setOld = (root: string, layout: unknown) => storage.set(`mori.tileLayout.${root}`, JSON.stringify(layout));
 const setSelected = (owner: { repoId: string; root: string } | null) =>
-  storage.set('prontella.selected', JSON.stringify(owner && { repoId: owner.repoId, worktreePath: owner.root }));
+  storage.set('mori.selected', JSON.stringify(owner && { repoId: owner.repoId, worktreePath: owner.root }));
 
 /** そのタイル id の保存スライスに、開いているファイルタブを 1 枚入れる。 */
 function setFileTab(root: string, leafId: string, path: string) {
-  const key = `prontella.editorState.${root}`;
+  const key = `mori.editorState.${root}`;
   const doc = JSON.parse(storage.get(key) ?? '{"version":2,"leaves":{}}');
   doc.leaves[leafId] = {
     groups: { type: 'leaf', id: `${leafId}-g`, tabs: [{ kind: 'editor', path }], activeKey: `editor:${path}` },
@@ -87,7 +87,7 @@ const where = (doc: WorkspacesDoc, id: string) =>
         .map((side) => `${w.name}:${name(l.root)}:${side}`),
     ]),
   );
-const saved = () => JSON.parse(storage.get('prontella.workspaces')!) as WorkspacesDoc;
+const saved = () => JSON.parse(storage.get('mori.workspaces')!) as WorkspacesDoc;
 
 beforeEach(() => {
   storage.clear();
@@ -113,7 +113,7 @@ describe('最初の読み込み', () => {
   });
 
   it('保存した文書が壊れていたら、以前の版のデータ (無ければ空) から作り直す', async () => {
-    storage.set('prontella.workspaces', '{not json');
+    storage.set('mori.workspaces', '{not json');
     setSelected(A);
     const store = await fresh();
     expect(view(store.getDoc())).toEqual({ tabs: ['*1:a'], focus: 'a', shown: true });
@@ -132,8 +132,8 @@ describe('以前の版の保存データ (選択が 1 つ、タイルの並び�
     expect(tile).toMatchObject({ id: 'a-files', view: 'files', ...A });
     expect(tile.panes.bottom).toMatchObject({ open: true, sessions: ['s1', 's2'] });
     // 古いデータは消え、新しい文書が保存されている
-    expect(storage.has('prontella.selected')).toBe(false);
-    expect(storage.has(`prontella.tileLayout.${A.root}`)).toBe(false);
+    expect(storage.has('mori.selected')).toBe(false);
+    expect(storage.has(`mori.tileLayout.${A.root}`)).toBe(false);
     expect(saved()).toEqual(doc);
   });
 
@@ -153,13 +153,13 @@ describe('以前の版の保存データ (選択が 1 つ、タイルの並び�
     const store = await fresh();
     expect(view(store.getDoc())).toEqual({ tabs: ['*1:∅'], focus: null, shown: false });
     // 選択していなかった worktree の古い並びは、開くときまで残しておく
-    expect(storage.has(`prontella.tileLayout.${A.root}`)).toBe(true);
+    expect(storage.has(`mori.tileLayout.${A.root}`)).toBe(true);
   });
 
   it('並べて開いていた worktree (試作版の保存データ) は、木の順に並ぶ', async () => {
     setSelected(B);
     storage.set(
-      'prontella.workspace',
+      'mori.workspace',
       JSON.stringify({
         type: 'split',
         id: 'v',
@@ -173,13 +173,13 @@ describe('以前の版の保存データ (選択が 1 つ、タイルの並び�
     );
     const store = await fresh();
     expect(view(store.getDoc())).toEqual({ tabs: ['*1:[a b]'], focus: 'b', shown: true });
-    expect(storage.has('prontella.workspace')).toBe(false);
+    expect(storage.has('mori.workspace')).toBe(false);
   });
 
   it('同じセッションや id が複数の worktree の古い並びにあっても、文書の中で重ならない', async () => {
     setSelected(B);
     storage.set(
-      'prontella.workspace',
+      'mori.workspace',
       JSON.stringify({
         type: 'split',
         id: 'v',
@@ -211,7 +211,7 @@ describe('worktree を初めて開くときの引き継ぎ', () => {
     const doc = store.getDoc();
     expect(view(doc)).toEqual({ tabs: ['*1:[a b]'], focus: 'b', shown: true });
     expect(where(doc, 's9')).toEqual(['1:b:bottom']);
-    expect(storage.has(`prontella.tileLayout.${B.root}`)).toBe(false);
+    expect(storage.has(`mori.tileLayout.${B.root}`)).toBe(false);
   });
 
   it('ドラッグして落としたときも同じ', async () => {
@@ -222,7 +222,7 @@ describe('worktree を初めて開くときの引き継ぎ', () => {
     store.dropWorktreeTile(doc.activeId, B, leaves(activeWorkspace(doc).root)[0].id, 'bottom');
     expect(view(store.getDoc()).tabs).toEqual(['*1:{a b}']);
     expect(where(store.getDoc(), 's9')).toEqual(['1:b:bottom']);
-    expect(storage.has(`prontella.tileLayout.${B.root}`)).toBe(false);
+    expect(storage.has(`mori.tileLayout.${B.root}`)).toBe(false);
   });
 
   it('タイルが無くペインだけが残っていた古いデータ (試作版) は、タイルを 1 枚立ててペインを引き継ぐ', async () => {
@@ -267,7 +267,7 @@ describe('worktree を初めて開くときの引き継ぎ', () => {
 });
 
 describe('画面から外したタイルを取っておく (ワークスペースを閉じる / repo をアーカイブ・外す)', () => {
-  const parkedOf = (root: string) => JSON.parse(storage.get(`prontella.tileLayout.${root}`) ?? 'null');
+  const parkedOf = (root: string) => JSON.parse(storage.get(`mori.tileLayout.${root}`) ?? 'null');
   const tileIds = (doc: WorkspacesDoc) => doc.workspaces.map((w) => leaves(w.root).map((l) => l.id));
 
   it('ワークスペースを閉じても、同じ worktree を開けば同じタイルが戻る (id がそのまま = 中身も戻る)', async () => {
@@ -377,13 +377,13 @@ describe('画面から外したタイルを取っておく (ワークスペー�
   });
 
   it('読めない保存データは、その worktree を開くときに消す (残り続けない)', async () => {
-    storage.set(`prontella.tileLayout.${A.root}`, '{not json');
-    storage.set(`prontella.tileLayout.${B.root}`, JSON.stringify({ version: 2, root: null }));
-    storage.set(`prontella.tileLayout.${C.root}`, JSON.stringify({ version: 3, root: oldLeaf('x', 'files') }));
+    storage.set(`mori.tileLayout.${A.root}`, '{not json');
+    storage.set(`mori.tileLayout.${B.root}`, JSON.stringify({ version: 2, root: null }));
+    storage.set(`mori.tileLayout.${C.root}`, JSON.stringify({ version: 3, root: oldLeaf('x', 'files') }));
     const store = await fresh();
     for (const owner of [A, B, C]) {
       store.openWorktreeTile(owner);
-      expect(storage.has(`prontella.tileLayout.${owner.root}`)).toBe(false);
+      expect(storage.has(`mori.tileLayout.${owner.root}`)).toBe(false);
     }
     expect(view(store.getDoc()).tabs).toEqual(['*1:[a b c]']);
   });
@@ -537,7 +537,7 @@ describe('セッション一覧との突き合わせ', () => {
 
 describe('一覧のクリックを「切り替え」にしているとき', () => {
   it('worktree ごとの画面へ切り替える。並べる操作 (空のワークスペースへ落とす) は、設定に関係なく並べる', async () => {
-    storage.set('prontella.worktreeClick', 'switch');
+    storage.set('mori.worktreeClick', 'switch');
     const store = await fresh();
     store.openWorktreeTile(A, 'r1 / a');
     store.openWorktreeTile(B, 'r1 / b');
@@ -549,7 +549,7 @@ describe('一覧のクリックを「切り替え」にしているとき', () =
   });
 
   it('閉じたワークスペースのタイルは、切り替えで開き直しても戻る', async () => {
-    storage.set('prontella.worktreeClick', 'switch');
+    storage.set('mori.worktreeClick', 'switch');
     const store = await fresh();
     store.openWorktreeTile(A, 'r1 / a');
     const first = store.getDoc().activeId;

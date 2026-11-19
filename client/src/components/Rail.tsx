@@ -30,7 +30,7 @@ export default function Rail({ onOpenPalette }: { onOpenPalette: () => void }) {
     <aside className="rail">
       <div className="rail-title">
         <button className="rail-logo" title={t('rail.backToDeck')} onClick={leaveWorkspaces}>
-          <span className="rail-logo-mark">◆</span> Prontella
+          <span className="rail-logo-mark">◆</span> Mori
         </button>
         <span className="rail-title-actions">
           <button

@@ -1,4 +1,4 @@
-// Isolated prontella server lifecycle (spawn / ready-wait / kill) for the bench harness.
+// Isolated mori server lifecycle (spawn / ready-wait / kill) for the bench harness.
 // 罠2 (pj-isolated-verify): Volta シムは USERPROFILE 差し替え後に LocalAppData を見失って
 // 死ぬため、実体 node.exe (= process.execPath。子プロセスとして実行しているこの harness
 // 自身の execPath が既に実体を指している) で tsx の CLI を直叩きする。

@@ -1,4 +1,4 @@
-## Project Rules (prontella)
+## Project Rules (mori)
 
 > Added by `/fable-team:grow`. Outside the fable markers so `init` does not overwrite it.
 

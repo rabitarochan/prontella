@@ -1,7 +1,7 @@
 ---
 name: pj-dap-bridge
 description: >
-  prontella のデバッガーブリッジ (server/debug/* + client/src/debug/* + DebugTab) にアダプターを足す・
+  mori のデバッガーブリッジ (server/debug/* + client/src/debug/* + DebugTab) にアダプターを足す・
   直す・検証するときの定石。vscode-js-debug 固有の実測挙動 (TCP・startDebugging の子セッション・
   `type:"node"` が無応答・source.name の絶対パス・アダプターが自分で終わらない)、自動ダウンロードの罠
   (tarball に package.json が無い・GNU tar が `C:` をリモート扱い)、env の罠 (terminalEnv に node が無い)、
@@ -11,7 +11,7 @@ description: >
   委任するとき、brief の References にこのファイルのパスを入れる。
 ---
 
-# pj-dap-bridge — デバッグアダプターを足す・直す・検証する定石 (prontella)
+# pj-dap-bridge — デバッグアダプターを足す・直す・検証する定石 (mori)
 
 ## 収録基準
 
@@ -20,7 +20,7 @@ DAP ブリッジ固有で、**コードを読んでも分からない**こと (�
 
 ## 0. 構造 (どこを触るか)
 
-- ワイヤーは**素の DAP + `sessionId`** (`/ws/debug?root=`)。サーバー状態は合成イベント `prontella/status` / `prontella/session`
+- ワイヤーは**素の DAP + `sessionId`** (`/ws/debug?root=`)。サーバー状態は合成イベント `mori/status` / `mori/session`
 - `server/debug/registry.ts` アダプター表・config 検証 (`debug.<id>.dapDebugServer`)・解決順・自動ダウンロード /
   `host.ts` プロセス 1 本 (TCP、port 0) と接続 / `session.ts` 1 WS = 1 実行、接続の集合、launch 引数の注入、
   パス書き換え、逆要求、後始末 / `launchConfig.ts` JSONC・変数置換・内蔵既定 (純関数)
@@ -35,7 +35,7 @@ DAP ブリッジ固有で、**コードを読んでも分からない**こと (�
 1. **スパイクを先に書く** (`scripts/dap-spike/d1.mjs` を複製)。測るのは listen までの時間・`initialized` の順序・
    逆要求の種類 (`startDebugging` / `runInTerminal`)・`stopped` がどの接続に来るか・BP の `verified` の形・
    `source.path` の形 (ドライブ文字の大小)・disconnect / kill 後に debuggee が消えるか・RSS・output の category
-2. `registry.ts`: `ADAPTER_IDS` と `resolveAdapter` に足す。解決順は config 明示 > `~/.prontella/tools` > VS Code 拡張 > ダウンロード
+2. `registry.ts`: `ADAPTER_IDS` と `resolveAdapter` に足す。解決順は config 明示 > `~/.mori/tools` > VS Code 拡張 > ダウンロード
 3. `launchConfig.ts`: 対象 `type` と内蔵既定。**VS Code が拡張側で埋める値 (`type` の読み替え、`cwd` の `${workspaceFolder}`)
    はサーバーが埋める** — 素の DAP サーバーは何も補わない
 4. `session.ts`: 逆要求の応答と `DROP_EVENTS`。クライアント側は `INITIALIZE_ARGS` の `adapterID`
@@ -89,7 +89,7 @@ DAP ブリッジ固有で、**コードを読んでも分からない**こと (�
 - **PATH の `tar` が GNU tar (Git for Windows `usr/bin`) だと `C:\...` を「ホスト C のリモート」と解釈する**
   (`Cannot connect to C: resolve failed`)。cwd を揃えて**相対パス**で渡す (bsdtar / GNU tar どちらでも通る)
 - **`terminalEnv()` の PATH に node が無い** (mise / Volta はシェル profile でだけ入れる)。js-debug は `runtimeExecutable` 既定 `node`
-  を PATH から引くので、prontella 自身の node のディレクトリーを **PATH の末尾**に足す (`withNodeFallback`)。先頭に足すと
+  を PATH から引くので、mori 自身の node のディレクトリーを **PATH の末尾**に足す (`withNodeFallback`)。先頭に足すと
   ユーザーの node より勝ってしまう (`pj-child-env` の決定則)
 - ダウンロードは single-flight、完成形 (`<ver>/`) は最後の rename でだけ現れる。残骸は `.part` / `.tmp` / `.tar.gz`
 
@@ -116,4 +116,4 @@ DAP ブリッジ固有で、**コードを読んでも分からない**こと (�
   続行 → 終了 → **再開始** / 停止ボタン → debuggee が消える / リロード後の BP 復元 / 敵対的入力 (`../x.js`、未知 name、
   `${env:X}`、request 不一致、未許可コマンド) が `success:false` で未転送 / 未登録 root は refused + 4003
 - 後始末: 4711 の server と `--user-data-dir` で特定した Chrome を kill、`dapDebugServer` / debuggee の node.exe が無い、
-  実 `~/.prontella` のタイムスタンプ不変、`tools/` が実 home に無い
+  実 `~/.mori` のタイムスタンプ不変、`tools/` が実 home に無い

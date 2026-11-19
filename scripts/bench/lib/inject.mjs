@@ -95,17 +95,17 @@ export function benchInstrumentationScript() {
   })();`;
 }
 
-/** ページ A (worktree) 用: store.ts の Selection 形式 (prontella.selected) を直接書く。 */
+/** ページ A (worktree) 用: store.ts の Selection 形式 (mori.selected) を直接書く。 */
 export function selectionInitScript(repoId, worktreePath) {
   return `try {
-    localStorage.setItem('prontella.selected', JSON.stringify({ repoId: ${JSON.stringify(repoId)}, worktreePath: ${JSON.stringify(worktreePath)} }));
+    localStorage.setItem('mori.selected', JSON.stringify({ repoId: ${JSON.stringify(repoId)}, worktreePath: ${JSON.stringify(worktreePath)} }));
   } catch {}`;
 }
 
 /**
  * ページ B (monitor) 用: monitorViewStore.ts のセッションストレージキー。
  *
- * `prontella.selected` は localStorage (= 同一オリジンの全タブ/ウィンドウで共有) なので、
+ * `mori.selected` は localStorage (= 同一オリジンの全タブ/ウィンドウで共有) なので、
  * ページ A の init script が書いた選択がここにも見える。App.tsx の「選択優先」effect が
  * 選択残存を検知すると monitorActive を即座に false へ戻してしまう (layout/mainMode.ts
  * のコメント参照) ため、このページ自身の document では選択を持たない状態にしてから
@@ -114,7 +114,7 @@ export function selectionInitScript(repoId, worktreePath) {
  */
 export function monitorInitScript() {
   return `try {
-    localStorage.removeItem('prontella.selected');
-    sessionStorage.setItem('prontella.monitorActive', '1');
+    localStorage.removeItem('mori.selected');
+    sessionStorage.setItem('mori.monitorActive', '1');
   } catch {}`;
 }

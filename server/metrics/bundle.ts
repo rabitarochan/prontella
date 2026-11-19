@@ -46,5 +46,5 @@ export function buildAnonBundle(version: string | null, dir = metricsDir('anon')
 }
 
 export function bundleFileName(now = new Date()): string {
-  return `prontella-diagnostics-${now.toISOString().slice(0, 10)}.jsonl.gz`;
+  return `mori-diagnostics-${now.toISOString().slice(0, 10)}.jsonl.gz`;
 }

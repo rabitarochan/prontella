@@ -38,7 +38,7 @@ describe('isClaudeSessionId: シェルのコマンドラインに埋める ID �
   });
 });
 
-// claudeCommand そのものは呼ばない — 実際の ~/.prontella/hook-settings.json を書き換える (hooks.ts の注意書き)
+// claudeCommand そのものは呼ばない — 実際の ~/.mori/hook-settings.json を書き換える (hooks.ts の注意書き)
 describe('resumeArg: claude のコマンドラインに足す --resume', () => {
   it('会話 ID を渡すと --resume を付ける', () => {
     expect(resumeArg(ID)).toBe(` --resume ${ID}`);

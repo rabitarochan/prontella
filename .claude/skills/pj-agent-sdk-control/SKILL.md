@@ -1,7 +1,7 @@
 ---
 name: pj-agent-sdk-control
 description: >
-  prontella で Agent SDK の control request (supportedCommands / supportedModels /
+  mori で Agent SDK の control request (supportedCommands / supportedModels /
   usage_EXPERIMENTAL_* 等、プロンプトを送らずに Query から引くデータ) を使って
   サーバー側に機能を足すときの定石。Query の寿命設計 (常駐 1 本 + single-flight +
   TTL)、EXPERIMENTAL API の縮退規律、型定義より広い実ペイロードの扱い、実資格情報が
@@ -17,7 +17,7 @@ description: >
   実装・調査タスクを委任するとき、brief の References にこのファイルのパスを入れる。
 ---
 
-# pj-agent-sdk-control — Agent SDK の control request で機能を作る定石(prontella)
+# pj-agent-sdk-control — Agent SDK の control request で機能を作る定石(mori)
 
 ## 収録基準
 
@@ -27,7 +27,7 @@ SDK の一般的な使い方 (query の呼び方・メッセージの流し方) 
 
 ## 0. 経路の切り分け — hook と control request は別物
 
-prontella が Claude から情報を得る経路は 2 つあり、**設計上の制約がまったく違う**。
+mori が Claude から情報を得る経路は 2 つあり、**設計上の制約がまったく違う**。
 
 | | hook (`/api/hooks/*`) | control request (`Query` のメソッド) |
 | --- | --- | --- |
@@ -98,7 +98,7 @@ prontella が Claude から情報を得る経路は 2 つあり、**設計上の
 
 - **問題**: [[pj-isolated-verify]] の隔離ホーム (`USERPROFILE` 差し替え) では
   `~/.claude/.credentials.json` が見えないため、**サーバー → SDK の実データ経路は測れない**。
-  かといって実ホームでサーバーを起動すると `~/.prontella/` の共有資材に触れる
+  かといって実ホームでサーバーを起動すると `~/.mori/` の共有資材に触れる
 - **打ち手**: **サーバー層とクライアント層を別々に測る**。
   ①**実データ経路**は、サーバーを起動せずに **`tsx` からモジュールを直接 import して関数を叩く**
   (`node_modules/.bin/tsx.cmd --eval 'import("./server/usage.ts").then(...)'`)。
@@ -112,9 +112,9 @@ prontella が Claude から情報を得る経路は 2 つあり、**設計上の
   §3 の「型より広い」も「2 段階の null」も再現できず、検証が素通りする
 - **①で `AgentSessionManager` ごと起こすとき** (`vt/times-01/sdk-probe3.ts` が例): 偽 WebSocket には
   `send` / `on` に加えて **`close()` が要る** (kill 時の pump が呼び、無いと TypeError で落ちて結果が
-  出ない)。`schedulePersist` が**実 `~/.prontella/agent-sessions/` に一時レコードを書く**ので、
+  出ない)。`schedulePersist` が**実 `~/.mori/agent-sessions/` に一時レコードを書く**ので、
   最後に必ず `kill()` し、前後のファイル一覧の差が空であることを結果に含める。
-  `PRONTELLA_METRICS=off` で起動し、メトリクスの dev ログも書かせない
+  `MORI_METRICS=off` で起動し、メトリクスの dev ログも書かせない
 - **「指示を送ったとき」の経路は、ローカルコマンドを指示にすればトークンなしで測れる**
   (2026-11-16 実測、CLI 2.1.322): `/usage` を prompt として送ると、モデルを呼ばずにターンが 1 つ回る
   (イベントは user → assistant (コマンド出力の合成) → result、status は busy → idle。トランスクリプトに

@@ -1,9 +1,9 @@
 ---
 name: pj-client-ui-state
-description: prontella のクライアント(React / Monaco / xterm / react-arborist / react-resizable-panels)で、再レンダーや状態の寿命(再マウント・ポータル・DOM 移動で死ぬ中身)、タイルや分割レイアウト、リストのドラッグ & ドロップ並び替え、WebSocket 接続の生死と調停、設定(.editorconfig 等)の適用に触れるときの落とし穴と切り分け手順。エディター・ファイルツリー・ステータスバー・保存経路・ターミナル・タイル分割・埋め込み iframe を変更する実装/調査タスクを委任するとき、brief の References にこのファイルのパスを入れる。
+description: mori のクライアント(React / Monaco / xterm / react-arborist / react-resizable-panels)で、再レンダーや状態の寿命(再マウント・ポータル・DOM 移動で死ぬ中身)、タイルや分割レイアウト、リストのドラッグ & ドロップ並び替え、WebSocket 接続の生死と調停、設定(.editorconfig 等)の適用に触れるときの落とし穴と切り分け手順。エディター・ファイルツリー・ステータスバー・保存経路・ターミナル・タイル分割・埋め込み iframe を変更する実装/調査タスクを委任するとき、brief の References にこのファイルのパスを入れる。
 ---
 
-# pj-client-ui-state — クライアント状態・再レンダー・設定適用の定石(prontella)
+# pj-client-ui-state — クライアント状態・再レンダー・設定適用の定石(mori)
 
 ## 収録基準
 
@@ -470,7 +470,7 @@ description: prontella のクライアント(React / Monaco / xterm / react-arbo
   コマンドも `monaco.editor.registerCommand` で 1 個だけ張り、URI を引数で運んで
   レジストリー経由でディスパッチする。`CodeLensProvider.onDidChange` は `IEvent<this>` なので
   `Emitter<CodeLensProvider>` を作り **provider 自身を fire** する (`ConflictResolvePane` が実装例)
-- **検証**: **漏れ先の画面で・同じパスのファイルを・可視状態で**開いて数える。prontella は
+- **検証**: **漏れ先の画面で・同じパスのファイルを・可視状態で**開いて数える。mori は
   `${leafId}-conflict/${path}` と `${leafId}/${path}` で URI を分けているので、同じファイルを
   両方で同時に開くのが最も厳しい対照になる。隠れたタブ (`display:none`) で数えると Monaco が
   そもそも描画しないので**必ず 0 になり偽の PASS** が出る (2026-09-17 実測。pj-isolated-verify 罠 29)

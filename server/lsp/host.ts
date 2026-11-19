@@ -133,8 +133,8 @@ const PROJECT_INIT_TIMEOUT_MS = 180_000;
 const CRASH_WINDOW_MS = 60_000;
 const CRASH_LIMIT = 3;
 const STDERR_TAIL = 4096;
-// PRONTELLA_LSP_TRACE=1 で LS との往復 (method / id / エラー) を stdout に出す。本文は出さない
-const TRACE = process.env.PRONTELLA_LSP_TRACE === '1';
+// MORI_LSP_TRACE=1 で LS との往復 (method / id / エラー) を stdout に出す。本文は出さない
+const TRACE = process.env.MORI_LSP_TRACE === '1';
 function trace(dir: '>' | '<', proc: { key: string }, msg: JsonRpcMessage): void {
   if (!TRACE) return;
   const who = proc.key.split('\0').slice(1).join('/');

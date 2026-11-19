@@ -16,7 +16,7 @@ import path from 'node:path';
 import { childEnv, envGet, windowsExecutableCandidates } from './childEnv.js';
 
 /** 起動コマンドの上書き。フルパスでも PATH 上の名前でもよい。 */
-const OVERRIDE_ENV = 'PRONTELLA_EDITOR_CMD';
+const OVERRIDE_ENV = 'MORI_EDITOR_CMD';
 
 export interface EditorLaunchTarget {
   /** 起動する実行ファイル。 */
@@ -67,7 +67,7 @@ function nativeAppFor(exe: string): string {
 
 /**
  * 起動対象を解決する。見つからなければ null。
- * 優先順: PRONTELLA_EDITOR_CMD > PATH 上の `code`。
+ * 優先順: MORI_EDITOR_CMD > PATH 上の `code`。
  */
 export function resolveEditor(): EditorLaunchTarget | null {
   const override = process.env[OVERRIDE_ENV];

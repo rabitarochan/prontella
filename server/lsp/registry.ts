@@ -187,7 +187,7 @@ export interface ResolveEnv {
   pid: number;
   exists: (abs: string) => boolean;
   listDir: (abs: string) => string[];
-  /** prontella 自身の node_modules の tsgo (`bundledTsgoPath()`)。無い配布形態では null */
+  /** mori 自身の node_modules の tsgo (`bundledTsgoPath()`)。無い配布形態では null */
   bundledTsgo: string | null;
 }
 
@@ -200,7 +200,7 @@ export interface ResolveEnv {
  *   3. config.json の明示指定
  *   4. PATH 上の typescript-language-server (npm global の配置: `<dir>/node_modules/.../cli.mjs`)。
  *      `.cmd` シムは shell 無しで起動できないので実体の cli.mjs を process.execPath で叩く
- *   5. prontella 自身の node_modules の tsgo (`bundledTsgoPath()`)。ワークスペースに TypeScript が無いプロジェクト
+ *   5. mori 自身の node_modules の tsgo (`bundledTsgoPath()`)。ワークスペースに TypeScript が無いプロジェクト
  *      (JS のみ、スクリプト置き場) でも動かすための最後の手。ユーザーのもの (1〜4) より後
  *   6. null (= disabled。無い環境が普通なのでエラーにしない)
  */
@@ -234,7 +234,7 @@ export function resolveLaunch(r: ResolveEnv): Launch | null {
 }
 
 /**
- * prontella 自身の依存にある TypeScript 7 の実行ファイル。dev (`server/lsp/`) と dist (`dist/server/lsp/`) の
+ * mori 自身の依存にある TypeScript 7 の実行ファイル。dev (`server/lsp/`) と dist (`dist/server/lsp/`) の
  * どちらからも同じ node_modules に届く。プラットフォーム package の `exports` は `./package.json` だけなので
  * それを解決して `lib/` を組む (typescript/lib/getExePath.js と同じ規則)。
  * ponytail: typescript は devDependency なので npm 配布版では null → 従来どおり disabled。配布版でも効かせるなら
@@ -256,13 +256,13 @@ export function bundledTsgoPath(platform: NodeJS.Platform, arch: string): string
  *   3. PATH 上の `roslyn-language-server` (dotnet tool。`.exe` は実体なので shell 無しで起動できる)
  *   4. `~/.dotnet/tools/roslyn-language-server`
  *   5. null
- * 既定引数: --stdio、ログ先 (無いと起動しない)、--clientProcessId (prontella が死んだら LS も終わる。
+ * 既定引数: --stdio、ログ先 (無いと起動しない)、--clientProcessId (mori が死んだら LS も終わる。
  * Windows は孤児を殺さない)。--autoLoadProjects は使わない — root 配下の全プロジェクト (worktree の
  * 複製まで) を読んで 118 秒 / 900MB になる (RESULTS.md R2)。代わりにセッションが最寄りの .sln を
  * `solution/open` する (25 秒 / ~450MB。R3)。
  */
 function resolveCsharp(r: ResolveEnv): Launch | null {
-  const logDir = path.join(r.tmpDir, 'prontella-roslyn');
+  const logDir = path.join(r.tmpDir, 'mori-roslyn');
   const args = ['--stdio', '--logLevel', 'Information', '--extensionLogDirectory', logDir, '--clientProcessId', String(r.pid)];
   const exe = r.platform === 'win32' ? '.exe' : '';
   if (r.config.command) return { command: r.config.command, args: r.config.args ?? args, source: 'config', logDir };

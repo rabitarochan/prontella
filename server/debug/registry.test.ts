@@ -20,7 +20,7 @@ describe('checkDebugConfig', () => {
 
 describe('resolveAdapter', () => {
   const home = path.resolve('/home/u');
-  const toolsDir = path.join(home, '.prontella', 'tools');
+  const toolsDir = path.join(home, '.mori', 'tools');
   const ext = path.join(home, '.vscode', 'extensions');
   const base = { execPath: 'node', home, toolsDir, listDir: () => [] as string[] };
   it('node: config > tools > VS Code 拡張 (新しい版) > null', () => {

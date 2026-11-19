@@ -407,18 +407,18 @@ export function hashText(text: string): string {
   return (hash >>> 0).toString(36);
 }
 
-export const EDITOR_STATE_STORAGE_PREFIX = 'prontella.editorState.';
+export const EDITOR_STATE_STORAGE_PREFIX = 'mori.editorState.';
 // 以前の版が worktree ごとに保存していたタイルの並びのキー。いまの並びはワークスペース
 // ごと (layout/workspacesStore.ts) で、このキーは「その worktree を初めて開くときに
 // 取り込んで消す」ためだけに読む。依存方向を一方向に保つため (layout/* → editorState.ts)、
 // 定数の定義はこちらに置く。
-export const TILE_LAYOUT_STORAGE_PREFIX = 'prontella.tileLayout.';
+export const TILE_LAYOUT_STORAGE_PREFIX = 'mori.tileLayout.';
 // layout/sessionGroupsState.ts のセッショングループ (ターミナル / エージェント) 永続化キー。TILE_LAYOUT_STORAGE_PREFIX と
 // 同じ理由でこちらに置く (layout/* → editorState.ts の一方向依存を保つため)。
-export const TERM_STATE_STORAGE_PREFIX = 'prontella.termState.';
+export const TERM_STATE_STORAGE_PREFIX = 'mori.termState.';
 // ChangesTab のコミットメッセージ下書き。worktree 単位 (repo 単位ではない — worktree ごとに
 // index が独立しているため)。ここに置くのは removeWorktreeLocalState と同じ寿命だから。
-export const COMMIT_DRAFT_STORAGE_PREFIX = 'prontella.commitDraft.';
+export const COMMIT_DRAFT_STORAGE_PREFIX = 'mori.commitDraft.';
 
 function emptyDoc(): WorktreeEditorState {
   return { version: 2, leaves: {} };

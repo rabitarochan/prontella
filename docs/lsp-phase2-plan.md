@@ -110,7 +110,7 @@ MVP 設計書 §6 の判定: 補完 p95 22ms ≤ 150ms かつ 4 本 ≈ 0.9GB �
 
 ## 5. C# の UX
 
-- **解析中の表示**: 温め（diagnostic pull 待ち）の間、ステータスに `LSP: 解析中` を出す。サーバーの `$/prontella/status` に
+- **解析中の表示**: 温め（diagnostic pull 待ち）の間、ステータスに `LSP: 解析中` を出す。サーバーの `$/mori/status` に
   `warming: <件数>` を載せ、クライアントは `warming > 0` で文言を変える（state は `ready` のまま。補完要求は保留され
   3 秒でタイムアウトするので、文言が無いと「効かない」に見える）
 - **ソリューションの固定**: `lsp.csharp.solution`（root 相対 or 絶対）を設定できるようにする。`checkLspConfig` で制御文字を弾き、
@@ -128,13 +128,13 @@ MVP 設計書 §6 の判定: 補完 p95 22ms ≤ 150ms かつ 4 本 ≈ 0.9GB �
 ### 設計
 - **タブにしない**。ファイルタブは root 相対パスがキーで、draft / dirty / conflict / エンコーディングの全経路が root 内前提。
   代わりに **読み取り専用ビューアーのモーダル**（`BlameModal.tsx` / `FileHistoryModal.tsx` と同じ作法、Monaco を 1 つ持つ）で開く
-- サーバー: `session.ts` に `$/prontella/readExternal { uri }` 要求（allowlist 追加）。`-ext` URI をプロセスの `ExtTable` で
+- サーバー: `session.ts` に `$/mori/readExternal { uri }` 要求（allowlist 追加）。`-ext` URI をプロセスの `ExtTable` で
   絶対パスに戻し、**サイズ上限 4MB**（`lib.dom.d.ts` 2.3MB が入る）で読んで `{ name, text, languageId }` を返す。
   root 内の 2MB 超ファイルも同じ経路で読む（`docToUri` を通すので root 外脱出は無い）。書き込み経路は作らない
 - クライアント: `providers.ts` の `provideDefinition` で `external` / 開けない root 内ファイルを捨てる代わりに、
-  **`prontella-ext:` スキームの読み取り専用モデル**を作って LocationLink を返す（peek でも中身が出る）。
-  `registerEditorOpener` で `prontella-ext:` を受けたらモーダルを開く（`workspaces.ts` の handle に `openExternal(uri, line)` を足す）
-- モデルの回収: モーダルを閉じても残る。**`prontella-ext:` モデルは 20 件を超えたら古いものから dispose**（LRU）。
+  **`mori-ext:` スキームの読み取り専用モデル**を作って LocationLink を返す（peek でも中身が出る）。
+  `registerEditorOpener` で `mori-ext:` を受けたらモーダルを開く（`workspaces.ts` の handle に `openExternal(uri, line)` を足す）
+- モデルの回収: モーダルを閉じても残る。**`mori-ext:` モデルは 20 件を超えたら古いものから dispose**（LRU）。
   トークン（opaque id）はプロセスの再起動で失効するので、失効後の要求は `null` → 「開けません」通知
 - 4 の References でも同じビューアーを使う（root 外の参照は捨てずにモーダルで開ける）
 

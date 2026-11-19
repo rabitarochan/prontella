@@ -1,15 +1,15 @@
 ---
 name: pj-isolated-verify
-description: prontella の動作検証を、原則としてユーザーの実設定・実リポジトリー・稼働中インスタンスに触れずに行う隔離環境手順(サーバー単体起動+実ブラウザー)と、隔離が観測対象を変えてしまう場合の例外規律。verifier / builder のスモーク・E2E 検証タスクを委任するとき、brief の References にこのファイルのパスを入れる。
+description: mori の動作検証を、原則としてユーザーの実設定・実リポジトリー・稼働中インスタンスに触れずに行う隔離環境手順(サーバー単体起動+実ブラウザー)と、隔離が観測対象を変えてしまう場合の例外規律。verifier / builder のスモーク・E2E 検証タスクを委任するとき、brief の References にこのファイルのパスを入れる。
 ---
 
-# pj-isolated-verify — 隔離検証環境(prontella)
+# pj-isolated-verify — 隔離検証環境(mori)
 
 ## 原理
 
-- 設定パスは `server/config.ts` の `os.homedir()/.prontella/config.json`。Windows の
+- 設定パスは `server/config.ts` の `os.homedir()/.mori/config.json`。Windows の
   `os.homedir()` は環境変数 `USERPROFILE` に従うため、**これを差し替えるだけで設定が完全隔離**される
-- ユーザーは本物の prontella を常用中(server 3711。dev も Vite 同居で同ポート)。**ポートは必ず別にする**
+- ユーザーは本物の mori を常用中(server 3711。dev も Vite 同居で同ポート)。**ポートは必ず別にする**
   (慣例: 4711 または 3799)。vite dev の proxy は 3711 固定なので、隔離検証では vite dev を使わず
   ビルド済み client を server 単体で配信する
 - **例外: 実ユーザー環境そのものが検証対象のときは USERPROFILE を差し替えない**。
@@ -21,7 +21,7 @@ description: prontella の動作検証を、原則としてユーザーの実設
   null になり**製品の不具合と区別がつかない**。2026-09-12 実測)。`.nuget` / `.npm` / `.cargo` /
   `.m2` のような**ホーム直下のツールキャッシュに依存する子プロセス**を起動する機能は、隔離 home では
   検証できないと最初から判断する。この場合は**ポート分離だけを維持**し、
-  代わりに **(a) 実データへの書き込み経路を事前に洗い出す**(`~/.prontella/config.json`、
+  代わりに **(a) 実データへの書き込み経路を事前に洗い出す**(`~/.mori/config.json`、
   `agent-sessions/`、`hook-settings.json`)**(b) 終了後に残骸の不在とファイルの健全性を確認して
   報告する**。隔離を外したことは所見に明記する
 
@@ -82,7 +82,7 @@ description: prontella の動作検証を、原則としてユーザーの実設
    - **HTML5 ネイティブ DnD は、判定がアプリ内ストア駆動なら untrusted DragEvent の合成で
      実経路ごと検証できる**(2026-08-22 実測: タブ DnD の並べ替え/分割/クロス leaf 転送を全て
      これで検証)。`new DataTransfer()` を作って dragstart → dragover → drop → dragend を
-     `dispatchEvent` する。prontella の DnD は「dragover 中に dataTransfer.getData が読めない
+     `dispatchEvent` する。mori の DnD は「dragover 中に dataTransfer.getData が読めない
      (protected mode)ため zustand ストアを正とする」設計なので、dataTransfer の中身が空でも
      製品コードと同じ分岐を通る。**dragstart の後はドロップオーバーレイ等の React 再レンダーを
      待ってから (実測 250ms) dragover を撃つ** — 即時に撃つとオーバーレイ未描画で空振りする
@@ -101,7 +101,7 @@ description: prontella の動作検証を、原則としてユーザーの実設
      状態を先に疑う
 6. **終了時の後始末(必須)**: サーバープロセス kill → ポート解放を確認 / ブラウザーページをクローズ /
    自分が使った `vt/<サブディレクトリー>` を削除(`vt/README.md` は消さない) /
-   実設定 `%USERPROFILE%\.prontella` のタイムスタンプが不変であることを確認して報告 /
+   実設定 `%USERPROFILE%\.mori` のタイムスタンプが不変であることを確認して報告 /
    `server/*.ts` を編集した作業なら、本物 (3711) が応答していることも確認して報告(罠 32)
 
 ## 罠(すべて実測済み)
@@ -232,11 +232,11 @@ description: prontella の動作検証を、原則としてユーザーの実設
     **node の実体を絶対パスで叩く**
     (`& 'C:/Users/<user>/AppData/Local/Volta/tools/image/node/<ver>/node.exe' -e "..."`)。
     **env 値を読むだけならシェル組み込みで書けば node 自体が要らない**
-    (`"T=$env:PRONTELLA_TERM" | Out-File -Encoding utf8 <file>`) — こちらの方が短く、
+    (`"T=$env:MORI_TERM" | Out-File -Encoding utf8 <file>`) — こちらの方が短く、
     Volta のバージョンパスに依存しないぶん壊れにくい
 20. **共有資材を「書き換える」機能は、生成部分だけ隔離ホームの別プロセスに追い出す**:
     原理の例外(実ユーザー環境が検証対象なら `USERPROFILE` を差し替えない)は
-    **読む側の話**。`~/.prontella/hook-settings.json` のようにユーザーと共有する資材を
+    **読む側の話**。`~/.mori/hook-settings.json` のようにユーザーと共有する資材を
     **書き換える**コードは、ポート分離だけでは守れない — 検証用サーバーが実ファイルを
     上書きし、稼働中の本物の deck を壊す。**生成関数だけを `USERPROFILE`/`HOME` を
     差し替えた別プロセスで呼んで出力を検分し**(`node_modules/tsx/dist/cli.mjs` を
@@ -264,7 +264,7 @@ description: prontella の動作検証を、原則としてユーザーの実設
     罠 20 は「共有資材を**書き換える機能**を検証するとき」の話だが、`ensureHookAssets()` は
     **サーバー起動時に無条件で走り、そのプロセスのポートを埋め込んで実ファイルを上書きする**。
     つまり検証対象が env でもレイアウトでも、実 `USERPROFILE` のまま別ポートで立てた瞬間に
-    `~/.prontella/hook-settings.json` の全 URL が**検証ポート**に書き換わり、ユーザーの
+    `~/.mori/hook-settings.json` の全 URL が**検証ポート**に書き換わり、ユーザーの
     本番 deck の hook がデッドポートへ飛んで**エージェント状態検知が無言で壊れる**
     (2026-09-01 に実際に壊した。ポート 4805 が 14 イベント全部に残っていた)。
     **撤収時に `ensureHookAssets(<本番ポート>)` を別プロセスで呼んで再生成し、
@@ -300,9 +300,9 @@ description: prontella の動作検証を、原則としてユーザーの実設
     モデルに載せた直後は `Page.captureScreenshot` が 30 秒でタイムアウトする**(レンダラーが
     トークナイズ中)。スクリーンショットが要るなら数秒待ってからもう一度撮る。
     ドロップダウン項目を `find` の ref で押すと `onSelect` が**2 回**走ることがある
-    (`$/prontella/restart` が 2 回飛んだ)— 「1 回で正しく動くか」の判定には座標クリックを使う
+    (`$/mori/restart` が 2 回飛んだ)— 「1 回で正しく動くか」の判定には座標クリックを使う
 29. **同じ UI が複数枚同時にマウントされている画面では `querySelector` が隠れている方を掴む**:
-    prontella はステートフルなタブ(競合タブ・未保存の差分タブ)を非アクティブでも
+    mori はステートフルなタブ(競合タブ・未保存の差分タブ)を非アクティブでも
     `display:none` で常駐させる(DiffTabsPane)。`document.querySelector('.conflict-marker-count')`
     は **DOM 順の 1 枚目** = 別ファイルの隠れたペインを返すので、そこのボタンを押して
     「✓ 保存してステージしました」という**偽の合格**が出た(2026-09-17 実測。対象ファイルは

@@ -125,11 +125,11 @@ describe('attachLsp', () => {
     const ws = connect();
     sockets.push(ws);
     const hello = ws.sent[0]!;
-    expect(hello.method).toBe('$/prontella/status');
+    expect(hello.method).toBe('$/mori/status');
     const token = (hello.params as { rootToken: string }).rootToken;
     expect(token).toMatch(/^r[0-9a-f]{8}$/);
     await settle();
-    expect(ws.find((m) => m.method === '$/prontella/status' && (m.params as { state: string }).state === 'ready')).toBeTruthy();
+    expect(ws.find((m) => m.method === '$/mori/status' && (m.params as { state: string }).state === 'ready')).toBeTruthy();
   });
 
   it('要求 id を子プロセス側で振り直し、応答は元の id で返る。URI は両方向で書き換わる', async () => {
@@ -186,7 +186,7 @@ describe('attachLsp', () => {
     a.push({ method: 'textDocument/didChange', params: { textDocument: { uri, version: 2 }, contentChanges: [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }, text: 'A2' }] } });
     a.push({ id: 10, method: 'textDocument/completion', params: { textDocument: { uri }, position: { line: 0, character: 0 } } });
     await settle();
-    expect(a.last()).toMatchObject({ id: 10, error: { code: ERR_NOT_OWNER, data: { prontella: 'not-owner' } } });
+    expect(a.last()).toMatchObject({ id: 10, error: { code: ERR_NOT_OWNER, data: { mori: 'not-owner' } } });
     expect(child().received.filter((m) => m.method === 'textDocument/didChange')).toHaveLength(0);
 
     // a が全文 didOpen で取り直す → 通る
@@ -244,7 +244,7 @@ describe('attachLsp', () => {
     expect(ws.find((m) => m.id === 3)).toMatchObject({ result: [{ uri: `file:///${token}/src/b.ts` }] });
   });
 
-  it('$/prontella/readExternal: -ext と root 内の URI を読む。上限超え・未知の id・絶対パスは null', async () => {
+  it('$/mori/readExternal: -ext と root 内の URI を読む。上限超え・未知の id・絶対パスは null', async () => {
     const { connect, child } = setup();
     const ws = connect();
     sockets.push(ws);
@@ -275,23 +275,23 @@ describe('attachLsp', () => {
       const rel = path.relative(root, outside).split(path.sep).join('/');
       const wireOutside = (ws.find((m) => m.id === 1)!.result as { uri: string }).uri;
       expect(wireOutside).toBe(`file:///${token}/${rel}`);
-      ws.push({ id: 3, method: '$/prontella/readExternal', params: { uri: wireOutside } });
+      ws.push({ id: 3, method: '$/mori/readExternal', params: { uri: wireOutside } });
       expect(ws.last()).toMatchObject({ id: 3, result: { name: 'lib.dom.d.ts', text: 'declare var console: Console;' } });
       const wireBig = (ws.find((m) => m.id === 2)!.result as { uri: string }).uri;
-      ws.push({ id: 4, method: '$/prontella/readExternal', params: { uri: wireBig } });
+      ws.push({ id: 4, method: '$/mori/readExternal', params: { uri: wireBig } });
       expect(ws.last()).toMatchObject({ id: 4, result: null });
-      ws.push({ id: 5, method: '$/prontella/readExternal', params: { uri: `file:///${token}-ext/p1e99/x.ts` } });
+      ws.push({ id: 5, method: '$/mori/readExternal', params: { uri: `file:///${token}-ext/p1e99/x.ts` } });
       expect(ws.last()).toMatchObject({ id: 5, result: null });
-      ws.push({ id: 6, method: '$/prontella/readExternal', params: { uri: pathToFileURL(outside).href } });
+      ws.push({ id: 6, method: '$/mori/readExternal', params: { uri: pathToFileURL(outside).href } });
       expect(ws.last()).toMatchObject({ id: 6, result: null });
-      ws.push({ id: 7, method: '$/prontella/readExternal', params: { uri: `file:///${token}/../package.json` } });
+      ws.push({ id: 7, method: '$/mori/readExternal', params: { uri: `file:///${token}/../package.json` } });
       expect(ws.last()).toMatchObject({ id: 7, result: null });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('$/prontella/readExternal: root 外の -ext URI はプロセスの表から引く', async () => {
+  it('$/mori/readExternal: root 外の -ext URI はプロセスの表から引く', async () => {
     const { connect, child } = setup();
     const ws = connect();
     sockets.push(ws);
@@ -309,7 +309,7 @@ describe('attachLsp', () => {
       await settle();
       const wire = (ws.find((m) => m.id === 1)!.result as { uri: string }).uri;
       expect(wire).toMatch(new RegExp(`^file:///${token}-ext/p\\d+e1/lsp-ext-outside\\.d\\.ts$`));
-      ws.push({ id: 2, method: '$/prontella/readExternal', params: { uri: wire } });
+      ws.push({ id: 2, method: '$/mori/readExternal', params: { uri: wire } });
       expect(ws.last()).toMatchObject({ id: 2, result: { name: 'lsp-ext-outside.d.ts', text: 'export {};' } });
     } finally {
       fs.rmSync(outside, { force: true });
@@ -341,7 +341,7 @@ describe('attachLsp', () => {
     await settle();
     child().crash();
     expect(ws.find((m) => m.id === 5)).toMatchObject({ id: 5, result: null });
-    expect(ws.find((m) => m.method === '$/prontella/reset')).toBeTruthy();
+    expect(ws.find((m) => m.method === '$/mori/reset')).toBeTruthy();
     // 再起動は次の要求で。doc は忘れられているので null
     ws.push({ id: 6, method: 'textDocument/hover', params: { textDocument: { uri }, position: { line: 0, character: 0 } } });
     expect(ws.last()).toMatchObject({ id: 6, result: null });
@@ -357,7 +357,7 @@ describe('attachLsp', () => {
     ws.push({ method: 'textDocument/didOpen', params: { textDocument: { uri, languageId: 'typescript', version: 1, text: '' } } });
     await settle();
     expect(children).toHaveLength(3); // もう起動しない
-    ws.push({ method: '$/prontella/restart' });
+    ws.push({ method: '$/mori/restart' });
     await settle();
     expect(children).toHaveLength(4); // 明示の再起動で解除
   });
@@ -403,11 +403,11 @@ describe('attachLsp', () => {
     expect(ws.find((m) => (m.params as { state?: string } | undefined)?.state === 'unavailable')).toBeTruthy();
     // 死んでいる間の didOpen (クライアントは reset を受けて開き直す) は LS に届かない
     ws.push({ method: 'textDocument/didOpen', params: { textDocument: { uri, languageId: 'typescript', version: 2, text: 'x' } } });
-    const resetsBefore = ws.sent.filter((m) => m.method === '$/prontella/reset').length;
-    ws.push({ method: '$/prontella/restart' });
+    const resetsBefore = ws.sent.filter((m) => m.method === '$/mori/reset').length;
+    ws.push({ method: '$/mori/restart' });
     await settle();
     // 再起動で reset が告げられ、クライアントの開き直しが新プロセスに届く
-    expect(ws.sent.filter((m) => m.method === '$/prontella/reset').length).toBe(resetsBefore + 1);
+    expect(ws.sent.filter((m) => m.method === '$/mori/reset').length).toBe(resetsBefore + 1);
     ws.push({ method: 'textDocument/didOpen', params: { textDocument: { uri, languageId: 'typescript', version: 3, text: 'y' } } });
     await settle();
     expect(children).toHaveLength(4);
@@ -617,7 +617,7 @@ describe('csharp: ソリューションごとのプロセス', () => {
     expect(a.find((m) => (m.params as { warming?: number } | undefined)?.warming === 1)).toBeTruthy();
     children[0]!.answerDiagnostics();
     await settle();
-    expect(a.last()).toMatchObject({ method: '$/prontella/status', params: { state: 'ready' } });
+    expect(a.last()).toMatchObject({ method: '$/mori/status', params: { state: 'ready' } });
     expect((a.last().params as { warming?: number }).warming).toBeUndefined();
     b.push({ method: 'textDocument/didOpen', params: { textDocument: { uri, languageId: 'csharp', version: 2, text: 'B' } } });
     b.push({ id: 1, method: 'textDocument/completion', params: { textDocument: { uri }, position: { line: 0, character: 0 } } });
@@ -649,7 +649,7 @@ describe('csharp: ソリューションごとのプロセス', () => {
     expect((limit.params as { error: string }).error).toContain('A.sln, B.sln, C.sln, D.sln');
     // a のファイルを閉じる → a のプロセスは doc 無し → 次の起動で落とされ、e が立つ
     ws.push({ method: 'textDocument/didClose', params: { textDocument: { uri: uriOf('a') } } });
-    ws.push({ method: '$/prontella/restart' });
+    ws.push({ method: '$/mori/restart' });
     await settle();
     expect(children[0]!.received.some((m) => m.method === 'shutdown')).toBe(true);
     expect(children.length).toBeGreaterThanOrEqual(5);

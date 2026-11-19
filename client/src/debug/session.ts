@@ -7,7 +7,7 @@ import { openLiveSocket, type LinkPhase, type LiveSocket } from '../lib/liveSock
  *   `reconnecting` / `gone` はどちらも「終了」として扱い、pending は全部 success:false で解決する
  * - pending は宙吊りにしない (LspSession と同じ規律): タイムアウト・切断・送信失敗はすべて resolve
  * - ハンドシェイク (initialize → setBreakpoints → configurationDone → launch/attach) は store 側が
- *   `prontella/session` を受けて回す。ここは要求/応答の対応付けと寿命だけ
+ *   `mori/session` を受けて回す。ここは要求/応答の対応付けと寿命だけ
  */
 
 /** サーバーの ADAPTER_IDS と同じ。node = vscode-js-debug、csharp = netcoredbg */

@@ -16,7 +16,7 @@ import { tabInsertionIndex } from '../../layout/dropZones';
 import { useTabDnd, type TabDrag, type TabScope } from '../../layout/tabDnd';
 import { middleClickAutoscrollGuard, middleClickClose } from '../editorTabs';
 
-const TAB_DRAG_MIME = 'application/x-prontella-tab';
+const TAB_DRAG_MIME = 'application/x-mori-tab';
 
 export interface TabStripItem {
   key: string;

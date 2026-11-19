@@ -4,12 +4,12 @@
 //   node scripts/bench/repos-bench.mjs --label <名前> [--tree <ソースツリー>] [--port 4734]
 //                                      [--rounds 8] [--interval 12000] [--dist] [--out <結果 JSON>]
 //
-// - 登録済みの実リポジトリー (~/.prontella/config.json の repos) を対象にする。**読むだけ**
+// - 登録済みの実リポジトリー (~/.mori/config.json の repos) を対象にする。**読むだけ**
 //   (git status / git worktree list とファイル監視)。書き込みは隔離領域に作る一時リポジトリーにだけ行う。
 // - 隔離領域は OS の一時ディレクトリーに作る。リポジトリーの中 (vt/) に置くと、サーバーが 5 秒ごとに
 //   書くメトリクスがその repo の「変化」として監視に届き、毎回再計算になって測定を歪める (実測)。
 // - 変更前後を比べるときは --tree で別のソースツリー (main の checkout など) を指して 2 回走らせる。
-// - --dist はビルド済み (dist/server) を本番ランチャー bin/prontella.js から起動する。
+// - --dist はビルド済み (dist/server) を本番ランチャー bin/mori.js から起動する。
 //
 // 見るもの:
 //   probe   git を呼ばない軽い GET (/api/repo-groups) を 20ms おきに打った応答時間。
@@ -38,7 +38,7 @@ const port = Number(arg('port', 4734));
 const rounds = Number(arg('rounds', 8));
 const interval = Number(arg('interval', 12_000));
 const out = arg('out', null);
-const iso = path.join(os.tmpdir(), `prontella-repos-bench-${label}-${process.pid}`);
+const iso = path.join(os.tmpdir(), `mori-repos-bench-${label}-${process.pid}`);
 const base = `http://127.0.0.1:${port}`; // localhost は使わない (IPv6 の失敗待ちで 1 リクエスト 2 秒かかる)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -46,10 +46,10 @@ const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8',
 // ---- 隔離ホーム: 実設定から repo の一覧だけ写す
 const realHome = os.homedir();
 const home = path.join(iso, 'home');
-fs.mkdirSync(path.join(home, '.prontella'), { recursive: true });
-const real = JSON.parse(fs.readFileSync(path.join(realHome, '.prontella', 'config.json'), 'utf8'));
+fs.mkdirSync(path.join(home, '.mori'), { recursive: true });
+const real = JSON.parse(fs.readFileSync(path.join(realHome, '.mori', 'config.json'), 'utf8'));
 fs.writeFileSync(
-  path.join(home, '.prontella', 'config.json'),
+  path.join(home, '.mori', 'config.json'),
   JSON.stringify({ repos: real.repos, groups: real.groups ?? [], worktreeLayout: real.worktreeLayout }, null, 2),
 );
 
@@ -68,7 +68,7 @@ git(probe, 'worktree', 'add', '-q', '-b', 'side', probeLinked);
 
 // ---- サーバー起動 (PTY は作らないので、後始末は taskkill だけで足りる)
 const launch = process.argv.includes('--dist')
-  ? [path.join(tree, 'bin/prontella.js'), '--port', String(port), '--no-open']
+  ? [path.join(tree, 'bin/mori.js'), '--port', String(port), '--no-open']
   : [path.join(tree, 'node_modules/tsx/dist/cli.mjs'), 'server/index.ts'];
 const server = spawn(process.execPath, launch, {
   cwd: tree,
@@ -78,8 +78,8 @@ const server = spawn(process.execPath, launch, {
     HOME: home,
     PORT: String(port),
     NODE_ENV: 'production',
-    PRONTELLA_METRICS: 'dev',
-    PRONTELLA_REPOS_TRACE: '1',
+    MORI_METRICS: 'dev',
+    MORI_REPOS_TRACE: '1',
     // 隔離ホームでも実際の git 設定 (autocrlf 等) で status を取る。無いと全ファイルが変更に見える
     GIT_CONFIG_GLOBAL: path.join(realHome, '.gitconfig'),
   },
@@ -202,7 +202,7 @@ try {
 
   // ---- サーバー自身のメトリクス (dev は 5 秒ごとに書く)
   await sleep(6500);
-  const mdir = path.join(home, '.prontella', 'metrics', 'dev');
+  const mdir = path.join(home, '.mori', 'metrics', 'dev');
   const parse = (line) => { try { return JSON.parse(line); } catch { return null; } };
   const records = fs.existsSync(mdir)
     ? fs.readdirSync(mdir).flatMap((f) => fs.readFileSync(path.join(mdir, f), 'utf8').split('\n').filter(Boolean).map(parse).filter(Boolean))

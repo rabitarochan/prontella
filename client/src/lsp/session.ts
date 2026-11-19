@@ -126,7 +126,7 @@ export class LspSession {
       p.resolve(err ? { error: err } : { result: (msg.result as unknown) ?? null });
       return;
     }
-    if (msg.method === '$/prontella/status') {
+    if (msg.method === '$/mori/status') {
       const params = (msg.params ?? {}) as { rootToken?: string; state?: LspState; source?: string; error?: string; solution?: string; warming?: number; since?: number; refused?: boolean };
       if (params.refused) {
         // この root では LSP を提供しない (未登録の root / mode が builtin)。再接続ループにしない
@@ -137,7 +137,7 @@ export class LspSession {
       this.setStatus({ state: params.state ?? 'stopped', source: params.source, error: params.error, solution: params.solution, warming: params.warming, since: params.since });
       return;
     }
-    if (msg.method === '$/prontella/reset') {
+    if (msg.method === '$/mori/reset') {
       this.resolveAll();
       for (const l of this.onReset) l();
     }
@@ -182,7 +182,7 @@ export class LspSession {
   }
 
   restart(): void {
-    this.notify('$/prontella/restart', {});
+    this.notify('$/mori/restart', {});
   }
 }
 

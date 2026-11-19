@@ -170,8 +170,8 @@ describe('resolveLaunch', () => {
     expect(r?.args[0]).toBe(globalCli);
   });
 
-  it('5. ワークスペースにも config にも PATH にも無ければ prontella 同梱の tsgo、それも無ければ null', () => {
-    const bundled = path.join('C:\\prontella', 'node_modules', '@typescript', 'typescript-win32-x64', 'lib', 'tsc.exe');
+  it('5. ワークスペースにも config にも PATH にも無ければ mori 同梱の tsgo、それも無ければ null', () => {
+    const bundled = path.join('C:\\mori', 'node_modules', '@typescript', 'typescript-win32-x64', 'lib', 'tsc.exe');
     expect(resolveLaunch(base([bundled], { bundledTsgo: bundled }))).toEqual({ command: bundled, args: ['--lsp', '--stdio'], source: 'bundled-tsgo' });
     // 同梱はユーザーのもの (config / PATH) より後
     expect(resolveLaunch(base([bundled], { bundledTsgo: bundled, config: { mode: 'lsp', command: 'X' } }))?.source).toBe('config');
@@ -183,7 +183,7 @@ describe('resolveLaunch', () => {
   describe('csharp (Roslyn LS)', () => {
     const extDir = path.join(home, '.vscode', 'extensions');
     const exe = (ver: string) => path.join(extDir, `ms-dotnettools.csharp-${ver}-win32-x64`, '.roslyn', 'Microsoft.CodeAnalysis.LanguageServer.exe');
-    const logDir = path.join(path.resolve('/tmp'), 'prontella-roslyn');
+    const logDir = path.join(path.resolve('/tmp'), 'mori-roslyn');
     const defaultArgs = ['--stdio', '--logLevel', 'Information', '--extensionLogDirectory', logDir, '--clientProcessId', '4242'];
     const cs = (exists: string[], extra: Partial<ResolveEnv> = {}, dirs: Record<string, string[]> = {}) => base(exists, { serverId: 'csharp', ...extra }, dirs);
 

@@ -8,7 +8,7 @@ import { CONFIG_DIR, loadConfig, saveConfig } from '../config.js';
  * - off:  何も収集しない (既定)。レジストリは無効化され、タイマーもファイルも作らない
  * - anon: 匿名メトリクス。利用者が opt-in する。パス・リポジトリー名・セッション id・
  *         プロンプト等を一切含まない (server/metrics/scrub.ts の閉じた allowlist で整形)
- * - dev:  Prontella 開発者向け。cwd・ルート・git 引数などを含む詳細記録。
+ * - dev:  Mori 開発者向け。cwd・ルート・git 引数などを含む詳細記録。
  *         API からは設定できず、環境変数か config.json の手編集でのみ有効化する
  */
 export type MetricsTier = 'off' | 'anon' | 'dev';
@@ -16,14 +16,14 @@ export type TierSource = 'env' | 'config' | 'default';
 
 export const TIERS: readonly MetricsTier[] = ['off', 'anon', 'dev'];
 
-export const METRICS_ENV = 'PRONTELLA_METRICS';
+export const METRICS_ENV = 'MORI_METRICS';
 
 export interface MetricsConfig {
   tier: MetricsTier;
   source: TierSource;
   /** 環境変数で固定されているか (API からの変更を 409 で拒否する)。 */
   locked: boolean;
-  /** この tier の JSONL 出力ディレクトリー (`~/.prontella/metrics/<tier>`)。 */
+  /** この tier の JSONL 出力ディレクトリー (`~/.mori/metrics/<tier>`)。 */
   dir: string;
   /** 環境変数に不正な値があったときの生の値 (起動ログで警告するため)。 */
   invalidEnv?: string;

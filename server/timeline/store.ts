@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 /**
  * タイムライン (timeline) の永続ストア。SQLite (Node 組み込みの node:sqlite、依存追加なし)。
- * ファイルは ~/.prontella/timeline.db。テストは ':memory:' で開く。
+ * ファイルは ~/.mori/timeline.db。テストは ':memory:' で開く。
  *
  * 1 行 = 人の指示 1 件、またはエージェントがツールの合間に書いた本文 1 片
  * (server/timeline/capture.ts が機械的に拾う。エージェントに投稿はさせない)。
@@ -44,7 +44,7 @@ export class TimelineStore {
   private opened: DatabaseSync | null = null;
 
   /** 遅延オープン: 生成しただけではファイルを作らない (index.ts を import するテストが
-   *  実 ~/.prontella に timeline.db を作らないように)。 */
+   *  実 ~/.mori に timeline.db を作らないように)。 */
   constructor(private readonly file: string) {}
 
   private get db(): DatabaseSync {

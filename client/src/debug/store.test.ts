@@ -24,9 +24,9 @@ describe('parseStoredBreakpoints', () => {
 describe('reduceEvent', () => {
   const root: RunState = { ...emptyRun(), phase: 'starting' };
   it('session → stopped → continued → terminated', () => {
-    let r = reduceEvent(root, null, 'prontella/session', { sessionId: 's1', parentSessionId: null });
+    let r = reduceEvent(root, null, 'mori/session', { sessionId: 's1', parentSessionId: null });
     expect(r).toMatchObject({ phase: 'running', rootSession: 's1', sessions: ['s1'] });
-    r = reduceEvent(r, null, 'prontella/session', { sessionId: 's2', parentSessionId: 's1' });
+    r = reduceEvent(r, null, 'mori/session', { sessionId: 's2', parentSessionId: 's1' });
     r = reduceEvent(r, 's2', 'stopped', { threadId: 0, reason: 'breakpoint' });
     expect(r).toMatchObject({ phase: 'stopped', activeSession: 's2', activeThread: 0, stopReason: 'breakpoint' });
     expect(reduceEvent(r, 's1', 'continued', {})).toBe(r); // 別セッションの continued は無視
@@ -38,15 +38,15 @@ describe('reduceEvent', () => {
     expect(r.phase).toBe('terminated');
   });
   it('子が停止中に終了したら running に戻る', () => {
-    let r = reduceEvent(root, null, 'prontella/session', { sessionId: 's1', parentSessionId: null });
-    r = reduceEvent(r, null, 'prontella/session', { sessionId: 's2', parentSessionId: 's1' });
+    let r = reduceEvent(root, null, 'mori/session', { sessionId: 's1', parentSessionId: null });
+    r = reduceEvent(r, null, 'mori/session', { sessionId: 's2', parentSessionId: 's1' });
     r = reduceEvent(r, 's2', 'stopped', { threadId: 0 });
     r = reduceEvent(r, 's2', 'exited', {});
     expect(r).toMatchObject({ phase: 'running', activeSession: null });
   });
   it('status failed/exited は terminated', () => {
-    expect(reduceEvent(root, null, 'prontella/status', { state: 'downloading' })).toMatchObject({ phase: 'starting', status: { state: 'downloading' } });
-    expect(reduceEvent(root, null, 'prontella/status', { state: 'failed', error: 'x' })).toMatchObject({ phase: 'terminated', error: 'x' });
+    expect(reduceEvent(root, null, 'mori/status', { state: 'downloading' })).toMatchObject({ phase: 'starting', status: { state: 'downloading' } });
+    expect(reduceEvent(root, null, 'mori/status', { state: 'failed', error: 'x' })).toMatchObject({ phase: 'terminated', error: 'x' });
   });
   it('output は上限で先頭を落とす', () => {
     let r = root;

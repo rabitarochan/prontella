@@ -29,7 +29,7 @@ interface AgentEventsState {
   setSoundEnabled: (v: boolean) => void;
 }
 
-// Sidebar のアーカイブ折りたたみ永続化 (prontella.sidebar.archivedOpen) でも再利用する
+// Sidebar のアーカイブ折りたたみ永続化 (mori.sidebar.archivedOpen) でも再利用する
 // 汎用の boolean pref ヘルパー。notify 専用ではないためここから export する。
 export function loadPref(key: string, fallback: boolean): boolean {
   try {
@@ -51,14 +51,14 @@ export function savePref(key: string, value: boolean): void {
 export const useAgentEvents = create<AgentEventsState>((set) => ({
   sessions: {},
   loaded: false,
-  desktopEnabled: loadPref('prontella.notify.desktop', true),
-  soundEnabled: loadPref('prontella.notify.sound', true),
+  desktopEnabled: loadPref('mori.notify.desktop', true),
+  soundEnabled: loadPref('mori.notify.sound', true),
   setDesktopEnabled: (v) => {
-    savePref('prontella.notify.desktop', v);
+    savePref('mori.notify.desktop', v);
     set({ desktopEnabled: v });
   },
   setSoundEnabled: (v) => {
-    savePref('prontella.notify.sound', v);
+    savePref('mori.notify.sound', v);
     set({ soundEnabled: v });
   },
 }));
@@ -165,7 +165,7 @@ function notify(kind: 'waiting' | 'done', session: TerminalSession): void {
     desktopNotify(
       t(kind === 'waiting' ? 'notify.waitingTitle' : 'notify.doneTitle'),
       t(kind === 'waiting' ? 'notify.waitingBody' : 'notify.doneBody', { label }),
-      `prontella-${kind}-${session.id}`,
+      `mori-${kind}-${session.id}`,
       () => focusSession(session),
     );
   }

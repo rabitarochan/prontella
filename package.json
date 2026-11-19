@@ -1,11 +1,11 @@
 {
-  "name": "prontella",
+  "name": "mori-ade",
   "version": "0.2.0",
   "type": "module",
   "description": "Deck for managing git repos, worktrees, and Claude Code agents in terminals",
   "license": "MIT",
   "bin": {
-    "prontella": "bin/prontella.js"
+    "mori": "bin/mori.js"
   },
   "files": [
     "bin",
@@ -22,7 +22,7 @@
   "scripts": {
     "dev": "cross-env NODE_ENV=development tsx watch server/index.ts",
     "build": "vite build && tsc -p server/tsconfig.build.json",
-    "start": "node bin/prontella.js",
+    "start": "node bin/mori.js",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p server/tsconfig.json && tsc --noEmit -p e2e/tsconfig.json",
     "test": "vitest run",
     "test:e2e": "vite build && playwright test",

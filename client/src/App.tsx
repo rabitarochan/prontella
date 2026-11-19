@@ -132,7 +132,7 @@ export default function App() {
   const waitingCount = useMemo(() => waitingSessions(sessions).length, [sessions]);
   useEffect(() => {
     document.title =
-      waitingCount > 0 ? t('app.titleWaiting', { n: waitingCount }) : 'Prontella';
+      waitingCount > 0 ? t('app.titleWaiting', { n: waitingCount }) : 'Mori';
   }, [waitingCount, t]);
 
   // main 領域に出すものは 1 つ: ワークスペース / VNC / モニター / タイムライン / デッキ。

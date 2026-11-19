@@ -9,7 +9,7 @@ import { EMPTY_PANE_WIDTHS, sanitizePaneWidths, type PaneKey, type PaneWidths } 
 // 別タイルでの変更を remount まで拾わない — タイル分割 / エディター分割と同じ契約
 // (凍結する理由は SplitPanel.tsx のコメント)。
 
-const STORAGE_KEY = 'prontella.paneWidths';
+const STORAGE_KEY = 'mori.paneWidths';
 
 function detect(): PaneWidths {
   try {

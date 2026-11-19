@@ -1,4 +1,4 @@
-# Prontella
+# Mori
 
 A deck for managing Claude Code agents running across multiple Git repositories and multiple worktrees.
 
@@ -21,18 +21,18 @@ There are two ways to start Claude Code, and **both keep using your subscription
     the SDK message stream — no heuristics needed. Permission prompts are resolved by forwarding `canUseTool` to the
     client's permission dialog.
   - Agent status is detected two ways (hooks win; heuristics are the fallback):
-    - **Claude Code hooks**: launching via "✦ Start Claude" injects `claude --settings ~/.prontella/hook-settings.json`.
+    - **Claude Code hooks**: launching via "✦ Start Claude" injects `claude --settings ~/.mori/hook-settings.json`.
       Each hook event (SessionStart / UserPromptSubmit / PreToolUse / PostToolUse / Notification / Stop / SessionEnd)
-      is forwarded by `~/.prontella/deck-hook.mjs` to `POST /api/agent-events`. Accurate and immediate, with no
-      dependence on TUI wording. (The session is identified by the PTY environment variables `PRONTELLA_PORT` /
-      `PRONTELLA_TERM`. Your own hook settings are merged in and keep working.)
+      is forwarded by `~/.mori/deck-hook.mjs` to `POST /api/agent-events`. Accurate and immediate, with no
+      dependence on TUI wording. (The session is identified by the PTY environment variables `MORI_PORT` /
+      `MORI_TERM`. Your own hook settings are merged in and keep working.)
     - **TUI heuristics** (fallback for a `claude` you started yourself): PTY output is watched with ANSI stripped.
       - `esc to interrupt` / spinner glyphs → **busy**
       - a permission prompt such as `❯ 1.` → **waiting**
       - spinner quiet for 3 seconds → **idle**
   - Status changes for every session are pushed to clients over WebSocket (`/ws/events`).
 - **Client** (`client/`): Vite + React + xterm.js + Zustand
-- Settings are stored in `~/.prontella/config.json` (the list of registered repositories).
+- Settings are stored in `~/.mori/config.json` (the list of registered repositories).
 - Works on Windows / macOS / Linux (the shell is chosen automatically: PowerShell or `$SHELL`).
 
 ## Features
@@ -41,7 +41,7 @@ There are two ways to start Claude Code, and **both keep using your subscription
 - Add Git worktrees (new or existing branch) and remove them — the default path is `../<repo>.worktrees/<branch>`.
   The "Layout" dropdown in the Add worktree dialog switches that default to `../<repo>=<branch>` (the **ghq** layout,
   where worktrees sit next to the repository inside `<ghq root>/<host>/<user>/`). The choice is remembered in
-  `~/.prontella/config.json`; the default is unchanged, so nothing moves unless you pick it.
+  `~/.mori/config.json`; the default is unchanged, so nothing moves unless you pick it.
 - **Workspaces of tiles, one worktree per tile**: the main area is a VS Code-style tile layout (split, drag to resize,
   drag to rearrange) in which **each tile belongs to a worktree** — its header shows the repository and branch — so
   several worktrees sit side by side. Clicking a worktree in the sidebar adds a tile for it (or focuses the one already
@@ -72,7 +72,7 @@ There are two ways to start Claude Code, and **both keep using your subscription
     open in a tab cannot be opened a second time — two writers would fork it — and its row takes you to that tab
     instead: quit Claude there (or close the tab) first.
 - **Open in editor**: opens the worktree in your native VS Code, so your real settings, keybindings, and extensions all
-  apply. Override the command with `PRONTELLA_EDITOR_CMD` (for VSCodium, Cursor, and so on). The button is hidden when
+  apply. Override the command with `MORI_EDITOR_CMD` (for VSCodium, Cursor, and so on). The button is hidden when
   no editor is found.
 - Git tab: a Sourcetree-like layout — a left sidebar (file status / history / branches / remotes / stashes) plus the main view.
 - Side-by-side diffs with the Monaco DiffEditor, stage/unstage (one file or all), discarding changes, and commits (amend supported).
@@ -93,8 +93,8 @@ There are two ways to start Claude Code, and **both keep using your subscription
 ### Run with npx (published build)
 
 ```sh
-npx prontella            # start the server and open a browser
-npx prontella --port 4000 --no-open
+npx mori-ade        # start the server and open a browser
+npx mori-ade --port 4000 --no-open
 ```
 
 - Requires Node.js 24+ and git. node-pty ships prebuilt binaries for Windows and macOS, so no build tools are needed
@@ -112,7 +112,7 @@ npm run dev          # http://localhost:3711
 
 # production-like (build, then start through the launcher)
 npm run build
-npm start            # = node bin/prontella.js
+npm start            # = node bin/mori.js
 ```
 
 ### Publishing to npm
@@ -135,13 +135,13 @@ Open a worktree and hit "✦ Start Claude" to launch Claude Code with that direc
   terminals, set it as an OS user environment variable rather than exporting it in your shell.
 - On Windows the terminal is `pwsh` (PowerShell 7 or later) when available, otherwise `powershell.exe`
   (Windows PowerShell 5.1). The PSReadLine bundled with 5.1 is 2.0.0 and has no Predictive IntelliSense, which is why
-  the default leans toward PowerShell 7. To pick one explicitly, set `PRONTELLA_SHELL` to a command name or an absolute
-  path (for example `PRONTELLA_SHELL=powershell.exe`). If it cannot be found, the deck warns and falls back to the default.
+  the default leans toward PowerShell 7. To pick one explicitly, set `MORI_SHELL` to a command name or an absolute
+  path (for example `MORI_SHELL=powershell.exe`). If it cannot be found, the deck warns and falls back to the default.
 - On Windows the terminal uses **the newer ConPTY that ships with node-pty** (the Windows Terminal 1.23 line) rather than
   the one bundled with the OS. The OS version is the older generation that renders a child's VT into a screen buffer and
   then re-renders it; the newer one passes VT straight through. Measured, scrolling a large amount of output is about
   1.5x faster and time-to-first-byte is 5-7x shorter (reproduce it with `node scripts/bench/conpty-ab.mjs`). If anything
-  breaks, `PRONTELLA_CONPTY_DLL=0` goes back to the OS ConPTY. If loading fails, the deck warns and falls back automatically.
+  breaks, `MORI_CONPTY_DLL=0` goes back to the OS ConPTY. If loading fails, the deck warns and falls back automatically.
 - **git never runs on the server's main thread, and the repository list only re-runs git for what changed.** Starting
   a process blocks the thread that starts it, and on Windows the more processes are starting at once the longer each
   start takes: refreshing 17 repositories / 22 worktrees (about 40 `git` processes) used to freeze the whole server —
@@ -151,17 +151,17 @@ Open a worktree and hit "✦ Start Claude" to launch Claude Code with that direc
   recursive file watch), when a non-GET request went through the server, or after 45–75 seconds as a safety net.
   The file watch is **Windows only** for now: the rule that tells a real change from the events `git status` itself
   causes was measured on Windows, so on macOS and Linux every poll still re-runs git (off the main thread).
-  `PRONTELLA_REPOS_TRACE=1` logs which repository was recomputed and why; `node scripts/bench/repos-bench.mjs --label x`
+  `MORI_REPOS_TRACE=1` logs which repository was recomputed and why; `node scripts/bench/repos-bench.mjs --label x`
   measures all of this against your registered repositories (read-only) on an isolated server.
 - **Metrics are off by default and never leave your machine.** Performance metrics can be collected in two tiers:
   `anon` (no paths, repository or branch names, session titles, prompts, or user/host names; every string must match a
-  closed vocabulary or the record is dropped) and `dev` (verbose, for working on Prontella itself). Turn `anon` on from
-  the command palette ("Diagnostics: enable anonymous metrics"), or set `PRONTELLA_METRICS=anon|dev|off` (the variable
-  locks the setting). Records are JSONL under `~/.prontella/metrics/<tier>/`, capped at 20 MB (anon) / 200 MB (dev).
+  closed vocabulary or the record is dropped) and `dev` (verbose, for working on Mori itself). Turn `anon` on from
+  the command palette ("Diagnostics: enable anonymous metrics"), or set `MORI_METRICS=anon|dev|off` (the variable
+  locks the setting). Records are JSONL under `~/.mori/metrics/<tier>/`, capped at 20 MB (anon) / 200 MB (dev).
   `node scripts/metrics/summarize.mjs --tier dev` renders a Markdown report (slow operations, memory trend, hangs,
   wasted work); "Diagnostics: download anonymous metrics bundle" (or `node scripts/metrics/export.mjs`) produces a
   gzip you can attach to a bug report. In the `dev` tier, `POST /api/metrics/heap-snapshot` writes a V8 heap snapshot.
-- **The ghq worktree layout is Prontella's own convention, not ghq's.** ghq has no worktree command (`get / list /
+- **The ghq worktree layout is Mori's own convention, not ghq's.** ghq has no worktree command (`get / list /
   rm / root / create / migrate` only), so the deck just places the worktree next to the repository — no ghq process is
   run and ghq does not have to be installed. Two consequences: remove such a worktree from the deck (which runs
   `git worktree remove`) rather than with `ghq rm`, because deleting the directory alone leaves a stale
@@ -174,7 +174,7 @@ Open a worktree and hit "✦ Start Claude" to launch Claude Code with that direc
     The status bar item **"LSP" → "Use built-in TypeScript (reload)"** switches back to Monaco's worker (and
     **"TS: built-in" → "Use the language server (reload)"** switches forward again). The server is resolved in this order: the worktree's TypeScript 7 (`tsc --lsp`, Go-based; the workspace's own
     version), the worktree's `typescript-language-server` when a `tsserver.js` exists, `lsp.typescript.command` in
-    `config.json`, a global `typescript-language-server` on `PATH`, then prontella's own bundled TypeScript 7 (present when
+    `config.json`, a global `typescript-language-server` on `PATH`, then mori's own bundled TypeScript 7 (present when
     running from a source checkout). Found nothing → the status bar says "not found".
   - **C#** is on by default (`"lsp": { "csharp": { "mode": "lsp" | "off" } }`) and uses the official Roslyn language server
     (`Microsoft.CodeAnalysis.LanguageServer`): `lsp.csharp.command`, the VS Code C# extension's bundled copy
@@ -191,7 +191,7 @@ Open a worktree and hit "✦ Start Claude" to launch Claude Code with that direc
     servers of that worktree.
   - Up to 4 server processes are kept; idle ones are stopped after 5 minutes. The status bar item's menu restarts a
     server. The bridge exposes only completion, hover, and definition; the client never sees absolute paths (URIs are
-    rewritten to an opaque per-repository token). `PRONTELLA_LSP_TRACE=1` logs the wire traffic (methods and ids) for
+    rewritten to an opaque per-repository token). `MORI_LSP_TRACE=1` logs the wire traffic (methods and ids) for
     debugging. Measurements and the design decisions behind all this are in `scripts/lsp-spike/RESULTS.md` and
     `docs/lsp-mvp-plan.md`.
 - `scripts/ws-debug.mjs` is a helper for debugging terminal output and status detection.
@@ -199,5 +199,5 @@ Open a worktree and hit "✦ Start Claude" to launch Claude Code with that direc
   browser console; it only reads).
 - A `claude` started any other way (typed into a terminal, say) has no hooks, so it is detected by TUI wording heuristics
   alone. If a wording change hurts accuracy, adjust `BUSY_RE` / `PROMPT_RE` in `server/pty.ts`. To get hook-based
-  detection for a manual launch, start it with `claude --settings ~/.prontella/hook-settings.json`.
+  detection for a manual launch, start it with `claude --settings ~/.mori/hook-settings.json`.
 - Desktop notifications need to be allowed once, from the bell 🔔 dropdown (the browser asks for permission).

@@ -1,7 +1,7 @@
-// e2e 用のサーバー。使い捨てのホームと git リポジトリーを作り直してから、prontella の
+// e2e 用のサーバー。使い捨てのホームと git リポジトリーを作り直してから、mori の
 // サーバーを単体で起動する (ビルド済みの client/dist を配信する)。
 //
-// ホームを差し替えるのは、設定 (~/.prontella) を実データから切り離すため。ポートも別にする。
+// ホームを差し替えるのは、設定 (~/.mori) を実データから切り離すため。ポートも別にする。
 // 手順と罠は .claude/skills/pj-isolated-verify/SKILL.md。
 // 起動と停止は Playwright (playwright.config.ts の webServer) が受け持つ。
 

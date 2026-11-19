@@ -229,7 +229,7 @@ let windowsShellCache: { file: string; args: string[] } | null = null;
 /**
  * Windows の既定シェル: pwsh (PowerShell 7+) があればそちら、無ければ
  * Windows PowerShell 5.1 (`powershell.exe`) にフォールバックする。
- * `PRONTELLA_SHELL` を指定するとそれを優先する (解決できなければ警告して既定へ)。
+ * `MORI_SHELL` を指定するとそれを優先する (解決できなければ警告して既定へ)。
  *
  * なぜ pwsh を優先するか (2026-09-01 実測):
  * 5.1 に同梱の PSReadLine は 2.0.0 で、予測入力 (Predictive IntelliSense) が
@@ -246,7 +246,7 @@ function windowsShell(): { file: string; args: string[] } {
   if (windowsShellCache) return windowsShellCache;
   const env = terminalEnv();
   const args = ['-NoLogo'];
-  const override = process.env.PRONTELLA_SHELL?.trim();
+  const override = process.env.MORI_SHELL?.trim();
   if (override) {
     // 絶対パス指定と PATH 上の名前指定の両方を受ける
     const resolved = path.isAbsolute(override)
@@ -257,7 +257,7 @@ function windowsShell(): { file: string; args: string[] } {
       return windowsShellCache;
     }
     console.warn(
-      `[prontella] PRONTELLA_SHELL=${override} が見つかりません。既定のシェルを使います。`,
+      `[mori] MORI_SHELL=${override} が見つかりません。既定のシェルを使います。`,
     );
   }
   const pwsh = findWindowsExecutable('pwsh.exe', env);
@@ -282,10 +282,10 @@ function defaultShell(): { file: string; args: string[] } {
  *
  * upstream ではまだ EXPERIMENTAL 扱いなので、spawn が落ちたら in-box ConPTY に
  * 落として続行する (conptyDllDisabled をラッチして以降は試さない)。
- * `PRONTELLA_CONPTY_DLL=0` で最初から無効化できる。
+ * `MORI_CONPTY_DLL=0` で最初から無効化できる。
  */
 let conptyDllDisabled =
-  process.platform !== 'win32' || process.env.PRONTELLA_CONPTY_DLL?.trim() === '0';
+  process.platform !== 'win32' || process.env.MORI_CONPTY_DLL?.trim() === '0';
 
 function conptyOptions(): { useConptyDll?: true } {
   return conptyDllDisabled ? {} : { useConptyDll: true };
@@ -343,11 +343,11 @@ export class PtyManager {
       cwd,
       // terminalEnv(): deck の process.env ではなく「OS で新規に端末を開いた」環境。
       // deck の起動元シェルの汚染 (NODE_ENV/PORT/NO_COLOR/GIT_EDITOR ...) を持ち込まない。
-      // PRONTELLA_* は deck-hook.mjs がイベントの届け先とセッションを
+      // MORI_* は deck-hook.mjs がイベントの届け先とセッションを
       // 特定するための変数。claude 経由でフックの子プロセスまで届く。
       env: terminalEnv({
-        PRONTELLA_PORT: String(this.port),
-        PRONTELLA_TERM: id,
+        MORI_PORT: String(this.port),
+        MORI_TERM: id,
       }),
     };
     let proc: pty.IPty;
@@ -358,7 +358,7 @@ export class PtyManager {
       // 同梱 conpty.dll でのみ落ちるケース (DLL 欠損・環境制約) は in-box に落として続行する。
       conptyDllDisabled = true;
       console.warn(
-        `[prontella] 同梱 conpty.dll での PTY 起動に失敗しました。OS 同梱の ConPTY に戻します: ${
+        `[mori] 同梱 conpty.dll での PTY 起動に失敗しました。OS 同梱の ConPTY に戻します: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );

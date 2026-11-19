@@ -14,6 +14,7 @@ import {
   type ClaudeHookState,
   type HookSubagent,
 } from './claudeHookState.js';
+import { isClaudeSessionId } from './claudeSessionId.js';
 import { claudeCommand } from './hooks.js';
 import { metrics } from './metrics/index.js';
 import { broadcastEvent, registerSnapshotProvider } from './sessionEvents.js';
@@ -39,6 +40,8 @@ const BUSY_HOLD_MS = 3_000; // spinner redraw gap tolerance
 // エージェントは分単位で無音になりうるので、スピナー用の 3 秒とは桁が違う。
 const HOOK_STALE_MS = 10 * 60_000;
 const ACTIVITY_FLUSH_MS = 250; // activity 変化の broadcastEvent 合体窓
+// --resume で起動してから Claude の起動を確認するまでの猶予 (コマンド投入まで約 1 秒 + 起動)。
+const RESUME_CLAIM_MS = 30_000;
 const CARRY_MAX = 400; // stripped chars carried over to match across chunk splits
 const FLUSH_MS = 16; // ws 'data' broadcast coalescing window (~1 frame)
 const MAX_PENDING = 64 * 1024; // chars; burst guard — flush immediately past this
@@ -175,6 +178,18 @@ interface Session {
   activityTimer: NodeJS.Timeout | null;
   /** 保留中の PermissionRequest hook。GUI のカード (タイムライン / CLI パネル) から答える */
   decisions: Map<string, { tool: string; input: unknown; suggestions: unknown; respond: (body: object) => void }>;
+  /**
+   * この端末の Claude が開いている会話の ID。hook の session_id で更新する (/clear で変わる)。
+   * 同じ会話を別のタブで二重に開かせないための照合に使う (同時に書くと記録が壊れうる)。
+   * Claude が居なければ null。
+   */
+  claudeSessionId: string | null;
+  /**
+   * `--resume` で起動した直後の仮の持ち主表示の期限 (0 = 仮ではない)。最初の hook が届くまでは
+   * 会話 ID を確かめられないので、起動時に渡した ID を仮に入れておき、期限までに Claude の起動を
+   * 確認できなければ (会話が見つからない等で起動に失敗した) 外す。
+   */
+  resumeClaimUntil: number;
 }
 
 /**
@@ -316,8 +331,10 @@ export class PtyManager {
     registerSnapshotProvider(() => this.list());
   }
 
-  create(cwd: string, run?: 'claude' | string): SessionInfo {
+  /** resume: run が 'claude' のとき、その会話の続きとして起動する (呼び出し側が ID の形を確かめておく)。 */
+  create(cwd: string, run?: 'claude' | string, resume?: string): SessionInfo {
     const id = randomUUID().slice(0, 8);
+    const resumeId = run === 'claude' && isClaudeSessionId(resume) ? resume : null;
     const shell = defaultShell();
     const options: pty.IWindowsPtyForkOptions = {
       name: 'xterm-256color',
@@ -373,6 +390,8 @@ export class PtyManager {
       hook: null,
       activityTimer: null,
       decisions: new Map(),
+      claudeSessionId: resumeId,
+      resumeClaimUntil: resumeId ? Date.now() + RESUME_CLAIM_MS : 0,
     };
     this.sessions.set(session.id, session);
 
@@ -398,7 +417,7 @@ export class PtyManager {
 
     if (run) {
       // "claude" は hooks 設定つきの完全なコマンドラインに展開する。
-      const command = run === 'claude' ? claudeCommand(this.port) : run;
+      const command = run === 'claude' ? claudeCommand(this.port, resumeId ?? undefined) : run;
       // Let the shell finish initializing before injecting the command, so it
       // lands on a ready prompt across PowerShell / bash / zsh.
       const eol = '\r';
@@ -532,10 +551,16 @@ export class PtyManager {
     if (!isClaudeHookPayload(payload)) return false;
     if (!session.hook) session.hook = createHookState(Date.now());
     session.claudeDetected = true;
+    // 開いている会話。子 (サブエージェント) のイベントも親と同じ session_id を運ぶ
+    if (isClaudeSessionId(payload.session_id)) {
+      session.claudeSessionId = payload.session_id;
+      session.resumeClaimUntil = 0;
+    }
     const { status, changed } = applyClaudeHookEvent(session.hook, payload, Date.now());
     if (status === 'shell') {
       session.claudeDetected = false;
       session.hook = null;
+      session.claudeSessionId = null;
       this.setStatus(session, 'shell');
       return true;
     }
@@ -672,6 +697,14 @@ export class PtyManager {
     return true;
   }
 
+  /** 会話 `claudeSessionId` を開いている端末。無ければ null。 */
+  findByClaudeSession(claudeSessionId: string): SessionInfo | null {
+    for (const session of this.sessions.values()) {
+      if (!session.exited && session.claudeSessionId === claudeSessionId) return this.toInfo(session);
+    }
+    return null;
+  }
+
   /** CLI パネル (ptyChat.ts) 用: セッションの現況。未知の id は null。 */
   info(id: string): SessionInfo | null {
     const session = this.sessions.get(id);
@@ -800,6 +833,8 @@ export class PtyManager {
       // (prompt-like text inside Claude output), the footer redraw re-detects.
       session.claudeDetected = false;
       session.hook = null;
+      // 誤検知でも次の hook が ID を入れ直す
+      session.claudeSessionId = null;
       this.setStatus(session, 'shell');
     }
 
@@ -810,6 +845,11 @@ export class PtyManager {
   private tick(): void {
     const now = Date.now();
     for (const session of this.sessions.values()) {
+      if (session.resumeClaimUntil !== 0 && now > session.resumeClaimUntil) {
+        // --resume で起動したのに Claude が現れなかった (会話が見つからない等)。仮の持ち主表示を外す
+        if (!session.claudeDetected) session.claudeSessionId = null;
+        session.resumeClaimUntil = 0;
+      }
       if (session.status !== 'busy') continue;
       if (session.hook) {
         // hook が権威のセッションは 3 秒のスピナー猶予では降格させない

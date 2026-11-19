@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isClaudeSessionId } from './claudeSessionId.js';
 import { CONFIG_DIR } from './config.js';
 import { DECISION_TIMEOUT_SEC } from './ptyDecisions.js';
 
@@ -89,14 +90,29 @@ function buildHttpHook(port: number, route: string, timeout: number): Record<str
   };
 }
 
-/** 「✦ Claude 起動」で PTY に流すコマンドライン。 */
-export function claudeCommand(port: number): string {
+/**
+ * 会話の続きとして起動するための引数 (先頭に空白つき)。会話 ID の形でなければ空文字 —
+ * シェルへそのまま流す文字列なので、形の違う値は載せず、新しい会話として起動させる。
+ */
+export function resumeArg(resume: unknown): string {
+  return isClaudeSessionId(resume) ? ` --resume ${resume}` : '';
+}
+
+/**
+ * 「✦ Claude 起動」で PTY に流すコマンドライン。
+ * resume に会話 ID を渡すと、その会話の続きとして起動する。
+ *
+ * ⚠ 単体テストから呼ばない: ensureHookAssets が **実際の** ~/.prontella/hook-settings.json を
+ * 渡したポートで書き換える。稼働中の deck はファイルを書き直さないので、hook が届かなくなる
+ * (2026-11-19 に実際に踏んだ)。引数の組み立ては resumeArg を試す。
+ */
+export function claudeCommand(port: number, resume?: string): string {
   try {
     // 思考の要約をトランスクリプトに残す (既定は中身が空。CLI パネルの思考表示が読む)
-    return `claude --settings "${ensureHookAssets(port).settings}" --thinking-display summarized`;
+    return `claude --settings "${ensureHookAssets(port).settings}" --thinking-display summarized${resumeArg(resume)}`;
   } catch {
     // 資材が書けない環境でも起動自体は諦めない (ヒューリスティック検知のみになる)
-    return 'claude';
+    return `claude${resumeArg(resume)}`;
   }
 }
 

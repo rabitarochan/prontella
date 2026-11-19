@@ -196,6 +196,29 @@ export const FILES_STRINGS = {
   'pane.menuClaude': { ja: 'Claude Code を起動', en: 'Launch Claude Code' },
   'pane.menuAgent': { ja: 'エージェント', en: 'Agent' },
   'pane.newAgentButton': { ja: '＋ エージェント', en: '+ Agent' },
+  // 以前のセッション (Claude Code が残している会話) の一覧。CLI でもエージェントでも続きを開ける
+  'history.tooltip': { ja: '以前のセッションを再開', en: 'Resume a previous session' },
+  'history.title': { ja: '以前のセッション', en: 'Previous sessions' },
+  'history.loading': { ja: '読み込み中…', en: 'Loading…' },
+  'history.empty': { ja: 'この worktree の会話はまだありません', en: 'No conversations in this worktree yet' },
+  'history.untitled': { ja: '(無題)', en: '(untitled)' },
+  'history.asCli': { ja: 'CLI', en: 'CLI' },
+  'history.asCliTooltip': {
+    ja: 'ターミナルの Claude Code で、この会話の続きを開く',
+    en: 'Continue this conversation in Claude Code in a terminal',
+  },
+  'history.asAgent': { ja: 'Agent', en: 'Agent' },
+  'history.asAgentTooltip': {
+    ja: 'エージェント (チャット) で、この会話の続きを開く',
+    en: 'Continue this conversation in the agent (chat)',
+  },
+  'history.openTab': { ja: '開いています', en: 'Open' },
+  'history.openTabTooltip': {
+    ja: 'この会話は別のタブで開いています。そのタブへ移動します',
+    en: 'This conversation is open in another tab. Go to that tab',
+  },
+  'history.loadFailed': { ja: '以前のセッションを取得できませんでした: {message}', en: 'Could not load previous sessions: {message}' },
+  'history.resumeFailed': { ja: '再開できませんでした: {message}', en: 'Could not resume: {message}' },
   'pane.resizeTooltip': {
     ja: 'ドラッグでサイズを変更 (ダブルクリックで既定に戻す)',
     en: 'Drag to resize (double-click to reset)',

@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { repoDir, type Repo } from './env';
+import { APP, repoDir, type Repo } from './env';
 
 /** 表示中のワークスペースにある、その worktree のタイル。 */
 export function tileOf(page: Page, repo: Repo): Locator {
@@ -114,6 +114,41 @@ export async function shellReady(page: Page, repo: Repo, terminal: Locator, setu
   const mark = `o-ready-${Date.now()}.txt`;
   await typeLine(page, `${setup}${setup ? '; ' : ''}"ok">${mark}`);
   await expect.poll(() => shellFile(repo, mark), { timeout: 30_000 }).toBe('ok');
+}
+
+/** その worktree で動いているセッション (サーバーに聞く)。 */
+export async function sessionsOf(repo: Repo): Promise<Array<{ id: string; kind: 'pty' | 'sdk'; title: string }>> {
+  const res = await fetch(`${APP}/api/terminals?cwd=${encodeURIComponent(repoDir(repo))}`);
+  return (await res.json()) as Array<{ id: string; kind: 'pty' | 'sdk'; title: string }>;
+}
+
+/**
+ * サーバーが持っている、そのターミナルの画面の文字。制御シーケンスと空白・改行をすべて除く —
+ * 長いコマンドは幅で折り返すので、「この並びが打ち込まれたか」は詰めた文字列で探す。
+ * 画面 (xterm) は WebGL で描くので、DOM からは読めない。
+ */
+export async function terminalText(sessionId: string): Promise<string> {
+  const ws = new WebSocket(`${APP.replace(/^http/, 'ws')}/ws/term?id=${sessionId}`);
+  try {
+    const data = await new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('terminal snapshot timed out')), 5_000);
+      ws.addEventListener('message', (event) => {
+        if (typeof event.data !== 'string') return; // 以後の出力 (バイナリ) は要らない
+        const msg = JSON.parse(event.data) as { type?: string; data?: string };
+        if (msg.type !== 'snapshot') return;
+        clearTimeout(timer);
+        resolve(msg.data ?? '');
+      });
+      ws.addEventListener('error', () => {
+        clearTimeout(timer);
+        reject(new Error('terminal socket failed'));
+      });
+    });
+    // eslint-disable-next-line no-control-regex
+    return data.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]/g, '').replace(/\s+/g, '');
+  } finally {
+    ws.close();
+  }
 }
 
 /** ヘッダー左のワークスペースのタブ。 */

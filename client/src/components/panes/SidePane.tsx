@@ -24,14 +24,17 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { resolveAndSelect } from '../../agentEvents';
 import { useT } from '../../i18n';
+import type { ResumeAs } from '../../layout/allSessions';
 import { usePaneTabCounts } from '../../layout/paneTabCounts';
 import { fileRefOfKey, paneSessionView } from '../../layout/paneTabs';
 import type { PaneSide, PaneState } from '../../layout/tileTree';
 import type { TileActions } from '../../layout/tileActions';
 import { isMarkdownPath } from '../../markdown/paths';
-import type { TerminalSession } from '../../types';
+import type { SessionHistoryEntry, TerminalSession } from '../../types';
 import { basename } from '../editorTabs';
+import { SessionHistoryList, SessionHistoryMenu, useSessionHistory } from '../SessionHistory';
 import StatusBadge from '../StatusBadge';
 import { contentKey } from '../tabs/SessionContents';
 import SessionTabsPanel from '../tabs/SessionTabsPanel';
@@ -122,6 +125,28 @@ export default function SidePane({
     setCount(pane.id, count);
   }, [pane.id, count, setCount]);
   useEffect(() => () => clearCount(pane.id), [pane.id, clearCount]);
+
+  // 以前のセッション (この worktree の会話)。ペインは種類の混ざる置き場なので、
+  // 続きを CLI とエージェントのどちらで開くかは一覧の行で選ぶ。
+  const history = useSessionHistory(root);
+  const reloadHistory = history.reload;
+  // 空のペインには一覧を出しておく。タブを閉じた直後は「開いています」が再開できる行へ
+  // 変わるので、空になった瞬間にも取り直す
+  const showsEmpty = pane.open && visible && count === 0;
+  useEffect(() => {
+    if (showsEmpty) reloadHistory();
+  }, [showsEmpty, reloadHistory]);
+  const resume = (entry: SessionHistoryEntry, as: ResumeAs) =>
+    actions
+      .resumeInPane(leafId, side, as, entry.sessionId)
+      // 断られる理由 (別のタブが開いている・記録が無い) はサーバーの文言をそのまま見せる
+      .catch((e: unknown) =>
+        history.fail(t('history.resumeFailed', { message: e instanceof Error ? e.message : String(e) })),
+      )
+      .finally(reloadHistory);
+  const reveal = (entry: SessionHistoryEntry) => {
+    if (entry.open) void resolveAndSelect(root, entry.open.id);
+  };
 
   return (
     <div className={`side-pane side-pane-${side}`}>
@@ -234,6 +259,13 @@ export default function SidePane({
                   <span className="codicon codicon-open-preview" />
                 </button>
               )}
+              <SessionHistoryMenu
+                entries={history.entries}
+                busy={busy}
+                onOpen={reloadHistory}
+                onResume={(entry, as) => launch(group.id, () => resume(entry, as))}
+                onReveal={reveal}
+              />
               <NewTabMenu
                 busy={busy}
                 onShell={() => launch(group.id, () => actions.openTerminalInPane(leafId, side))}
@@ -272,6 +304,14 @@ export default function SidePane({
                 {t('pane.newAgentButton')}
               </button>
             </div>
+            {history.entries !== null && history.entries.length > 0 && (
+              <SessionHistoryList
+                entries={history.entries}
+                busy={busy}
+                onResume={(entry, as) => launch(group.id, () => resume(entry, as))}
+                onReveal={reveal}
+              />
+            )}
           </>
         )}
         renderFooter={(group, active) =>
@@ -280,6 +320,7 @@ export default function SidePane({
         strings={{ split: t('pane.splitTooltip'), equalize: t('pane.equalizeTooltip') }}
       />
       {files.message && <div className="side-pane-msg">{files.message}</div>}
+      {history.error && <div className="side-pane-msg side-pane-msg-error">{history.error}</div>}
       {files.overlays}
     </div>
   );

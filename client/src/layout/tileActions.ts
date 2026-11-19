@@ -1,6 +1,7 @@
 // タイルの操作の窓口。ワークスペース 1 つぶん (useWorkspaceTiles が作る) を、タイルの
 // グリッドとその中身 (TileGrid / TilePane / TileWorkspace / SidePane) へ渡す。
 
+import type { ResumeAs } from './allSessions';
 import type { DropZone } from './dropZones';
 import type { PaneSide, SessionOwner, TileLayout, TileOwner, TileView } from './tileTree';
 
@@ -76,4 +77,10 @@ export interface TileActions {
   openTerminalInPane: (leafId: string, side: PaneSide, run?: string) => Promise<void>;
   /** ペインに新しいエージェント (SDK チャット) を作る。resume で保存済みセッションを再開。 */
   openChatInPane: (leafId: string, side: PaneSide, resume?: string) => Promise<void>;
+  /**
+   * ペインに、以前の会話 (Claude Code の会話 ID) の続きを開く。as で形を選ぶ:
+   * 'cli' = ターミナルの Claude Code / 'agent' = エージェント。その会話を別のタブが
+   * 開いていると失敗する (呼び出し側が知らせる)。
+   */
+  resumeInPane: (leafId: string, side: PaneSide, as: ResumeAs, sessionId: string) => Promise<void>;
 }

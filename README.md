@@ -64,6 +64,13 @@ There are two ways to start Claude Code, and **both keep using your subscription
     pane to pin it there: it stays on screen while the tile switches between Files, Git, and the other views. One tab
     strip mixes all kinds and can be split like any other. Closing a pane only hides it: its terminals, chats, and
     unsaved edits stay alive.
+  - **Previous sessions**: the history button in a pane's tab strip (an empty pane shows the same list) lists the
+    Claude Code conversations of that worktree, newest first — whether they were started in a terminal, in the agent
+    chat, in the VS Code extension or in a plain shell, because all of them keep their record in the same place. Each
+    row offers **CLI** (continue in Claude Code in a terminal, `claude --resume`) and **Agent** (continue in the chat,
+    with the exchange so far shown), so a conversation can move from one form to the other. A conversation that is
+    open in a tab cannot be opened a second time — two writers would fork it — and its row takes you to that tab
+    instead: quit Claude there (or close the tab) first.
 - **Open in editor**: opens the worktree in your native VS Code, so your real settings, keybindings, and extensions all
   apply. Override the command with `PRONTELLA_EDITOR_CMD` (for VSCodium, Cursor, and so on). The button is hidden when
   no editor is found.

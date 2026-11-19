@@ -248,6 +248,7 @@ export const ROUTES = [
   '/api/repos/order',
   '/api/search/files',
   '/api/search/text',
+  '/api/sessions/history',
   '/api/settings',
   '/api/terminals',
   '/api/terminals/:id/kill',

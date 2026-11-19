@@ -2,6 +2,7 @@
 // 単体テストは通ったまま起きていた。テスト 1 本につき worktree を 1 つ使う (env.ts)。
 
 import { expect, test } from '@playwright/test';
+import { HISTORY, repoDir } from './env';
 import {
   addWorkspace,
   editorInput,
@@ -10,11 +11,13 @@ import {
   openFile,
   openPane,
   openWorktree,
+  sessionsOf,
   shellFile,
   shellReady,
   showView,
   switchWorkspace,
   termPanel,
+  terminalText,
   tileOf,
   typeLine,
   workspaceTabs,
@@ -257,4 +260,49 @@ test('上限に張り付いた右ペインの境目を広げる方向へ引い�
   // 画面を戻すと、決めた幅に戻る
   await page.setViewportSize({ width: 1600, height: 900 });
   await expect.poll(width).toBe(chosen);
+});
+
+test('ペインの「以前のセッション」から、会話の続きを CLI でもエージェントでも開ける', async ({ page }) => {
+  const repo = HISTORY.repo;
+  const tile = await openWorktree(page, repo);
+  const pane = await openPane(tile, 'right');
+
+  // 空のペインに一覧が出る: 新しい順で、見出しは最初の指示
+  const rows = pane.locator('.session-history .chat-resume-item');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText(HISTORY.newer.prompt);
+  await expect(rows.nth(1)).toContainText(HISTORY.older.prompt);
+
+  // 新しい方を CLI で開く: ペインにターミナルができ、Claude が「この会話の続き」として打ち込まれる
+  await rows.nth(0).locator('[data-resume-as="cli"]').click();
+  await expect(pane.locator('.xterm')).toBeVisible();
+  await expect.poll(async () => (await sessionsOf(repo)).filter((s) => s.kind === 'pty').length).toBe(1);
+  const [terminal] = (await sessionsOf(repo)).filter((s) => s.kind === 'pty');
+  await expect
+    .poll(() => terminalText(terminal.id), { timeout: 30_000 })
+    .toContain(`--resume${HISTORY.newer.id}`);
+
+  // 開いた会話は、タブ列の履歴ボタンの一覧では再開できず、そのタブへの案内になる
+  await pane.locator('[data-session-history]').click();
+  const menu = page.locator('.chat-history-menu');
+  const menuRows = menu.locator('.chat-resume-item');
+  await expect(menuRows).toHaveCount(2);
+  await expect(menuRows.nth(0).locator('.session-history-open')).toBeVisible();
+  await expect(menuRows.nth(0).locator('[data-resume-as]')).toHaveCount(0);
+  await expect(menuRows.nth(1).locator('[data-resume-as]')).toHaveCount(2);
+  // 画面を通さずに頼んでも、サーバーが断る (同じ会話を 2 か所から書かせない)
+  const refused = await page.request.post('/api/agents', { data: { cwd: repoDir(repo), session: HISTORY.newer.id } });
+  expect(refused.status()).toBe(409);
+  // 会話 ID の形でない値は、シェルへ流さずに断る
+  const malformed = await page.request.post('/api/terminals', {
+    data: { cwd: repoDir(repo), run: 'claude', resume: `${HISTORY.older.id}; calc` },
+  });
+  expect(malformed.status()).toBe(400);
+
+  // もう一方をエージェントで開く: チャットのタブに、それまでのやり取りが出る
+  await menuRows.nth(1).locator('[data-resume-as="agent"]').click();
+  await expect(menu).toBeHidden();
+  const chat = pane.locator('.chat-view');
+  await expect(chat.locator('.chat-user-text').filter({ hasText: HISTORY.older.prompt })).toBeVisible();
+  await expect(chat).toContainText(HISTORY.older.reply);
 });

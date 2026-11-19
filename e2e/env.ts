@@ -14,7 +14,17 @@ export const APP = `http://127.0.0.1:${PORT}`;
  * 全テストで共有するので、同じ worktree を使い回すと、前のテストのターミナルが次のテストの
  * タイルに現れる。名前は末尾一致で選べるよう、互いの末尾にならないものにする。
  */
-export const REPOS = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india'] as const;
+export const REPOS = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet'] as const;
 export type Repo = (typeof REPOS)[number];
 
 export const repoDir = (name: Repo): string => path.join(BASE, name);
+
+/**
+ * 「以前のセッション」のテストが使う会話の記録 (serve.mjs が同じ値で、使い捨てのホームに置く)。
+ * 実物の Claude は起動しない — Claude Code が残す形のファイルを置いてあるだけ。
+ */
+export const HISTORY = {
+  repo: 'juliet',
+  older: { id: '11111111-1111-4111-8111-111111111111', prompt: 'e2e first conversation', reply: 'first reply' },
+  newer: { id: '22222222-2222-4222-8222-222222222222', prompt: 'e2e second conversation', reply: 'second reply' },
+} as const;

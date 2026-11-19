@@ -42,13 +42,14 @@ interface DeckConfig {
   [key: string]: unknown; // トップレベルの未知キーも loadConfig→saveConfig で往復させる
 }
 
-/** 改名前 (Claude Deck 3) の設定ディレクトリー名。移行のためだけに参照する。 */
-const LEGACY_DIR_NAME = '.claude-deck3';
+/** 改名前の設定ディレクトリー名 (新しい順: Prontella、Claude Deck 3)。移行のためだけに参照する。 */
+const LEGACY_DIR_NAMES = ['.prontella', '.claude-deck3'];
 
 /**
  * 設定ディレクトリーを解決し、必要なら旧名から 1 回だけ移行する。
  *
- * 「新が無く、旧がある」ときだけ rename する。rename に失敗したとき (他プロセスが
+ * 「新が無く、旧がある」ときだけ rename する。旧名が複数あれば新しい名前を優先する。
+ * rename に失敗したとき (他プロセスが
  * ファイルを開いている等) は**旧ディレクトリーを使い続ける** — 新規作成に倒すと、
  * 登録リポジトリー一覧と resume 用セッションが消えたように見えるため。
  * 本体は agent-sessions/ を含むディレクトリーごと移すので、hooks.ts や
@@ -56,17 +57,18 @@ const LEGACY_DIR_NAME = '.claude-deck3';
  */
 function resolveConfigDir(): string {
   const home = os.homedir();
-  const next = path.join(home, '.prontella');
-  const legacy = path.join(home, LEGACY_DIR_NAME);
-  if (fs.existsSync(next) || !fs.existsSync(legacy)) return next;
+  const next = path.join(home, '.mori');
+  if (fs.existsSync(next)) return next;
+  const legacy = LEGACY_DIR_NAMES.map((name) => path.join(home, name)).find((dir) => fs.existsSync(dir));
+  if (!legacy) return next;
   try {
     fs.renameSync(legacy, next);
-    console.log(`[prontella] 設定ディレクトリーを ${legacy} から ${next} へ移行しました。`);
+    console.log(`[mori] 設定ディレクトリーを ${legacy} から ${next} へ移行しました。`);
     return next;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.warn(
-      `[prontella] 設定ディレクトリーの移行に失敗したため ${legacy} を使い続けます: ${message}`,
+      `[mori] 設定ディレクトリーの移行に失敗したため ${legacy} を使い続けます: ${message}`,
     );
     return legacy;
   }
@@ -171,7 +173,7 @@ export function loadConfig(): DeckConfig {
       fs.renameSync(CONFIG_FILE, corruptFile);
       corruptedThisProcess = corruptFile;
       console.error(
-        `[prontella] config.json の解析に失敗したため ${corruptFile} に退避しました。` +
+        `[mori] config.json の解析に失敗したため ${corruptFile} に退避しました。` +
         `内容を確認・修復して ${CONFIG_FILE} に戻したうえで、サーバーを再起動してください。` +
         `このプロセスは復旧まで config の読み書きができません。`,
       );

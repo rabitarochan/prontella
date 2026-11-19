@@ -231,7 +231,7 @@ describe.runIf(process.platform === 'win32')('repoWatch: 実際のファイル�
   const STATUS = ['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--untracked-files=all'];
 
   it('読み取りでは発火せず、変更では発火する (linked worktree を含む)', async () => {
-    base = fs.mkdtempSync(path.join(os.tmpdir(), 'prontella-repowatch-'));
+    base = fs.mkdtempSync(path.join(os.tmpdir(), 'mori-repowatch-'));
     const main = path.join(base, 'main');
     const linked = path.join(base, 'linked');
     fs.mkdirSync(path.join(main, 'src'), { recursive: true });

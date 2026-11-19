@@ -225,7 +225,7 @@ test('上限に張り付いた右ペインの境目を広げる方向へ引い�
   const width = async () => Math.round((await frame.boundingBox())?.width ?? 0);
   const saved = () =>
     page.evaluate(() => {
-      const doc = JSON.parse(localStorage.getItem('prontella.workspaces') ?? 'null');
+      const doc = JSON.parse(localStorage.getItem('mori.workspaces') ?? 'null');
       const ws = doc?.workspaces.find((w: { id: string }) => w.id === doc.activeId);
       return ws?.root?.panes?.right?.size ?? null;
     });

@@ -1012,7 +1012,7 @@ describe('resolveGitCommonDir', { timeout: 30_000 }, () => {
   const sameDir = (a: string, b: string) => fs.realpathSync(a) === fs.realpathSync(b);
 
   function makeRepo(): { main: string; linked: string } {
-    base = fs.mkdtempSync(path.join(os.tmpdir(), 'prontella-commondir-'));
+    base = fs.mkdtempSync(path.join(os.tmpdir(), 'mori-commondir-'));
     const main = path.join(base, 'main');
     const linked = path.join(base, 'linked');
     fs.mkdirSync(main);
@@ -1052,12 +1052,12 @@ describe('resolveGitCommonDir', { timeout: 30_000 }, () => {
   });
 
   it('git リポジトリーでなければ null', () => {
-    base = fs.mkdtempSync(path.join(os.tmpdir(), 'prontella-commondir-'));
+    base = fs.mkdtempSync(path.join(os.tmpdir(), 'mori-commondir-'));
     expect(resolveGitCommonDir(base)).toBeNull();
   });
 
   it('.git ファイルが壊れていれば null', () => {
-    base = fs.mkdtempSync(path.join(os.tmpdir(), 'prontella-commondir-'));
+    base = fs.mkdtempSync(path.join(os.tmpdir(), 'mori-commondir-'));
     fs.writeFileSync(path.join(base, '.git'), 'not a gitdir pointer\n');
     expect(resolveGitCommonDir(base)).toBeNull();
   });

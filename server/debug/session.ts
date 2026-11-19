@@ -19,7 +19,7 @@ import { downloadAdapter, resolveAdapter, type AdapterId, type DebugAdapterConfi
  *   子は空。本体はサーバーが組む/注入する → ブラウザー由来の絶対パスや任意コマンドがアダプターに届かない
  * - パス: アダプター→クライアントは `source.path` を root 相対に (root 外は path を消す)、クライアント→アダプターは
  *   `setBreakpoints.arguments.source.path` だけ safeResolve で絶対化する
- * - サーバー側の状態は合成イベント `prontella/status` / `prontella/session` で伝える
+ * - サーバー側の状態は合成イベント `mori/status` / `mori/session` で伝える
  * - 後始末: root に disconnect{terminateDebuggee} を送り、応答は待たずに 1 秒で kill (D7: kill 単独でも debuggee は消える)
  */
 
@@ -31,7 +31,7 @@ const ALLOWED_COMMANDS = new Set([
 /** クライアントに流さないイベント。loadedSource (js-debug) は 1 実行で 100 件超、module (netcoredbg) も十数件。telemetry は使わない */
 const DROP_EVENTS = new Set(['loadedSource', 'module']);
 const KILL_GRACE_MS = 1_000;
-const TRACE = process.env.PRONTELLA_DAP_TRACE === '1';
+const TRACE = process.env.MORI_DAP_TRACE === '1';
 
 export type DebugState = 'resolving' | 'downloading' | 'starting' | 'ready' | 'failed' | 'exited';
 
@@ -82,7 +82,7 @@ export function attachDebug(ws: WebSocket, root: string, deps: DebugDeps): void 
   };
   const status = (state: DebugState, extra: { error?: string; source?: string } = {}) => {
     if (TRACE) console.log(`[dap status] ${state} ${extra.error ?? ''}`);
-    send({ type: 'event', event: 'prontella/status', body: { state, ...extra } });
+    send({ type: 'event', event: 'mori/status', body: { state, ...extra } });
   };
   const fail = (error: string) => {
     status('failed', { error });
@@ -141,7 +141,7 @@ export function attachDebug(ws: WebSocket, root: string, deps: DebugDeps): void 
       const request = args.request === 'attach' ? 'attach' : 'launch';
       const child = openSession(s.id, { request, configuration: args.configuration });
       reply({ success: true });
-      send({ type: 'event', event: 'prontella/session', body: { sessionId: child.id, parentSessionId: s.id, request } });
+      send({ type: 'event', event: 'mori/session', body: { sessionId: child.id, parentSessionId: s.id, request } });
       return;
     }
     // runInTerminal: MVP は internalConsole のみ (env を渡せる PTY が無い。RESULTS.md D9)
@@ -235,7 +235,7 @@ export function attachDebug(ws: WebSocket, root: string, deps: DebugDeps): void 
       adapter = a;
       const rootSession = openSession(null, null);
       status('ready', { source: launch.source });
-      send({ type: 'event', event: 'prontella/session', body: { sessionId: rootSession.id, parentSessionId: null, request: null } });
+      send({ type: 'event', event: 'mori/session', body: { sessionId: rootSession.id, parentSessionId: null, request: null } });
     } catch (e) {
       if (!closed) fail(e instanceof Error ? e.message : String(e));
     }
@@ -256,7 +256,7 @@ export function attachDebug(ws: WebSocket, root: string, deps: DebugDeps): void 
 
 /**
  * js-debug は `runtimeExecutable` 既定 `node` を PATH から引く。`terminalEnv()` はレジストリー再構成なので、
- * mise / Volta のようにシェルの profile でだけ node を PATH に入れる環境では見つからない。prontella 自身の
+ * mise / Volta のようにシェルの profile でだけ node を PATH に入れる環境では見つからない。mori 自身の
  * node のディレクトリーを PATH の**末尾**に足す (ユーザーの node があればそちらが勝つ。pj-child-env の決定則)。
  */
 export function withNodeFallback(env: Record<string, string>, execPath = process.execPath, platform = process.platform): Record<string, string> {

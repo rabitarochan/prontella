@@ -6,9 +6,9 @@ import { loadPref, savePref } from '../agentEvents';
 // 片付けたレーンと絞り込みは localStorage (ウィンドウをまたいで残す)。
 // shortcut: ブラウザーごとの保存で端末間は同期しない。複数端末で使い始めたらサーバーへ移す
 
-const ACTIVE_KEY = 'prontella.timelineActive';
-const DISMISSED_KEY = 'prontella.timeline.dismissed';
-const ACTIVE_ONLY_KEY = 'prontella.timeline.activeOnly';
+const ACTIVE_KEY = 'mori.timelineActive';
+const DISMISSED_KEY = 'mori.timeline.dismissed';
+const ACTIVE_ONLY_KEY = 'mori.timeline.activeOnly';
 
 // 旧称 (times) のキーで保存された設定を引き継ぐ (片付けたレーンが改名で全部戻らないように)
 try {

@@ -93,7 +93,7 @@ interface LensEntry {
 }
 
 const lensRegistry = new Map<string, LensEntry>();
-const APPLY_COMMAND_ID = 'prontella.conflict.applyBlock';
+const APPLY_COMMAND_ID = 'mori.conflict.applyBlock';
 const LENS_KINDS: ConflictResolveKind[] = ['ours', 'theirs', 'both'];
 // CodeLensProvider.onDidChange は IEvent<this> — provider 自身を流す必要がある。
 const lensChange = new monaco.Emitter<monaco.languages.CodeLensProvider>();

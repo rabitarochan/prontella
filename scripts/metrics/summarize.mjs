@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Summarize Prontella metrics JSONL into a Markdown report an AI agent (or a human) can read.
+// Summarize Mori metrics JSONL into a Markdown report an AI agent (or a human) can read.
 //
 //   node scripts/metrics/summarize.mjs [--dir <path>] [--tier dev|anon] [--since 2h|2026-09-08]
 //                                      [--top 15] [--run <id>] [--out summary.md]
 //
-// Default dir: %USERPROFILE%/.prontella/metrics/<tier> (falls back to the legacy .claude-deck3 dir).
+// Default dir: %USERPROFILE%/.mori/metrics/<tier> (falls back to the legacy .prontella / .claude-deck3 dirs).
 // Dependency-free Node ESM; streams every *.jsonl in the directory (truncated last lines are tolerated).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -34,10 +34,12 @@ function parseArgs(argv) {
 
 export function defaultMetricsDir(tier) {
   const home = process.env.USERPROFILE || process.env.HOME || os.homedir();
-  const next = path.join(home, '.prontella', 'metrics', tier);
+  const next = path.join(home, '.mori', 'metrics', tier);
   if (fs.existsSync(next)) return next;
-  const legacy = path.join(home, '.claude-deck3', 'metrics', tier);
-  return fs.existsSync(legacy) ? legacy : next;
+  const legacy = ['.prontella', '.claude-deck3']
+    .map((name) => path.join(home, name, 'metrics', tier))
+    .find((dir) => fs.existsSync(dir));
+  return legacy ?? next;
 }
 
 export function loadRecords(dir, { since = null, run = null } = {}) {
@@ -71,7 +73,7 @@ async function main() {
   const dir = args.dir ?? defaultMetricsDir(args.tier);
   const { records, bad, files } = loadRecords(dir, { since: parseSince(args.since), run: args.run ?? null });
   if (records.length === 0) {
-    console.error(`no records under ${dir} (tier=${args.tier}). Enable with PRONTELLA_METRICS=${args.tier} or config.json metrics.tier.`);
+    console.error(`no records under ${dir} (tier=${args.tier}). Enable with MORI_METRICS=${args.tier} or config.json metrics.tier.`);
     process.exitCode = 1;
     return;
   }

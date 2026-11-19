@@ -1,19 +1,19 @@
 ---
 name: pj-lsp-bridge
 description: >
-  prontella の LSP ブリッジ (server/lsp/* + client/src/lsp/*) に言語サーバーを足す・
+  mori の LSP ブリッジ (server/lsp/* + client/src/lsp/*) に言語サーバーを足す・
   直す・検証するときの定石。測定スパイク→registry→session→実機の順序とゲート、
   サーバー固有の罠 (tsgo の languageId 固定、Roslyn の意味解析前 completion null と
   1 プロセス 1 ソリューション)、Monaco 側の制約 (内蔵プロバイダー停止は起動時固定、
   registerEditorOpener と peek、定義が自分自身なら参照に落ちる)、フェーズ 2 の罠 (Roslyn は
   全文 didChange で落ちる、tsgo は申告外 triggerCharacter で panic、ソリューション外は misc)、切り分け手順
-  (PRONTELLA_LSP_TRACE、/ws/lsp 直叩きプローブ、所有権の奪い合い) まで。
+  (MORI_LSP_TRACE、/ws/lsp 直叩きプローブ、所有権の奪い合い) まで。
   LSP / 言語サーバー / language server / 補完 / completion / hover / 定義ジャンプ /
   Roslyn / tsgo / typescript-language-server / Monaco プロバイダー / /ws/lsp に触る
   実装・調査タスクを委任するとき、brief の References にこのファイルのパスを入れる。
 ---
 
-# pj-lsp-bridge — 言語サーバーを足す・直す・検証する定石 (prontella)
+# pj-lsp-bridge — 言語サーバーを足す・直す・検証する定石 (mori)
 
 ## 収録基準
 
@@ -39,7 +39,7 @@ LSP ブリッジ固有で、**コードを読んでも分からない**こと (�
    initialize 時間・初回可用・ウォーム p50/p95・`positionEncoding`・常駐メモリー・
    `exit` で死ぬか・サーバー→クライアント要求の一覧。**閾値は設計書 §3/§6 のまま、測定後に動かさない**
 2. `registry.ts`: `SERVER_IDS` / `EXT_TO_LANGUAGE` / `MODES_BY_SERVER` / `resolveXxx` を足す。
-   解決順は「ワークスペース同梱 → config 明示 → 拡張同梱 → PATH → ツール置き場 → prontella 同梱 (TS の tsgo、
+   解決順は「ワークスペース同梱 → config 明示 → 拡張同梱 → PATH → ツール置き場 → mori 同梱 (TS の tsgo、
    `bundledTsgoPath()`。ユーザーのものより後)」。TS の「未検出」はまず root の `node_modules/typescript` の有無を疑う
    (別プロジェクトの TS は見ない)。
    `.cmd` シムは `shell: true` 無しで起動できないので実体を叩く (`shell: true` は禁止: cp932 化けと注入)
@@ -73,7 +73,7 @@ LSP ブリッジ固有で、**コードを読んでも分からない**こと (�
   `workspace/didChangeWatchedFiles` 登録 (tsgo は絶対パスの glob、Roslyn は `{baseUri, pattern}` を
   プロジェクトごと) を覚え、`fs.watch(root, {recursive})` → glob 照合 → 300ms でまとめて通知する。
   **initialize で `workspace.didChangeWatchedFiles.dynamicRegistration: true` を申告しないと登録自体が来ない** —
-  FakeChild の単体テストは申告を経由しないので通ってしまう。実機では `PRONTELLA_LSP_TRACE=1` の
+  FakeChild の単体テストは申告を経由しないので通ってしまう。実機では `MORI_LSP_TRACE=1` の
   `[lsp watch] <root> globs=N` が出るかで確認する
 - 診断は pull のみ (`publishDiagnostics` は didChange 後も来ない)。`resultId` 無し、再 pull は 5ms。
   signatureHelp の `activeParameter` はトップレベルに無く signature 側だけ (Roslyn は両方)。
@@ -118,7 +118,7 @@ LSP ブリッジ固有で、**コードを読んでも分からない**こと (�
   即終了 → 停止」か「全 csproj が `Win32Exception` → misc 扱いで補完 0 件」。対処は `lsp.csharp.dotnetRoot` の明示設定を
   `launchEnv()` で両方に重ねる。継承 env から取り返さない (`pj-child-env` の決定則)
 - dotnet tool 版 (`roslyn-language-server`) の shim は .NET 10 SDK では `.cmd` なので registry の `.exe` 判定には当たらない。
-  実体 (`.store/.../roslyn-language-server.exe`、thin client + daemon) は prontella の既定引数で動くので、使うなら
+  実体 (`.store/.../roslyn-language-server.exe`、thin client + daemon) は mori の既定引数で動くので、使うなら
   `lsp.csharp.command` で明示する。既定の解決順は VS Code 拡張が先
 
 ## 3. Monaco 側の制約
@@ -148,7 +148,7 @@ LSP ブリッジ固有で、**コードを読んでも分からない**こと (�
   診断の pull だけ 300ms デバウンス (同期はしない)。マーカーは owner モデルだけに付け、
   非 owner・dispose・reset は空で上書き (本文がサーバーと一致しないモデルにマーカーを写さない)
 - **死んでいる間 (unavailable / stopped) に届いた didOpen は docs に記録されるだけで LS には流れない**。
-  spawn 時に docs を捨てて `$/prontella/reset` を告げ、クライアントに開き直させる (これが無いと
+  spawn 時に docs を捨てて `$/mori/reset` を告げ、クライアントに開き直させる (これが無いと
   3 回 kill → 手動再起動の後、補完も診断も空のままになる)
 - rootToken は **root 単位** (プロセス単位にするとクライアントの leafId↔token 対応が壊れる)。
   C# はサーバー側が didOpen を受けて初めてプロセスを起動するので、クライアントは
@@ -160,7 +160,7 @@ LSP ブリッジ固有で、**コードを読んでも分からない**こと (�
    「LSP: 未検出」(disabled) は起動コマンドが解決できていない = root の `node_modules/typescript` / 拡張 / PATH を見る。
    「LSP: 停止」(unavailable) は起動したが 60 秒に 3 回終了 = **ステータスバー項目の tooltip に stderr 末尾が出る**ので
    まずそれを読む。`You must install .NET` なら env に `DOTNET_ROOT` が無い (mise 等 → `lsp.csharp.dotnetRoot`)
-2. `PRONTELLA_LSP_TRACE=1` でサーバーを起動 → `[lsp >] / [lsp <]` に method/id/エラーが出る
+2. `MORI_LSP_TRACE=1` でサーバーを起動 → `[lsp >] / [lsp <]` に method/id/エラーが出る
    (本文は出ない)。「要求が LS に届いたか」「null は LS が返したか、セッションが返したか」がここで分かる
 3. **ブラウザーを閉じてから** `/ws/lsp` を Node の `ws` で直叩きするプローブを書く
    (didOpen → completion → hover)。開いたままだとブラウザーのセッションが所有権を奪い、
@@ -191,4 +191,4 @@ LSP ブリッジ固有で、**コードを読んでも分からない**こと (�
   `[lsp watch]` と `workspace/didChangeWatchedFiles`)。Ctrl+P `#名前` でシンボルが出て Enter で着地する
 - **エディターを 1 度も開いていない画面**で例外が出ない
 - 検証後: サーバー kill、LS の残骸 (`Microsoft.CodeAnalysis.LanguageServer` / `tsc.exe`) 無し、
-  実 `~/.prontella/config.json` のタイムスタンプ不変、対象 repo の `git status` が変わっていない
+  実 `~/.mori/config.json` のタイムスタンプ不変、対象 repo の `git status` が変わっていない

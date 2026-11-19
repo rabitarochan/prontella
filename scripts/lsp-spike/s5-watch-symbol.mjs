@@ -26,7 +26,7 @@ const cmd = process.env.SPIKE_CMD ?? tsgo;
 const args = process.env.SPIKE_ARGS
   ? process.env.SPIKE_ARGS.split(' ')
   : cs
-    ? ['--stdio', '--logLevel', 'Information', '--extensionLogDirectory', path.join(os.tmpdir(), 'prontella-roslyn-spike'), '--clientProcessId', String(process.pid)]
+    ? ['--stdio', '--logLevel', 'Information', '--extensionLogDirectory', path.join(os.tmpdir(), 'mori-roslyn-spike'), '--clientProcessId', String(process.pid)]
     : ['--lsp', '--stdio'];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

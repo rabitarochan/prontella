@@ -4,12 +4,12 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createJsonlSink } from './sink.js';
 
-// 実 ~/.prontella には触れない: os.tmpdir() 配下の使い捨てディレクトリーだけを使う。
+// 実 ~/.mori には触れない: os.tmpdir() 配下の使い捨てディレクトリーだけを使う。
 describe('createJsonlSink', () => {
   let dir: string;
 
   beforeEach(() => {
-    dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'prontella-sink-')), 'metrics', 'dev');
+    dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mori-sink-')), 'metrics', 'dev');
   });
 
   afterEach(() => {

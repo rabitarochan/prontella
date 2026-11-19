@@ -20,7 +20,7 @@ export interface ExtTable {
   fromOpaque(id: string): string | undefined;
 }
 
-/** @param prefix 表ごとの接頭辞。プロセスごとに変えると id がホスト内で一意になる (`$/prontella/readExternal` が表を跨いで引く) */
+/** @param prefix 表ごとの接頭辞。プロセスごとに変えると id がホスト内で一意になる (`$/mori/readExternal` が表を跨いで引く) */
 export function createExtTable(prefix = ''): ExtTable {
   const byPath = new Map<string, string>();
   const byId = new Map<string, string>();

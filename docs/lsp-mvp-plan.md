@@ -38,7 +38,7 @@
 | F | `isFlush` / `isEolChange` が `IModelContentChangedEvent` に存在 | `monaco-editor/monaco.d.ts:2999, 3003` | full sync へ落とす分岐が書ける |
 | G | vitest の対象は `server/**/*.test.ts` と `client/src/**/*.test.ts`。**`.tsx` は対象外** | `vitest.config.ts` | 変換ロジックは必ず `.ts` に置く |
 | H | `WS_PATHS` / `METRIC_NAMES` / `STRING_RULES` は閉じた allowlist | `server/metrics/names.ts:118, 27-106, 244-273` | `/ws/lsp` 追加時に 3 箇所とも触る。忘れると `WsPath` 型で落ちる |
-| I | クライアント設定 UI は存在しない | VNC もメトリクスも config.json / API のみ | MVP の設定は `~/.prontella/config.json` に置く。UI は作らない |
+| I | クライアント設定 UI は存在しない | VNC もメトリクスも config.json / API のみ | MVP の設定は `~/.mori/config.json` に置く。UI は作らない |
 | J | `monaco-languageclient@10.7.0` は `monaco-editor` に依存せず `@codingame/monaco-vscode-editor-api` ほか約 35 パッケージに依存 | npm レジストリーの `dependencies` | 現構成と同居できない。方式 3.3 を採る根拠 |
 
 ---
@@ -150,7 +150,7 @@ S2/S5 の結果は §6 の既定値決定にそのまま使う。**閾値は測�
 - `languageId` → `serverId`
 - `serverId` → 起動コマンドの解決順:
   1. `<root>/node_modules/typescript-language-server/lib/cli.mjs`（**最優先**。ワークスペースの TS と必ず一致する）
-  2. `~/.prontella/config.json` の トップレベル `"lsp"` キーの明示指定
+  2. `~/.mori/config.json` の トップレベル `"lsp"` キーの明示指定
   3. `terminalEnv()` の PATH 上の実体（Windows は `.cmd` を `windowsExecutableCandidates()`（`server/childEnv.ts:102`）で実体へ）
   4. 無ければ `disabled`（**エラーダイアログは出さない**。LSP は補助機能で、無い環境が普通）
 - 設定の検証は **`server/vnc.ts:30-76` の `checkVncConfig` と同じ作法**: `typeof value !== 'object' || Array.isArray(value)` を先に弾く → 制御文字（`codePointAt <= 0x20`、`0x7f`）を拒否 → 型ごとに範囲チェック
@@ -178,7 +178,7 @@ S2/S5 の結果は §6 の既定値決定にそのまま使う。**閾値は測�
 ### Step 5 — `server/lsp/session.ts` + `/ws/lsp` 配線
 
 - 1 WS = 1 セッション。`rootToken` の払い出し、id 再割り当て表、doc 集合、`epoch`、メソッド allowlist、URI 書き換え（Step 2 を両方向に適用）
-- 再起動時は `epoch` を上げ、`$/prontella/reset`（通知）を送る → クライアントは全モデルの didOpen をやり直す
+- 再起動時は `epoch` を上げ、`$/mori/reset`（通知）を送る → クライアントは全モデルの didOpen をやり直す
 - 古い `epoch` の要求は即エラーで落とす（再起動後の LS がまだ知らない doc への問い合わせを防ぐ）
 - **root の検証**: `/ws/lsp?root=` をそのまま `cwd` にしない。`/api/fs/*` は任意 root を受けているが**あちらは読み書きだけ、こちらは任意ディレクトリーでのプロセス起動**なので防壁の重みが違う。`config.getRepo` + `worktreeCache`（`server/index.ts:174`）+ `contains()`（`server/index.ts:156-159`）で「登録済み repo の worktree 配下か」を判定する
 - 配線: `server/index.ts:1669` に分岐追加。`server/metrics/names.ts` の **`WS_PATHS`(118 行) / `METRIC_NAMES`(27-106 行) / `STRING_RULES`(244-273 行) の 3 箇所**に `/ws/lsp` と新カウンター名を追加

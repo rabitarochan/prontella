@@ -14,7 +14,7 @@ import { create } from 'zustand';
 // - active: モニター中 (リポジトリー未選択で main 全体にモニターを表示)。
 //   リポジトリー/worktree を選択すると App 側の effect が false に戻す。
 
-const ACTIVE_KEY = 'prontella.monitorActive';
+const ACTIVE_KEY = 'mori.monitorActive';
 
 function detectActive(): boolean {
   try {

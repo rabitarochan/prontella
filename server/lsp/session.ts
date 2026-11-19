@@ -15,12 +15,12 @@ import { createExtTable, rewriteUris, uriToWire, wireToUri } from './uri.js';
  * - メソッドの allowlist (クライアントは任意の JSON-RPC を投げられる)
  * - URI の書き換え (両方向)。クライアントには実パスを出さない
  * - doc の所有権: 同じファイルを別セッション (別ブラウザータブ) が開いていても LS には 1 ドキュメント。
- *   本文を最後に送った owner だけが didChange を流せる。非 owner の要求は -32803 {prontella:'not-owner'}
+ *   本文を最後に送った owner だけが didChange を流せる。非 owner の要求は -32803 {mori:'not-owner'}
  *   で返し、クライアントは全文 didOpen で所有権を取り直してから再要求する
  * - プロセスへの振り分け: TS は root に 1 つ。C# は Roslyn LS が 1 プロセス 1 ソリューションなので、
  *   doc の最寄り .sln ごとにプロセスを持ち、要求は textDocument.uri で振り分ける
  *   (`completionItem/resolve` は URI を持たないので直前に completion を返したプロセスへ)
- * - `$/prontella/status` / `$/prontella/reset` の通知 (プロトコル外の拡張は `$/` 接頭辞)
+ * - `$/mori/status` / `$/mori/reset` の通知 (プロトコル外の拡張は `$/` 接頭辞)
  * - range 無しの全文 didChange は **didClose → didOpen に変換**する。Roslyn は全文 didChange で
  *   NullReferenceException を起こして落ちる (RESULTS.md フェーズ 2 D5)。所有権の移譲 (既知 doc への didOpen)
  *   とクライアントの isFlush / isEolChange の両経路がここを通るので、ここ 1 箇所で直す
@@ -38,7 +38,7 @@ const ALLOWED_REQUESTS = new Set([
 ]);
 /** C# は 1 ソリューション 1 プロセスなので、workspace/symbol は全プロセスに投げて結果を連結する */
 const FAN_OUT_TIMEOUT_MS = 15_000;
-/** `$/prontella/readExternal` の上限。lib.dom.d.ts (2.3MB) が入る */
+/** `$/mori/readExternal` の上限。lib.dom.d.ts (2.3MB) が入る */
 export const MAX_EXTERNAL_SIZE = 4 * 1024 * 1024;
 const DOC_NOTIFICATIONS = new Set(['textDocument/didOpen', 'textDocument/didChange', 'textDocument/didClose', 'textDocument/didSave']);
 
@@ -98,15 +98,15 @@ export function attachLsp(ws: WebSocket, root: string, host: LspHost, serverId: 
         send({ ...msg, result: msg.result === undefined ? msg.result : rewriteUris(msg.result, (u) => uriToWire(h.root, rootToken, h.ext, u)) });
       },
       onReset() {
-        send({ method: '$/prontella/reset' });
+        send({ method: '$/mori/reset' });
       },
       onStatus(status) {
         if (!slot.handle) return; // acquire の最中 (handle 未代入) の分は直後の hello が運ぶ
-        send({ method: '$/prontella/status', params: { rootToken, ...status, state: status.state !== 'ready' && anyReady() ? 'ready' : status.state } });
+        send({ method: '$/mori/status', params: { rootToken, ...status, state: status.state !== 'ready' && anyReady() ? 'ready' : status.state } });
       },
       onClose() {
         // upgrade 時の拒否 (index.ts /ws/lsp) と同じ合図。クライアントは refused で再接続を止める
-        send({ method: '$/prontella/status', params: { rootToken, state: 'disabled', refused: true } });
+        send({ method: '$/mori/status', params: { rootToken, state: 'disabled', refused: true } });
         ws.close(4003, 'root removed');
       },
     };
@@ -114,7 +114,7 @@ export function attachLsp(ws: WebSocket, root: string, host: LspHost, serverId: 
     slot.handle = host.acquire(root, serverId, listener, solution !== undefined || key !== '' ? { key, solution } : undefined);
     const done = slot as Slot;
     slots.set(key, done);
-    send({ method: '$/prontella/status', params: { rootToken, ...done.handle.status } });
+    send({ method: '$/mori/status', params: { rootToken, ...done.handle.status } });
     return done;
   }
 
@@ -140,7 +140,7 @@ export function attachLsp(ws: WebSocket, root: string, host: LspHost, serverId: 
   }
 
   if (serverId !== 'csharp') acquire('');
-  else send({ method: '$/prontella/status', params: { rootToken, state: 'stopped' } });
+  else send({ method: '$/mori/status', params: { rootToken, state: 'stopped' } });
 
   ws.on('message', (raw) => {
     let msg: JsonRpcMessage;
@@ -162,7 +162,7 @@ export function attachLsp(ws: WebSocket, root: string, host: LspHost, serverId: 
     }
     if (method === 'initialized' || method === 'exit') return;
     if (method === 'shutdown') return reply({ result: null });
-    if (method === '$/prontella/restart') {
+    if (method === '$/mori/restart') {
       for (const s of slots.values()) s.handle.restart();
       return;
     }
@@ -171,7 +171,7 @@ export function attachLsp(ws: WebSocket, root: string, host: LspHost, serverId: 
       if (target !== undefined) for (const s of slots.values()) s.handle.cancel(s.listener, target);
       return;
     }
-    if (method === '$/prontella/readExternal') {
+    if (method === '$/mori/readExternal') {
       if (id === undefined) return;
       const wire = (msg.params as { uri?: unknown } | undefined)?.uri;
       return reply({ result: typeof wire === 'string' ? readExternal(wire) : null });
@@ -202,7 +202,7 @@ export function attachLsp(ws: WebSocket, root: string, host: LspHost, serverId: 
       const doc = slot.handle.docs.get(uri);
       if (!doc || !doc.holders.has(slot.listener)) return reply({ result: null }); // LS が知らない doc (再起動直後など)
       if (doc.owner !== slot.listener) {
-        return reply({ error: { code: ERR_NOT_OWNER, message: '別のセッションが本文を更新しています', data: { prontella: 'not-owner' } } });
+        return reply({ error: { code: ERR_NOT_OWNER, message: '別のセッションが本文を更新しています', data: { mori: 'not-owner' } } });
       }
       if (method === 'textDocument/completion') lastCompletion = slot;
     } else {

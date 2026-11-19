@@ -38,16 +38,16 @@ import { useConfirm } from './ConfirmDialog';
 import ContextMenu, { type ContextMenuItem } from './ContextMenu';
 import { usePrompt } from './PromptDialog';
 
-const ARCHIVED_OPEN_KEY = 'prontella.sidebar.archivedOpen';
+const ARCHIVED_OPEN_KEY = 'mori.sidebar.archivedOpen';
 /** 閉じているセクション (SectionKey = `group:<id>` / `ungrouped`) の JSON 配列。 */
-const COLLAPSED_KEY = 'prontella.sidebar.collapsedSections';
+const COLLAPSED_KEY = 'mori.sidebar.collapsedSections';
 
 /**
  * dataTransfer に載せる型。text/plain にしない: テキストとして扱われると、エディターや
  * ターミナルへ落としたときに id の文字列が入力されてしまう。値自体は使わないが、
  * Firefox はデータが 0 個だとドラッグを開始しないので setData は必須。
  */
-const DRAG_MIME = 'application/x-prontella-sidebar';
+const DRAG_MIME = 'application/x-mori-sidebar';
 
 type Dragging = { kind: 'repo' | 'group'; id: string };
 

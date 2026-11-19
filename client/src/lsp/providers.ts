@@ -62,7 +62,7 @@ function context(model: monaco.editor.ITextModel): { doc: Doc; leafId: string; w
 /**
  * LS の Location → Monaco の LocationLink。root 内は既存のファイル読み出し API でモデルを事前生成し
  * (peek はモデルが無いとプレビューが空になる — S1)、root 外 / 開けない root 内ファイル (2MB 超) は
- * `prontella-ext:` の読み取り専用モデルを作る。どちらも作れなければ落として通知する。
+ * `mori-ext:` の読み取り専用モデルを作る。どちらも作れなければ落として通知する。
  */
 async function toLocationLink(target: LinkTarget, ctx: { doc: Doc; leafId: string; ws: LspWorkspace }, rootToken: string): Promise<monaco.languages.LocationLink | null> {
   const wire = parseWireUri(rootToken, target.uri);
@@ -218,7 +218,7 @@ export function registerLspProviders(): void {
 
   // 定義ジャンプ / 参照の着地: 対象モデルを表示しているエディターが無いとき Monaco がここに来る (F12 / Ctrl+クリック)。
   // root 内は FilesTab の openAtLine に流し、既存の pendingReveal → tryReveal 経路に合流させる。
-  // `prontella-ext:` (root 外 / 上限超え) は読み取り専用モーダル。leaf は出発点のエディターのモデルから引く
+  // `mori-ext:` (root 外 / 上限超え) は読み取り専用モーダル。leaf は出発点のエディターのモデルから引く
   monaco.editor.registerEditorOpener({
     openCodeEditor(source, resource, selectionOrPosition) {
       let line = 1;

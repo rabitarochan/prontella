@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Reproducible perf harness for the terminal panel (prontella / feature/terminal-monitor).
+// Reproducible perf harness for the terminal panel (mori / feature/terminal-monitor).
 // See scripts/bench/README.md for usage, prerequisites, and metric definitions.
 // See .claude/skills/pj-isolated-verify/SKILL.md for the isolation traps this avoids.
 

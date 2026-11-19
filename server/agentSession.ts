@@ -101,7 +101,7 @@ const IMAGE_MAX_BASE64 = 7_000_000; // 1 枚あたり base64 で約 5MB 相当
 const IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const PERSIST_DEBOUNCE_MS = 500;
 
-// resume 用の永続化レコード (~/.prontella/agent-sessions/<deckId>.json)。
+// resume 用の永続化レコード (~/.mori/agent-sessions/<deckId>.json)。
 // サーバー再起動でメモリー上のセッションが消えても、SDK 側の session_id と
 // deck 側のトランスクリプトを保存しておけば query({resume}) で再開できる。
 const SESSIONS_DIR = path.join(CONFIG_DIR, 'agent-sessions');
@@ -365,14 +365,14 @@ export class AgentSessionManager {
     // deck の起動元にだけ設定された鍵を誤検知/見落としする。
     if (terminalEnv().ANTHROPIC_API_KEY) {
       console.warn(
-        '[prontella] 警告: ANTHROPIC_API_KEY が設定されています。' +
+        '[mori] 警告: ANTHROPIC_API_KEY が設定されています。' +
           'chat セッションはサブスクリプションではなく API キーで従量課金されます。',
       );
     }
   }
 
   /**
-   * resume: 続きとして始める会話。deckId があれば prontella が保存した記録からの再開で、
+   * resume: 続きとして始める会話。deckId があれば mori が保存した記録からの再開で、
    * 無ければ Claude Code 側の会話 (CLI や VS Code 拡張で始めたものを含む) からの再開。
    */
   create(
@@ -644,7 +644,7 @@ export class AgentSessionManager {
 
   /**
    * Claude Code 側の会話 `sdkSessionId` の続きを、ここ (Agent) で始める。CLI や VS Code 拡張で
-   * 始めた会話でもよい。prontella が保存した記録が残っていればそちらを使う (許可の記録など、
+   * 始めた会話でもよい。mori が保存した記録が残っていればそちらを使う (許可の記録など、
    * Claude Code の記録には無いものまで表示を戻せる)。無ければ `fallback` — 呼び出し側が
    * Claude Code の記録から起こしたやり取り — を表示に使う。
    *
@@ -701,7 +701,7 @@ export class AgentSessionManager {
       };
       writeJsonAtomic(recordFile(session.id), record);
     } catch (err) {
-      console.warn('[prontella] agent session persist failed:', err);
+      console.warn('[mori] agent session persist failed:', err);
     }
   }
 
@@ -755,7 +755,7 @@ export class AgentSessionManager {
         void this.refreshApplied(session);
       })
       .catch((err: unknown) => {
-        console.warn('[prontella] setModel failed:', err);
+        console.warn('[mori] setModel failed:', err);
         this.broadcast(session, { type: 'meta', meta: session.meta });
       });
   }
@@ -771,7 +771,7 @@ export class AgentSessionManager {
         void this.refreshApplied(session);
       })
       .catch((err: unknown) => {
-        console.warn('[prontella] setEffort failed:', err);
+        console.warn('[mori] setEffort failed:', err);
         this.broadcast(session, { type: 'meta', meta: session.meta });
       });
   }
@@ -785,7 +785,7 @@ export class AgentSessionManager {
         this.broadcast(session, { type: 'meta', meta: session.meta });
       })
       .catch((err: unknown) => {
-        console.warn('[prontella] setThinking failed:', err);
+        console.warn('[mori] setThinking failed:', err);
         this.broadcast(session, { type: 'meta', meta: session.meta });
       });
   }
@@ -800,7 +800,7 @@ export class AgentSessionManager {
       enableRemoteControl?: (enabled: boolean, name?: string) => Promise<{ session_url?: unknown } | undefined>;
     };
     const fail = (err: unknown) => {
-      console.warn('[prontella] enableRemoteControl failed:', err);
+      console.warn('[mori] enableRemoteControl failed:', err);
       // 起動時の自動有効化は黙って諦める (API キー運用などで、毎セッションの会話にエラー行を出さない)
       if (silent) return;
       this.pushEvent(session, {
@@ -870,7 +870,7 @@ export class AgentSessionManager {
       })
       .catch((err: unknown) => {
         // 失敗時は meta を変えない (クライアント表示が実状態と乖離しないように)
-        console.warn('[prontella] setPermissionMode failed:', err);
+        console.warn('[mori] setPermissionMode failed:', err);
         this.broadcast(session, { type: 'meta', meta: session.meta });
       });
   }

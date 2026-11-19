@@ -20,7 +20,7 @@ describe('instrumentation (git spans, sessionEvents counters)', () => {
   const savedOnEvent = metrics.onEvent;
 
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prontella-metrics-git-'));
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mori-metrics-git-'));
     events = [];
     metrics.enabled = true;
     metrics.includeAttrs = false; // anon 相当

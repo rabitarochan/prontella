@@ -168,7 +168,7 @@ root 配下 = `file` 扱いになり、`-ext` になるのは root の外に Typ
 | 5 | 解析中表示 | ✓ プローブで `ready` + `warming: 1` → 2〜5 秒後に `warming` 消失（`since` も付く） |
 | 6 | root 外 | ✓ TS: `console` の F12 → 「lib.dom.d.ts (読み取り専用)」モーダルが 42905 行目 `declare var console: Console;` で開く（tsgo はジャンクション先の実パスを返すので `-ext` 経路）。Alt+F12 の peek にも中身。タブ一覧には出ない。C#: `IOptions<T>` の F12 → 「IOptions.cs (読み取り専用)」（metadata-as-source、`public interface IOptions<…>` が 17 行目） |
 | D5 | Roslyn の全文同期 | ✓ 開いている `.cs` を別プロセスで書き換え → 取り込み（isFlush）で `didClose` → `didOpen` が流れ、Roslyn は生存（診断も再取得）。修正前はここで落ちていた |
-| — | 後始末 | ✓ LS の残骸無し、実 `~/.prontella/config.json` のタイムスタンプ不変、MSS3 の `git status` 不変（検証で書き換えたファイルはバイト単位で復元） |
+| — | 後始末 | ✓ LS の残骸無し、実 `~/.mori/config.json` のタイムスタンプ不変、MSS3 の `git status` 不変（検証で書き換えたファイルはバイト単位で復元） |
 
 **実機で見つけて直したもの（上記以外）:**
 - **tsgo は申告外の `triggerCharacter` を受けると `-32603 InternalError: panic handling request textDocument/completion: Unknown trigger character: (`** を返す。Monaco には和集合を登録しているので、
@@ -215,7 +215,7 @@ root 配下 = `file` 扱いになり、`-ext` になるのは root の外に Typ
 
 | env (レジストリー再構成 = Machine+User PATH のみ、が基準) | 結果 |
 |---|---|
-| 基準のまま (修正前の prontella) | apphost が `You must install .NET to run this application` / `.NET location: Not found` で即終了 → 60 秒に 3 回で unavailable (「停止」) |
+| 基準のまま (修正前の mori) | apphost が `You must install .NET to run this application` / `.NET location: Not found` で即終了 → 60 秒に 3 回で unavailable (「停止」) |
 | + `DOTNET_ROOT` のみ | initialize 2.1 秒で通り projectInitializationComplete も来るが、全 csproj が `Error while loading … System.ComponentModel.Win32Exception` (BuildHost が `dotnet` を起動できない) → misc 扱い、IDE0005 が出て `base.` の補完 0 件 |
 | + PATH 先頭に dotnet-root のみ | apphost が起動できず (apphost は PATH を見ない) initialize タイムアウト 60 秒 |
 | + `DOTNET_ROOT` と PATH の両方 | initialize 0.8 秒、projectInitializationComplete 5.8 秒、`base.` で補完 42 件、診断 0 |
@@ -228,9 +228,9 @@ root 配下 = `file` 扱いになり、`-ext` になるのは root の外に Typ
 - `dotnet tool install -g roslyn-language-server --prerelease` (5.12.0-1.26426.8) の shim は .NET 10 SDK では
   `~/.dotnet/tools/roslyn-language-server.cmd` (`.exe` ではない) なので registry の PATH / `~/.dotnet/tools` 判定には当たらない。
   実体 `.store/roslyn-language-server/<ver>/roslyn-language-server.win-x64/<ver>/tools/net10.0/win-x64/roslyn-language-server.exe`
-  は「thin client + daemon」構成 (`--daemon` / `--daemonKeepAlive` 既定 900 秒) だが、prontella の既定引数
+  は「thin client + daemon」構成 (`--daemon` / `--daemonKeepAlive` 既定 900 秒) だが、mori の既定引数
   (`--stdio --logLevel --extensionLogDirectory --clientProcessId`) でそのまま initialize に応答し、shutdown/exit 後に残骸無し。
   `lsp.csharp.command` で明示すれば使える。既定の解決順 (VS Code 拡張が先) は変えていない
 - TS の「未検出」は別件: 解決はそのワークスペース自身の `node_modules/typescript` しか見ないので、TS を持たない
-  プロジェクトでは null。prontella 自身の `node_modules/@typescript/typescript-<platform>-<arch>/lib/tsc(.exe)` を最後の
+  プロジェクトでは null。mori 自身の `node_modules/@typescript/typescript-<platform>-<arch>/lib/tsc(.exe)` を最後の
   フォールバックに追加した (`bundledTsgoPath()`、source `bundled-tsgo`)

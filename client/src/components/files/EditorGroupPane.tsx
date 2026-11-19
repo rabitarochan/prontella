@@ -266,7 +266,7 @@ export default function EditorGroupPane({
     // フォーカス側が保存されたのは「最後に作られたエディター」のときだけ)。
     // addAction は登録に「このエディターにフォーカスがある」という条件を付ける。
     const saveAction = editor.addAction({
-      id: 'prontella.save',
+      id: 'mori.save',
       label: t('files.saveCommand'),
       keybindings: [monacoNS.KeyMod.CtrlCmd | monacoNS.KeyCode.KeyS],
       run: () => sharedRef.current.saveGroup(groupRef.current.id),

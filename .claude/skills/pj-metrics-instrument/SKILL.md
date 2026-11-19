@@ -1,9 +1,9 @@
 ---
 name: pj-metrics-instrument
-description: prontella のメトリクス収集 (server/metrics・client/src/metrics・scripts/metrics) に計測点を足す・語彙を増やす・集計を読む・負荷を測るときの定石。off/anon/dev の 3 tier、匿名層の閉じた allowlist (names.ts が唯一のソース)、ホットパスのハンドル方式、monitorEventLoopDelay の下駄と Worker のコスト、bench A/B の読み方まで。metrics / counter / span / histogram / PRONTELLA_METRICS / summarize.mjs / scrub / names.ts / 計測 / 性能調査 / メモリリーク / ハング検知 に触る実装・調査タスクを委任するとき、brief の References にこのファイルのパスを入れる。
+description: mori のメトリクス収集 (server/metrics・client/src/metrics・scripts/metrics) に計測点を足す・語彙を増やす・集計を読む・負荷を測るときの定石。off/anon/dev の 3 tier、匿名層の閉じた allowlist (names.ts が唯一のソース)、ホットパスのハンドル方式、monitorEventLoopDelay の下駄と Worker のコスト、bench A/B の読み方まで。metrics / counter / span / histogram / MORI_METRICS / summarize.mjs / scrub / names.ts / 計測 / 性能調査 / メモリリーク / ハング検知 に触る実装・調査タスクを委任するとき、brief の References にこのファイルのパスを入れる。
 ---
 
-# pj-metrics-instrument — メトリクス計測点の足し方と読み方 (prontella)
+# pj-metrics-instrument — メトリクス計測点の足し方と読み方 (mori)
 
 ## 収録基準
 
@@ -13,7 +13,7 @@ description: prontella のメトリクス収集 (server/metrics・client/src/met
 
 ## 1. 構造 (触る前に知っておく 4 点)
 
-- **tier の権威はサーバー**: `PRONTELLA_METRICS` (env、API から変更不可 = locked) > `config.json` の
+- **tier の権威はサーバー**: `MORI_METRICS` (env、API から変更不可 = locked) > `config.json` の
   `metrics.tier` > `off`。`dev` は env か config.json 手編集でしか有効にならない。クライアントは起動時に
   `GET /api/metrics/config` を 1 回引くだけ。**クライアントが送ってきた記録もサーバーの tier で整形する**
   (`writeRecord` → `checkAnon`)。クライアントを信用して匿名性を決めない
@@ -75,9 +75,9 @@ description: prontella のメトリクス収集 (server/metrics・client/src/met
 
 ## 5. 負荷ゲート (bench A/B) の回し方と読み方
 
-- `PRONTELLA_METRICS=off|dev node scripts/bench/term-bench.mjs --label metrics-<tier>-<n> --sessions 6 --seconds 20`。
+- `MORI_METRICS=off|dev node scripts/bench/term-bench.mjs --label metrics-<tier>-<n> --sessions 6 --seconds 20`。
   bench は `process.env` を隔離サーバーへ継承する (`scripts/bench/lib/server.mjs`)。JSONL は
-  `vt/bench-*/home/.prontella/metrics/` に落ちて後始末される
+  `vt/bench-*/home/.mori/metrics/` に落ちて後始末される
 - **off/dev をペアで交互に回す** (1 ペア ≈ 6 分。Bash ツールの 10 分上限があるので 1 呼び出し 1 ペア)。
   3 ペアで判断し、**サーバーは node の CPU 秒、クライアントはページ B (モニター) の TaskDuration** を比で見る。
   run ごとのばらつきは off だけでも 2 倍あるので、1 ペアの差で結論を出さない
@@ -100,5 +100,5 @@ description: prontella のメトリクス収集 (server/metrics・client/src/met
 - ブラウザー経路 (ingest / beacon / route テンプレート / export / 検証拒否): `npm run build && node scripts/metrics/browser-check.mjs`
   (隔離ホーム + headless Chrome、15 チェック)。**`/ws/events` は `bootMetrics()` の fetch より先に開く**ので
   初回の `open` 相転移は数えない — 再接続だけが対象
-- 実ホームは触らない。終了後に `~/.prontella/hook-settings.json` のポートが本番のままか、
-  `~/.prontella/metrics/` が存在しない (tier off) かを確認して報告する ([[pj-isolated-verify]] 罠 24)
+- 実ホームは触らない。終了後に `~/.mori/hook-settings.json` のポートが本番のままか、
+  `~/.mori/metrics/` が存在しない (tier off) かを確認して報告する ([[pj-isolated-verify]] 罠 24)

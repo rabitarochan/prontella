@@ -8,7 +8,7 @@ import { DECISION_TIMEOUT_SEC } from './ptyDecisions.js';
 // Claude Code の hooks でステータスを検知するための仕組み。
 // 「✦ Claude 起動」時に `claude --settings <hook-settings.json>` を注入し、
 // 各フックイベントを **HTTP hook** で直接デッキサーバーへ POST させる。
-// どのセッションからのイベントかは、PTY に載せた環境変数 PRONTELLA_TERM を
+// どのセッションからのイベントかは、PTY に載せた環境変数 MORI_TERM を
 // リクエストヘッダーへ補間して識別する。
 //
 // Why HTTP hook (2026-08-30 実測で採用):
@@ -52,7 +52,7 @@ export const HOOK_EVENTS = [
 
 let cached: { port: number; settings: string } | null = null;
 
-/** フック設定 JSON を ~/.prontella に書き出し、そのパスを返す。 */
+/** フック設定 JSON を ~/.mori に書き出し、そのパスを返す。 */
 export function ensureHookAssets(port: number): { settings: string } {
   if (cached && cached.port === port) return cached;
   fs.mkdirSync(ASSET_DIR, { recursive: true });
@@ -77,7 +77,7 @@ export function ensureHookAssets(port: number): { settings: string } {
 
 /**
  * HTTP hook 1 個ぶんの定義。
- * `${PRONTELLA_TERM}` の補間には allowedEnvVars への明示列挙が必要
+ * `${MORI_TERM}` の補間には allowedEnvVars への明示列挙が必要
  * (未列挙の $VAR は空文字に潰される)。`${VAR}` `$VAR` どちらの書式も実測で通る。
  */
 function buildHttpHook(port: number, route: string, timeout: number): Record<string, unknown> {
@@ -85,8 +85,8 @@ function buildHttpHook(port: number, route: string, timeout: number): Record<str
     type: 'http',
     url: `http://127.0.0.1:${port}${route}`,
     timeout,
-    headers: { 'X-Deck-Term': '${PRONTELLA_TERM}' },
-    allowedEnvVars: ['PRONTELLA_TERM'],
+    headers: { 'X-Deck-Term': '${MORI_TERM}' },
+    allowedEnvVars: ['MORI_TERM'],
   };
 }
 
@@ -102,7 +102,7 @@ export function resumeArg(resume: unknown): string {
  * 「✦ Claude 起動」で PTY に流すコマンドライン。
  * resume に会話 ID を渡すと、その会話の続きとして起動する。
  *
- * ⚠ 単体テストから呼ばない: ensureHookAssets が **実際の** ~/.prontella/hook-settings.json を
+ * ⚠ 単体テストから呼ばない: ensureHookAssets が **実際の** ~/.mori/hook-settings.json を
  * 渡したポートで書き換える。稼働中の deck はファイルを書き直さないので、hook が届かなくなる
  * (2026-11-19 に実際に踏んだ)。引数の組み立ては resumeArg を試す。
  */
@@ -150,9 +150,9 @@ export function warnIfHooksBlocked(port: number, warn: (message: string) => void
     );
   }
   const envVars = config.allowedEnvVars;
-  if (Array.isArray(envVars) && !envVars.includes('PRONTELLA_TERM')) {
+  if (Array.isArray(envVars) && !envVars.includes('MORI_TERM')) {
     warn(
-      '~/.claude/settings.json の allowedEnvVars に PRONTELLA_TERM が含まれていません。' +
+      '~/.claude/settings.json の allowedEnvVars に MORI_TERM が含まれていません。' +
         'hook のセッション識別ができず、ステータス検知は TUI ヒューリスティックのみになります。',
     );
   }

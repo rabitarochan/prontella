@@ -7,7 +7,7 @@
 //   SPIKE_CMD       path to Microsoft.CodeAnalysis.LanguageServer.exe (default: newest VS Code C# extension)
 //   SPIKE_AUTOLOAD  1 (default) → pass --autoLoadProjects; 0 → don't
 //   SPIKE_SOLUTION  path to a .sln → send solution/open after initialized
-//   SPIKE_LOGDIR    --extensionLogDirectory (default: <tmp>/prontella-roslyn-spike, NOT pre-created)
+//   SPIKE_LOGDIR    --extensionLogDirectory (default: <tmp>/mori-roslyn-spike, NOT pre-created)
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,7 +28,7 @@ function defaultCmd() {
   throw new Error('Roslyn LS not found under ' + dir);
 }
 const cmd = process.env.SPIKE_CMD ?? defaultCmd();
-const logDir = process.env.SPIKE_LOGDIR ?? path.join(os.tmpdir(), 'prontella-roslyn-spike');
+const logDir = process.env.SPIKE_LOGDIR ?? path.join(os.tmpdir(), 'mori-roslyn-spike');
 const autoload = (process.env.SPIKE_AUTOLOAD ?? '1') === '1';
 const args = ['--stdio', '--logLevel', 'Information', '--extensionLogDirectory', logDir, '--clientProcessId', String(process.pid)];
 if (autoload) args.push('--autoLoadProjects');

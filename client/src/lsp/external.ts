@@ -4,18 +4,18 @@ import type { LspSession } from './session';
 
 /**
  * root 外 (`-ext`) / root 内でエディターの上限 (2MB) を超えるファイルの**読み取り専用モデル**。
- * 定義ジャンプ・参照の着地先として `prontella-ext:` スキームで作り、peek のプレビューと
+ * 定義ジャンプ・参照の着地先として `mori-ext:` スキームで作り、peek のプレビューと
  * ExternalFileModal (タブにはしない — ファイルタブは root 相対パスが前提) で表示する。
  *
- *   モデル URI  prontella-ext:///<rootToken>-ext/<opaque>/<name>   (ワイヤー URI の scheme を差し替えただけ)
- *               prontella-ext:///<rootToken>/<rel>               (root 内の大きいファイル)
+ *   モデル URI  mori-ext:///<rootToken>-ext/<opaque>/<name>   (ワイヤー URI の scheme を差し替えただけ)
+ *               mori-ext:///<rootToken>/<rel>               (root 内の大きいファイル)
  *
- * - 内容はサーバーの `$/prontella/readExternal` (4MB 上限)。opaque id は LS プロセスの再起動で失効する
+ * - 内容はサーバーの `$/mori/readExternal` (4MB 上限)。opaque id は LS プロセスの再起動で失効する
  *   → null が返ったら「開けません」(呼び出し側が通知)
  * - 20 件を超えたら古いものから dispose (LRU)。モーダルを閉じても残る
  */
 
-export const EXTERNAL_SCHEME = 'prontella-ext';
+export const EXTERNAL_SCHEME = 'mori-ext';
 const MAX_MODELS = 20;
 const READ_TIMEOUT_MS = 10_000;
 
@@ -47,7 +47,7 @@ export async function ensureExternalModel(session: LspSession, wireUri: string):
   let p = inflight.get(key);
   if (!p) {
     p = (async () => {
-      const r = await session.request<{ name: string; text: string }>('$/prontella/readExternal', { uri: wireUri }, READ_TIMEOUT_MS);
+      const r = await session.request<{ name: string; text: string }>('$/mori/readExternal', { uri: wireUri }, READ_TIMEOUT_MS);
       if ('error' in r || !r.result) return null;
       const again = monaco.editor.getModel(uri);
       if (again) return again;

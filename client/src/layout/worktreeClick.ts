@@ -10,7 +10,7 @@ import { create } from 'zustand';
 
 export type WorktreeClick = 'arrange' | 'switch';
 
-const STORAGE_KEY = 'prontella.worktreeClick';
+const STORAGE_KEY = 'mori.worktreeClick';
 
 function load(): WorktreeClick {
   try {

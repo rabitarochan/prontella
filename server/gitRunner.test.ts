@@ -31,7 +31,7 @@ describe('gitRunner: 実 Worker で実 git を起動する', () => {
 
   it('失敗: 終了コードと stderr を返す (例外にはしない — 文言を決めるのは呼び出し側)', async () => {
     runner = createGitRunner();
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prontella-gitrunner-'));
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mori-gitrunner-'));
     const result = await runner.exec(request({ cwd: dir, args: ['status'] }));
     expect(result.failure).toBeNull();
     expect(result.code).not.toBe(0);
@@ -60,7 +60,7 @@ describe('gitRunner: 実 Worker で実 git を起動する', () => {
 
   it('起動できない (cwd が無い) なら failure=spawn と理由を返す', async () => {
     runner = createGitRunner();
-    const result = await runner.exec(request({ cwd: path.join(os.tmpdir(), 'prontella-no-such-dir-7f3a') }));
+    const result = await runner.exec(request({ cwd: path.join(os.tmpdir(), 'mori-no-such-dir-7f3a') }));
     expect(result.failure).toBe('spawn');
     expect(result.message).toBeTruthy();
   });

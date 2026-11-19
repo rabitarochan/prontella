@@ -1,7 +1,7 @@
 ---
 name: pj-agent-status-detect
 description: >
-  prontella で Claude Code の hook からエージェントの実行状態・実行中ツール・
+  mori で Claude Code の hook からエージェントの実行状態・実行中ツール・
   サブエージェントを検知する実装に触れるときの定石。親子の判別器、完了ゲート
   (リードの Stop で終わりにしない)、HTTP hook の契約、TUI ヒューリスティックとの
   優先順位、そして**マッピングを書く前に実ペイロードで真理値表を作る**手順。
@@ -10,7 +10,7 @@ description: >
   委任するとき、brief の References にこのファイルのパスを入れる。
 ---
 
-# pj-agent-status-detect — hook によるエージェント状態検知(prontella)
+# pj-agent-status-detect — hook によるエージェント状態検知(mori)
 
 ## 収録基準
 
@@ -89,8 +89,8 @@ Agent ツールは**非同期**で、子が終わるとリードが新しいタ�
 
 ```jsonc
 { "type": "http", "url": "http://127.0.0.1:<port>/api/agent-events", "timeout": 3,
-  "headers": { "X-Deck-Term": "${PRONTELLA_TERM}" },
-  "allowedEnvVars": ["PRONTELLA_TERM"] }
+  "headers": { "X-Deck-Term": "${MORI_TERM}" },
+  "allowedEnvVars": ["MORI_TERM"] }
 ```
 
 - **env 補間には `allowedEnvVars` への明示列挙が必要**(未列挙の `$VAR` は空文字に潰れる)。
@@ -99,7 +99,7 @@ Agent ツールは**非同期**で、子が終わるとリードが新しいタ�
   参照側(`server/hooks.ts` が書く header と `allowedEnvVars`)が同じ名前を指している。
   **片方だけ変えると hook は空文字のヘッダーを送り、受け側は「未知の term」として黙って捨て、
   TUI ヒューリスティックへ静かに退行する** — 型検査もテストも green のまま、画面のステータス
-  だけが鈍るので気づけない(2026-09-01 の `CLAUDE_DECK_TERM` → `PRONTELLA_TERM` 改名で
+  だけが鈍るので気づけない(2026-09-01 の `CLAUDE_DECK_TERM` → `MORI_TERM` 改名で
   踏みかけた)。名前を変えるときは両ファイルを同一の変更として扱い、**実測で確かめる**:
   PTY 側は `$env:<VAR>` をファイルへ書き出させ、hook 側は `X-Deck-Term` 付きの POST を
   投げてステータスが遷移することを見る
@@ -117,7 +117,7 @@ Agent ツールは**非同期**で、子が終わるとリードが新しいタ�
 - **応答本文で文脈を注入できる**: `{ hookSpecificOutput: { hookEventName, additionalContext } }` を
   返すと SessionStart / UserPromptSubmit でモデルに届く (2026-11-03 実測)。**他のイベントには `{}`**
   (例外は §10 の保留した PermissionRequest) —
-  Stop の応答本文で止めてはいけない。管理外の term にも `{}`。同じ env 名 (`${PRONTELLA_TERM}`) は
+  Stop の応答本文で止めてはいけない。管理外の term にも `{}`。同じ env 名 (`${MORI_TERM}`) は
   `--mcp-config` のヘッダーでも展開される。**現在はどちらも使っていない** (タイムラインが §9 の機械収集に
   変わり、応答は常に `{}`)。「届く」ことと「従う」ことは別で、注入した投稿ルールは守られなかった (§9)。SDK セッションは**同じ hook 名でも SessionStart が
   発火しない**ので、そちらの注入は [[pj-agent-sdk-control]] §6
@@ -234,7 +234,7 @@ PTY の Claude を chat (SDK) と同じ `/ws/agent` プロトコルで見せ、�
 ## 検証
 隔離手順は [[pj-isolated-verify]]。この領域で特に効くのは:
 
-- 共有資材(`~/.prontella`)の生成は `HOME` を差し替えた別プロセスに追い出し、
+- 共有資材(`~/.mori`)の生成は `HOME` を差し替えた別プロセスに追い出し、
   実資材の diff で無傷を証明する
 - UI の検証は**実記録ペイロードの再生**で行う(実エージェントの再実行より速く決定的)
 - サーバーの API と DOM を**同一スクリプトで同時に測る**。片方だけ見ると、どちらの層の

@@ -7,7 +7,7 @@ import { create } from 'zustand';
 // paneWidthStore と違い SplitPanel のような凍結が無いので、片方のタイルで
 // 切り替えると、既にマウント済みの別タイルの FilesTab にも即座に反映される。
 
-const STORAGE_KEY = 'prontella.filesAutoReveal';
+const STORAGE_KEY = 'mori.filesAutoReveal';
 
 function detect(): boolean {
   try {

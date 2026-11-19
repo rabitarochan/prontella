@@ -83,7 +83,7 @@ function readPackageVersion(): string | null {
   for (const candidate of [path.resolve(here, '../../package.json'), path.resolve(here, '../../../package.json')]) {
     try {
       const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8')) as { name?: unknown; version?: unknown };
-      if (parsed.name === 'prontella' && typeof parsed.version === 'string') return parsed.version;
+      if (parsed.name === 'mori-ade' && typeof parsed.version === 'string') return parsed.version;
     } catch {
       // 次の候補へ
     }
@@ -172,7 +172,7 @@ export function initMetrics(opts: {
   if (opts.log) log = opts.log;
   const next = loadMetricsConfig(opts.env);
   if (next.invalidEnv !== undefined) {
-    log(`PRONTELLA_METRICS=${JSON.stringify(next.invalidEnv)} は不正な値です (off | anon | dev)。無視します。`);
+    log(`MORI_METRICS=${JSON.stringify(next.invalidEnv)} は不正な値です (off | anon | dev)。無視します。`);
   }
   if (!exitHookInstalled) {
     exitHookInstalled = true;

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Bundle the anonymous metrics (anon/*.jsonl) into one gzip file for attaching to a bug report.
 //
-//   node scripts/metrics/export.mjs [--dir <path>] [--out prontella-diagnostics-<date>.jsonl.gz]
+//   node scripts/metrics/export.mjs [--dir <path>] [--out mori-diagnostics-<date>.jsonl.gz]
 //
 // The bundle starts with a `meta` line carrying only version / platform / arch / node — no hostname,
 // no user name, no paths. The anon records themselves were already filtered by the server's closed
@@ -69,7 +69,7 @@ function main() {
     return;
   }
   const { gz, files, lines } = buildBundle(dir);
-  const out = args.out ?? `prontella-diagnostics-${new Date().toISOString().slice(0, 10)}.jsonl.gz`;
+  const out = args.out ?? `mori-diagnostics-${new Date().toISOString().slice(0, 10)}.jsonl.gz`;
   fs.writeFileSync(out, gz);
   console.error(`wrote ${out}: ${lines} records from ${files} files, ${gz.length} bytes gzipped`);
 }

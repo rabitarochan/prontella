@@ -11,16 +11,16 @@
    npm install
    npm run dev          # http://localhost:3711 (Vite は同居)
    ```
-   トレースが欲しければ `PRONTELLA_DAP_TRACE=1 npm run dev`。
+   トレースが欲しければ `MORI_DAP_TRACE=1 npm run dev`。
    `[dap >] / [dap <]` に command / event / seq が出ます (本文は出ない)。
-2. **テスト用リポジトリー**を 1 つ用意して prontella に登録する (prontella 自身でも可 — `scripts/dap-spike/fixture/` に
+2. **テスト用リポジトリー**を 1 つ用意して mori に登録する (mori 自身でも可 — `scripts/dap-spike/fixture/` に
    `app.js` / `app.ts` があり、`node_modules/tsx` もある)。別リポジトリーを使うなら次を置く:
    ```
    src/util.js   export function helper(x) { const doubled = x * 2; return doubled + 1; }
    src/main.js   import { helper } from './util.js'; const a = helper(20); console.log('main a =', a); setTimeout(() => console.log('done'), 100);
    package.json  { "type": "module" }
    ```
-3. 初回だけ: `~/.prontella/tools/` が**無い**ことを確認しておく (項目 1 で自動ダウンロードを見るため)。
+3. 初回だけ: `~/.mori/tools/` が**無い**ことを確認しておく (項目 1 で自動ダウンロードを見るため)。
 
 ## 1. 初回起動と自動ダウンロード
 
@@ -30,13 +30,13 @@
       (`.py` や `.md` を開いていると無効化される。`.ts` は root に `node_modules/tsx` があるときだけ有効)
 - [ ] ▶ を押す → 状態が **「vscode-js-debug をダウンロードしています」→「アダプターを起動しています」→「実行中」→「終了」** と進む
       (初回のみダウンロード。通常回線で数秒)。コンソールに `<node>\node.exe .\src\main.js` の行と `main a = 41` / `done` が出る
-- [ ] `~/.prontella/tools/js-debug/1.140.0/js-debug/src/dapDebugServer.js` と同階層の `package.json` (`{"type":"commonjs"}`) ができている。
+- [ ] `~/.mori/tools/js-debug/1.140.0/js-debug/src/dapDebugServer.js` と同階層の `package.json` (`{"type":"commonjs"}`) ができている。
       `.part` / `.tmp` / `.tar.gz` の残骸が無い
 - [ ] ▶ をもう一度押す → 今度はダウンロード無しで「アダプターを起動しています」から始まる (状態のツールチップに `adapter: tools`)
 
 **ダウンロードできない環境 (プロキシ等) の場合**: 状態が「終了」+ 赤字のエラーになる。手動で tarball
 (<https://github.com/microsoft/vscode-js-debug/releases/download/v1.140.0/js-debug-dap-v1.140.0.tar.gz>) を展開し、
-`~/.prontella/config.json` に `"debug": { "node": { "dapDebugServer": "<展開先>/js-debug/src/dapDebugServer.js" } }` を書いてから
+`~/.mori/config.json` に `"debug": { "node": { "dapDebugServer": "<展開先>/js-debug/src/dapDebugServer.js" } }` を書いてから
 再試行。展開先に `package.json` = `{"type":"commonjs"}` を置くこと。
 
 ## 2. ブレークポイントと停止
@@ -87,20 +87,20 @@
 
 ## 6. 永続化と複数タイル
 
-- [ ] ブラウザーをリロード → 赤丸が復元されている (`localStorage` の `prontella:debug:bps:<root>`)。▶ で止まる
+- [ ] ブラウザーをリロード → 赤丸が復元されている (`localStorage` の `mori:debug:bps:<root>`)。▶ で止まる
 - [ ] タイルを分割して同じ `util.js` を 2 枚開く → 片方でグリフをクリック → もう片方にも即座に赤丸が出る/消える
 - [ ] 同じ worktree の別タイルでデバッグビューを開く → 実行状態が共有されている (root 単位)
 - [ ] エディターを 1 度も開いていない worktree でデバッグビューを開いても、コンソールにエラーが出ない (DevTools の Console)
 
 ## 7. TypeScript (root に tsx がある場合)
 
-- [ ] `scripts/dap-spike/fixture/app.ts` (prontella 自身) の `// BP` の行に赤丸 → アクティブにして ▶ → **`.ts` の行で停止**し、
+- [ ] `scripts/dap-spike/fixture/app.ts` (mori 自身) の `// BP` の行に赤丸 → アクティブにして ▶ → **`.ts` の行で停止**し、
       コールスタックのフレームが `app.ts` を指す
 - [ ] tsx が無いリポジトリーの `.ts` では「アクティブファイルを実行」が無効化され、ヒントに「launch.json か .js/.ts を開いてください」
 
 ## 7b. C# (netcoredbg)
 
-前提: .NET SDK が入っていて `~/.prontella/config.json` に `lsp.csharp.dotnetRoot` がある (LSP で C# を使っているなら設定済み)。
+前提: .NET SDK が入っていて `~/.mori/config.json` に `lsp.csharp.dotnetRoot` がある (LSP で C# を使っているなら設定済み)。
 テスト用に `dotnet new console -n Hello` を作って登録し、`Program.cs` を次のようにして **`dotnet build`** しておく:
 ```csharp
 static int Leaf(int n) { var doubled = n * 2; return doubled + 1; }   // ← doubled の行に BP
@@ -109,7 +109,7 @@ static void Main() { Console.WriteLine("hello"); Console.WriteLine(Leaf(20)); }
 - [ ] `Program.cs` を開くとピッカーが「アクティブファイルを実行 — Program.cs」で有効。**ビルド前**だと ▶ を押したとき赤字で
       「ビルド済みの bin/Debug/<tfm>/<プロジェクト>.dll が見つかりません。dotnet build してから開始してください」
 - [ ] 初回 ▶ → 「vscode-js-debug を…」ではなく netcoredbg のダウンロード (状態は同じ文言「ダウンロードしています」) →
-      `~/.prontella/tools/netcoredbg/3.2.0-1092/netcoredbg/netcoredbg.exe` ができる。**初回の起動は 3〜5 秒**かかる (2 回目以降は 1 秒未満)
+      `~/.mori/tools/netcoredbg/3.2.0-1092/netcoredbg/netcoredbg.exe` ができる。**初回の起動は 3〜5 秒**かかる (2 回目以降は 1 秒未満)
 - [ ] BP で停止: コールスタックが `Program.Leaf()  Program.cs:N`、変数の `Locals` に `n 20` (型つきの値)、コンソールに `hello`
 - [ ] ステップオーバー / 続行 / 停止が動き、停止後に `netcoredbg.exe` と `dotnet.exe`(Hello.dll) が残らない
 - [ ] `lsp.csharp.dotnetRoot` を config から外して再起動 → ▶ で「終了」+ 赤字 (`configurationDone` の失敗 `0x80070002`)。戻すと動く
@@ -127,6 +127,6 @@ static void Main() { Console.WriteLine("hello"); Console.WriteLine(Leaf(20)); }
 ## 報告してほしいもの
 
 - 違った項目番号と、そのときの**状態表示の文言** (「終了」+ 赤字ならその本文 — アダプターの stderr 末尾が入っています)
-- `PRONTELLA_DAP_TRACE=1` で起動していれば、該当箇所の `[dap …]` 行 (十数行で足ります)
-- 使った node の入れ方 (mise / Volta / nvm / インストーラー) — `terminalEnv()` に node が無い環境は prontella 自身の node で
+- `MORI_DAP_TRACE=1` で起動していれば、該当箇所の `[dap …]` 行 (十数行で足ります)
+- 使った node の入れ方 (mise / Volta / nvm / インストーラー) — `terminalEnv()` に node が無い環境は mori 自身の node で
   実行される設計なので、`console` の 1 行目に出る `<node>\node.exe` がどれを指しているかも

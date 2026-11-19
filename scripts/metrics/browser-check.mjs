@@ -7,7 +7,7 @@
 // (performance.memory), http spans carry route templates only, sendBeacon on navigation,
 // /api/metrics/export returns a gzip bundle whose first line is meta, ingest rejects bad input,
 // and summarize.mjs renders the collected data. Work dir: vt/metrics-bc-<pid> (removed at the end).
-// Never touches the real ~/.prontella or the running instance (ports 3711/8110).
+// Never touches the real ~/.mori or the running instance (ports 3711/8110).
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,13 +32,13 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
 };
 
-process.env.PRONTELLA_METRICS = TIER;
+process.env.MORI_METRICS = TIER;
 const { child: server, logs } = spawnServer({ home: HOME, port: PORT });
 let chrome = null;
 let browser = null;
 try {
   await waitForServerReady(PORT, 180_000);
-  const metricsDir = path.join(HOME, '.prontella', 'metrics', TIER);
+  const metricsDir = path.join(HOME, '.mori', 'metrics', TIER);
   const readAll = () => {
     if (!fs.existsSync(metricsDir)) return [];
     return fs.readdirSync(metricsDir).filter((f) => f.endsWith('.jsonl')).flatMap((f) =>
@@ -112,7 +112,7 @@ try {
   const buf = Buffer.from(await res.arrayBuffer());
   const text = zlib.gunzipSync(buf).toString('utf8');
   const first = JSON.parse(text.split('\n')[0]);
-  check('export is gzip with meta first line', res.headers.get('content-type') === 'application/gzip' && first.k === 'meta' && first.bundle === 1, `${buf.length} bytes, files=${res.headers.get('x-prontella-metrics-files')}`);
+  check('export is gzip with meta first line', res.headers.get('content-type') === 'application/gzip' && first.k === 'meta' && first.bundle === 1, `${buf.length} bytes, files=${res.headers.get('x-mori-metrics-files')}`);
   check('export bundle has no hostname/username', !text.includes(process.env.USERNAME || 'no-username-env') && !text.includes(HOME));
 
   // ingest validation: oversize + garbage

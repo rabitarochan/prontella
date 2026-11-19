@@ -75,7 +75,7 @@ export interface RunState {
 export type Breakpoints = Record<string, number[]>;
 
 export const CONSOLE_MAX = 2000;
-const STORAGE_PREFIX = 'prontella:debug:bps:';
+const STORAGE_PREFIX = 'mori:debug:bps:';
 
 export function emptyRun(): RunState {
   return {
@@ -133,14 +133,14 @@ export function applyBreakpointResponse(run: RunState, path: string, requested: 
 export function reduceEvent(run: RunState, sessionId: string | null, event: string, body: unknown): RunState {
   const b = (body ?? {}) as Record<string, unknown>;
   switch (event) {
-    case 'prontella/status': {
+    case 'mori/status': {
       const status: RunStatus = { state: String(b.state ?? ''), error: typeof b.error === 'string' ? b.error : undefined, source: typeof b.source === 'string' ? b.source : undefined };
       if (status.state === 'failed' || status.state === 'exited') {
         return { ...run, status, phase: 'terminated', error: status.error ?? run.error, currentLine: null, frames: [] };
       }
       return { ...run, status };
     }
-    case 'prontella/session': {
+    case 'mori/session': {
       const id = String(b.sessionId ?? '');
       if (!id) return run;
       return { ...run, sessions: [...run.sessions, id], rootSession: b.parentSessionId === null ? id : run.rootSession, phase: run.phase === 'starting' || run.phase === 'idle' ? 'running' : run.phase };
@@ -226,7 +226,7 @@ const initializedWaiters = new Map<string, () => void>();
 const INITIALIZED_TIMEOUT_MS = 10_000;
 
 const initializeArgs = (adapter: AdapterId) => ({
-  clientID: 'prontella', clientName: 'prontella', adapterID: adapter === 'csharp' ? 'coreclr' : 'node', linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path',
+  clientID: 'mori', clientName: 'mori', adapterID: adapter === 'csharp' ? 'coreclr' : 'node', linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path',
   supportsRunInTerminalRequest: false, supportsStartDebuggingRequest: true, supportsVariableType: true,
 });
 
@@ -336,11 +336,11 @@ export const useDebugStore = create<DebugStoreState>((set, get) => {
     const l = live(root);
     if (!l) return;
     const b = (body ?? {}) as Record<string, unknown>;
-    if (event === 'prontella/session' && typeof b.sessionId === 'string') {
+    if (event === 'mori/session' && typeof b.sessionId === 'string') {
       const isRoot = b.parentSessionId === null;
       const request = isRoot ? l.choice.request : b.request === 'attach' ? 'attach' : 'launch';
       void startSession(root, b.sessionId, request, isRoot ? { name: l.choice.name, file: l.choice.file } : {});
-    } else if ((event === 'terminated' && sessionId === get().runs[root]?.rootSession) || (event === 'prontella/status' && b.state === 'failed')) {
+    } else if ((event === 'terminated' && sessionId === get().runs[root]?.rootSession) || (event === 'mori/status' && b.state === 'failed')) {
       // アダプタープロセスは複数実行を受けられる作りなので自分では終わらない。root が終わったら接続を閉じてサーバーに kill させる
       l.run.close();
     } else if (event === 'stopped' && sessionId) {

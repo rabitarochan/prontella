@@ -120,7 +120,7 @@ const waitStopped = (timeout = 10_000) =>
 async function handshake(c, { sendBps }) {
   const t = ms();
   const init = await request(c, 'initialize', {
-    clientID: 'prontella-spike', adapterID: 'node', linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path',
+    clientID: 'mori-spike', adapterID: 'node', linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path',
     supportsRunInTerminalRequest: process.env.SPIKE_CONSOLE === 'integratedTerminal', supportsStartDebuggingRequest: true,
   });
   log(`[${c.name}] initialize ${ms() - t}ms success=${init.success} initialized-event-seen=${c.events.some((e) => e.event === 'initialized')}`);

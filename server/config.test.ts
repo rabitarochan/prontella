@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { worktreeDefaultPath, writeJsonAtomic } from './config.js';
 
 // writeJsonAtomic は os.tmpdir() 配下の使い捨てディレクトリーに対してのみテストする。
-// 実 `~/.prontella/config.json` には絶対に触れない(loadConfig/saveConfig 自体はここでは
+// 実 `~/.mori/config.json` には絶対に触れない(loadConfig/saveConfig 自体はここでは
 // テストしない — CONFIG_FILE がモジュールスコープの定数で os.homedir() 固定のため、テストで
 // 呼ぶと実設定を読み書きしてしまう)。
 describe('writeJsonAtomic', () => {
@@ -13,7 +13,7 @@ describe('writeJsonAtomic', () => {
   let file: string;
 
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prontella-writeJsonAtomic-'));
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mori-writeJsonAtomic-'));
     file = path.join(dir, 'config.json');
   });
 
@@ -58,7 +58,7 @@ describe('writeJsonAtomic', () => {
   });
 });
 
-// loadConfig/saveConfig は CONFIG_FILE = os.homedir()/.prontella/config.json をモジュール
+// loadConfig/saveConfig は CONFIG_FILE = os.homedir()/.mori/config.json をモジュール
 // スコープの定数として固定しているため、実 config に触れずにテストするには os.homedir() の
 // 解決先そのものを差し替える必要がある。Windows の os.homedir() は process.env.USERPROFILE を
 // 都度読むため(実測済み)、それを隔離ディレクトリーに差し替えたうえで vi.resetModules() +
@@ -73,8 +73,8 @@ describe('loadConfig / saveConfig (隔離 home, 実 config 非接触)', () => {
   let originalHome: string | undefined;
 
   beforeEach(() => {
-    isolatedHome = fs.mkdtempSync(path.join(os.tmpdir(), 'prontella-config-home-'));
-    configDir = path.join(isolatedHome, '.prontella');
+    isolatedHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mori-config-home-'));
+    configDir = path.join(isolatedHome, '.mori');
     configFile = path.join(configDir, 'config.json');
     originalUserProfile = process.env.USERPROFILE;
     originalHome = process.env.HOME;
@@ -95,6 +95,52 @@ describe('loadConfig / saveConfig (隔離 home, 実 config 非接触)', () => {
   async function freshConfigModule() {
     return import('./config.js');
   }
+
+  describe('CONFIG_DIR: 旧名からの移行', () => {
+    const seed = (name: string, marker: string) => {
+      fs.mkdirSync(path.join(isolatedHome, name, 'agent-sessions'), { recursive: true });
+      fs.writeFileSync(path.join(isolatedHome, name, 'config.json'), JSON.stringify({ repos: [], marker }), 'utf8');
+    };
+    const markerIn = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).marker;
+
+    it('~/.prontella だけがあれば ~/.mori へ移す (中身ごと)', async () => {
+      seed('.prontella', 'p');
+      const { CONFIG_DIR } = await freshConfigModule();
+      expect(CONFIG_DIR).toBe(configDir);
+      expect(markerIn(configDir)).toBe('p');
+      expect(fs.existsSync(path.join(configDir, 'agent-sessions'))).toBe(true);
+      expect(fs.existsSync(path.join(isolatedHome, '.prontella'))).toBe(false);
+    });
+
+    it('~/.claude-deck3 だけがあれば ~/.mori へ移す', async () => {
+      seed('.claude-deck3', 'd');
+      const { CONFIG_DIR } = await freshConfigModule();
+      expect(CONFIG_DIR).toBe(configDir);
+      expect(markerIn(configDir)).toBe('d');
+    });
+
+    it('旧名が両方あれば新しい方 (~/.prontella) を移し、~/.claude-deck3 は触らない', async () => {
+      seed('.prontella', 'p');
+      seed('.claude-deck3', 'd');
+      await freshConfigModule();
+      expect(markerIn(configDir)).toBe('p');
+      expect(markerIn(path.join(isolatedHome, '.claude-deck3'))).toBe('d');
+    });
+
+    it('~/.mori が既にあれば旧名は触らない', async () => {
+      seed('.mori', 'm');
+      seed('.prontella', 'p');
+      const { CONFIG_DIR } = await freshConfigModule();
+      expect(CONFIG_DIR).toBe(configDir);
+      expect(markerIn(configDir)).toBe('m');
+      expect(markerIn(path.join(isolatedHome, '.prontella'))).toBe('p');
+    });
+
+    it('どれも無ければ ~/.mori (作らない)', async () => {
+      const { CONFIG_DIR } = await freshConfigModule();
+      expect(CONFIG_DIR).toBe(configDir);
+    });
+  });
 
   it('パース失敗で退避したら、同一プロセス内の 2 回目以降の loadConfig も投げ続ける({repos:[]}を返さない)', async () => {
     const configModule = await freshConfigModule();
@@ -263,24 +309,24 @@ describe('loadConfig / saveConfig (隔離 home, 実 config 非接触)', () => {
 });
 
 describe('worktreeDefaultPath', () => {
-  const repoPath = path.join('C:', 'Users', 'me', 'ghq', 'github.com', 'me', 'prontella');
+  const repoPath = path.join('C:', 'Users', 'me', 'ghq', 'github.com', 'me', 'mori');
   const parent = path.dirname(repoPath);
 
   it('nested は現行の ../<repo>.worktrees/<branch> を 1 文字も変えない', () => {
-    expect(worktreeDefaultPath(repoPath, 'prontella', 'feature/abc-def', 'nested')).toBe(
-      path.join(parent, 'prontella.worktrees', 'feature-abc-def'),
+    expect(worktreeDefaultPath(repoPath, 'mori', 'feature/abc-def', 'nested')).toBe(
+      path.join(parent, 'mori.worktrees', 'feature-abc-def'),
     );
-    expect(worktreeDefaultPath(repoPath, 'prontella', 'main', 'nested')).toBe(
-      path.join(parent, 'prontella.worktrees', 'main'),
+    expect(worktreeDefaultPath(repoPath, 'mori', 'main', 'nested')).toBe(
+      path.join(parent, 'mori.worktrees', 'main'),
     );
   });
 
   it('ghq は本体の兄弟 ../<repo>=<branch> に置く', () => {
-    expect(worktreeDefaultPath(repoPath, 'prontella', 'feature/abc-def', 'ghq')).toBe(
-      path.join(parent, 'prontella=feature-abc-def'),
+    expect(worktreeDefaultPath(repoPath, 'mori', 'feature/abc-def', 'ghq')).toBe(
+      path.join(parent, 'mori=feature-abc-def'),
     );
-    expect(worktreeDefaultPath(repoPath, 'prontella', 'main', 'ghq')).toBe(
-      path.join(parent, 'prontella=main'),
+    expect(worktreeDefaultPath(repoPath, 'mori', 'main', 'ghq')).toBe(
+      path.join(parent, 'mori=main'),
     );
   });
 
@@ -289,11 +335,11 @@ describe('worktreeDefaultPath', () => {
   it('ディレクトリー名に使えない文字はどちらのレイアウトでも - に潰れる', () => {
     const branch = 'a\\b/c:d*e?f"g<h>i|j';
     const flat = 'a-b-c-d-e-f-g-h-i-j';
-    expect(worktreeDefaultPath(repoPath, 'prontella', branch, 'ghq')).toBe(
-      path.join(parent, `prontella=${flat}`),
+    expect(worktreeDefaultPath(repoPath, 'mori', branch, 'ghq')).toBe(
+      path.join(parent, `mori=${flat}`),
     );
-    expect(worktreeDefaultPath(repoPath, 'prontella', branch, 'nested')).toBe(
-      path.join(parent, 'prontella.worktrees', flat),
+    expect(worktreeDefaultPath(repoPath, 'mori', branch, 'nested')).toBe(
+      path.join(parent, 'mori.worktrees', flat),
     );
   });
 });
@@ -306,8 +352,8 @@ describe('getWorktreeLayout / setWorktreeLayout (隔離 home, 実 config 非接�
   let originalHome: string | undefined;
 
   beforeEach(() => {
-    isolatedHome = fs.mkdtempSync(path.join(os.tmpdir(), 'prontella-wt-layout-home-'));
-    configDir = path.join(isolatedHome, '.prontella');
+    isolatedHome = fs.mkdtempSync(path.join(os.tmpdir(), 'mori-wt-layout-home-'));
+    configDir = path.join(isolatedHome, '.mori');
     configFile = path.join(configDir, 'config.json');
     originalUserProfile = process.env.USERPROFILE;
     originalHome = process.env.HOME;

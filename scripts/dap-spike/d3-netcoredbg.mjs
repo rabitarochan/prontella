@@ -115,7 +115,7 @@ const waitStopped = (timeout = 10_000) => new Promise((res) => (stoppedResolvers
 
 // ---- D2: ハンドシェイク ----
 let t = ms();
-const init = await request('initialize', { clientID: 'prontella-spike', adapterID: 'coreclr', linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path', supportsRunInTerminalRequest: process.env.SPIKE_CONSOLE === 'integratedTerminal', supportsVariableType: true });
+const init = await request('initialize', { clientID: 'mori-spike', adapterID: 'coreclr', linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path', supportsRunInTerminalRequest: process.env.SPIKE_CONSOLE === 'integratedTerminal', supportsVariableType: true });
 log(`initialize ${ms() - t}ms success=${init.success} initialized-seen=${events.some((e) => e.event === 'initialized')}`);
 log('D2 capabilities:', JSON.stringify(Object.fromEntries(Object.entries(init.body ?? {}).filter(([k, v]) => v === true || k === 'exceptionBreakpointFilters').map(([k, v]) => [k, Array.isArray(v) ? v.map((f) => f.filter) : v]))));
 //   SPIKE_CWD=<dir>                   launch の cwd を差し替える (netcoredbg が cwd を尊重するかの確認)

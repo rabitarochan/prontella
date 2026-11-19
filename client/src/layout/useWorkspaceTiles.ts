@@ -8,7 +8,7 @@
 import { useMemo, useRef } from 'react';
 import { useT } from '../i18n';
 import type { TerminalSession } from '../types';
-import { createAgentIn, createTerminalIn, killSession } from './allSessions';
+import { createAgentIn, createTerminalIn, killSession, resumeConversationIn } from './allSessions';
 import type { TileActions } from './tileActions';
 import {
   equalize as equalizeTree,
@@ -268,6 +268,15 @@ export function useWorkspaceTiles(workspaceId: string, sessions: TerminalSession
         if (!leaf) return;
         applyDoc(layoutOf((l) => setPaneOpenIn(l, leafId, side, true)));
         await createFor(leaf.root, { leafId, pane: side }, (place) => createAgentIn(leaf.root, place, resume));
+      },
+
+      resumeInPane: async (leafId, side, as, sessionId) => {
+        const leaf = findLeaf(current()?.root ?? null, leafId);
+        if (!leaf) return;
+        applyDoc(layoutOf((l) => setPaneOpenIn(l, leafId, side, true)));
+        await createFor(leaf.root, { leafId, pane: side }, (place) =>
+          resumeConversationIn(leaf.root, as, sessionId, place),
+        );
       },
     };
     return actions;

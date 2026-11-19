@@ -22,6 +22,7 @@ import { PtyCapture, type TimelineDeps } from './timeline/capture.js';
 import { PtyChat } from './ptyChat.js';
 import { createSnapshotCache, type SnapshotCache } from './reposSnapshot.js';
 import { createRepoWatch } from './repoWatch.js';
+import { checkResumeRequest, findHistoryEntry, listHistory, loadHistoryEvents, type HistoryEntry } from './sessionHistory.js';
 import { getUsage } from './usage.js';
 import { initMetrics, metrics, metricsInfo, packageVersion, setMetricsTier, writeHeapSnapshot, writeRecord } from './metrics/index.js';
 import { ingestClientRecords } from './metrics/ingest.js';
@@ -1801,10 +1802,62 @@ app.get('/api/terminals', asyncHandler(async (req, res) => {
   res.json([...ptyManager.list(cwd), ...agentManager.list(cwd)]);
 }));
 
+// ---- 以前のセッション (Claude Code が残している会話の記録) ---------------------
+//
+// CLI (ターミナルの claude) も Agent (SDK) も VS Code 拡張も同じ場所へ会話を残すので、
+// どこで始めた会話でも一覧に出て、どちらの形でも続きを開ける (sessionHistory.ts)。
+
+/** 会話を開いているタブ (ターミナルの Claude か Agent)。無ければ null。 */
+function conversationOwner(sessionId: string): SessionInfo | null {
+  return ptyManager.findByClaudeSession(sessionId) ?? agentManager.findBySdkSession(sessionId);
+}
+
+/**
+ * 続きを開く要求を確かめる: ID の形 (400)、別のタブが開いていないか (409)、その worktree の
+ * 記録にあるか (404)。通らなければ応答を書いて null を返す。
+ */
+async function admitResume(res: express.Response, cwd: string, value: unknown): Promise<HistoryEntry | null> {
+  const check = checkResumeRequest(value, conversationOwner);
+  if (!check.ok) {
+    res.status(check.status).json({ error: check.error });
+    return null;
+  }
+  const entry = await findHistoryEntry(cwd, check.sessionId);
+  if (!entry) {
+    res.status(404).json({ error: 'この worktree には、その会話の記録がありません' });
+    return null;
+  }
+  return entry;
+}
+
+app.get('/api/sessions/history', asyncHandler(async (req, res) => {
+  const dir = queryStr(req, 'dir');
+  // 登録済みの repo / worktree の配下だけ (任意のディレクトリーの会話の一覧を見せない)
+  if (!fs.existsSync(dir) || !isKnownRoot(dir)) throw new Error(`登録されていないディレクトリーです: ${dir}`);
+  const entries = await listHistory(dir);
+  res.json(
+    entries.map((entry) => {
+      const owner = conversationOwner(entry.sessionId);
+      return { ...entry, open: owner ? { id: owner.id, kind: owner.kind } : null };
+    }),
+  );
+}));
+
 app.post('/api/terminals', asyncHandler(async (req, res) => {
   const cwd = String(req.body.cwd ?? '');
   if (!fs.existsSync(cwd)) throw new Error(`ディレクトリーが存在しません: ${cwd}`);
   const run = typeof req.body.run === 'string' && req.body.run ? req.body.run : undefined;
+  // resume: Claude を、以前の会話の続きとして起動する (`claude --resume <id>`)
+  if (req.body.resume !== undefined) {
+    if (run !== 'claude') {
+      res.status(400).json({ error: 'resume は run が claude のときだけ指定できます' });
+      return;
+    }
+    const entry = await admitResume(res, cwd, req.body.resume);
+    if (!entry) return;
+    res.json(ptyManager.create(cwd, run, entry.sessionId));
+    return;
+  }
   res.json(ptyManager.create(cwd, run));
 }));
 
@@ -1823,6 +1876,20 @@ app.post('/api/agents', asyncHandler(async (req, res) => {
   }
   const cwd = String(req.body.cwd ?? '');
   if (!fs.existsSync(cwd)) throw new Error(`ディレクトリーが存在しません: ${cwd}`);
+  // session: Claude Code 側の会話 (CLI や VS Code 拡張で始めたものを含む) の続きを Agent で開く
+  if (req.body.session !== undefined) {
+    const entry = await admitResume(res, cwd, req.body.session);
+    if (!entry) return;
+    const events = await loadHistoryEvents(cwd, entry.sessionId);
+    // 記録を読んでいる間に、別の要求が同じ会話を開いたかもしれない。作る直前にもう一度見る
+    const owner = conversationOwner(entry.sessionId);
+    if (owner) {
+      res.status(409).json({ error: `この会話は別のタブで開いています: ${owner.title}` });
+      return;
+    }
+    res.json(agentManager.resumeConversation(cwd, entry.sessionId, { title: entry.title || 'Claude Agent', events }));
+    return;
+  }
   res.json(agentManager.create(cwd));
 }));
 

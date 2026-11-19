@@ -430,6 +430,21 @@ export interface AgentModelInfo {
   supportedEffortLevels?: string[];
 }
 
+/**
+ * worktree の以前の会話 (server/sessionHistory.ts の HistoryEntry + 開いているタブ。手動同期)。
+ * Claude Code 自身が残している記録なので、CLI・エージェント・VS Code 拡張のどれで始めた会話も載る。
+ */
+export interface SessionHistoryEntry {
+  /** Claude Code の会話 ID。再開の鍵。 */
+  sessionId: string;
+  /** 付けた名前 / 自動の要約 / 最初の指示のどれか (1 行)。無ければ空文字。 */
+  title: string;
+  updatedAt: number;
+  branch: string | null;
+  /** この会話を開いているタブ (セッション)。開いていれば再開はできず、そのタブへ移動する。 */
+  open: { id: string; kind: 'pty' | 'sdk' } | null;
+}
+
 /** 再開できる保存済みエージェントセッション (server/agentSession.ts resumable) */
 export interface AgentResumableSession {
   deckId: string;

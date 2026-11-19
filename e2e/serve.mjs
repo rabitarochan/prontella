@@ -9,6 +9,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeConversation } from './fixtures.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // 測る対象 (server/ と client/dist を持つツリー)。既定はこのリポジトリー自身。
@@ -18,7 +19,13 @@ const base = path.join(root, 'vt', 'e2e');
 const home = path.join(base, 'home');
 const port = process.env.E2E_PORT ?? '4799';
 // e2e/env.ts の REPOS と揃える
-const repos = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india'];
+const repos = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet'];
+// e2e/env.ts の HISTORY と揃える: 「以前のセッション」のテストが使う、会話の記録 2 本
+const history = {
+  repo: 'juliet',
+  older: { id: '11111111-1111-4111-8111-111111111111', prompt: 'e2e first conversation', reply: 'first reply' },
+  newer: { id: '22222222-2222-4222-8222-222222222222', prompt: 'e2e second conversation', reply: 'second reply' },
+};
 
 // 前回の残りを消す。消せないなら、前回のサーバーかシェルがまだ掴んでいる — 黙って続けると
 // 古い状態の上でテストが走るので、ここで止める
@@ -41,7 +48,14 @@ for (const name of repos) {
   git('commit', '-q', '-m', 'init');
 }
 
+// Claude Code が残す形の会話の記録を、使い捨てのホームに置く (更新時刻の新しい順に一覧へ並ぶ)
+const historyDir = path.join(base, history.repo);
+writeConversation(home, historyDir, { ...history.older, at: new Date(Date.now() - 3_600_000) });
+writeConversation(home, historyDir, { ...history.newer, at: new Date() });
+
 const env = { ...process.env, USERPROFILE: home, HOME: home, PORT: port, NODE_ENV: 'production' };
+// 会話の記録の置き場を指す変数が残っていると、差し替えたホームではなく実物を読む
+delete env.CLAUDE_CONFIG_DIR;
 if (process.platform === 'win32') {
   env.HOMEDRIVE = home.slice(0, 2);
   env.HOMEPATH = home.slice(2);

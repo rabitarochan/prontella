@@ -371,7 +371,14 @@ export class AgentSessionManager {
     }
   }
 
-  create(cwd: string, resume?: AgentSessionRecord): SessionInfo {
+  /**
+   * resume: 続きとして始める会話。deckId があれば prontella が保存した記録からの再開で、
+   * 無ければ Claude Code 側の会話 (CLI や VS Code 拡張で始めたものを含む) からの再開。
+   */
+  create(
+    cwd: string,
+    resume?: Pick<AgentSessionRecord, 'sdkSessionId' | 'title' | 'events'> & { deckId?: string },
+  ): SessionInfo {
     const id = randomUUID().slice(0, 8);
     const input = new AsyncQueue<SDKUserMessage>();
     const q = query({
@@ -425,11 +432,13 @@ export class AgentSessionManager {
     };
     metrics.event('session', { kind: 'sdk', open: 1, resumed: Boolean(resume) }, { sid: session.id, cwd: session.cwd });
     if (resume) {
-      // 旧レコードは新しい deckId で保存し直すため破棄する
-      try {
-        fs.unlinkSync(recordFile(resume.deckId));
-      } catch {
-        // 既に無ければそれでよい
+      if (resume.deckId) {
+        // 旧レコードは新しい deckId で保存し直すため破棄する
+        try {
+          fs.unlinkSync(recordFile(resume.deckId));
+        } catch {
+          // 既に無ければそれでよい
+        }
       }
       this.schedulePersist(session);
     }
@@ -631,6 +640,31 @@ export class AgentSessionManager {
     const record = loadRecord(deckId);
     if (!record) return null;
     return this.create(record.cwd, record);
+  }
+
+  /**
+   * Claude Code 側の会話 `sdkSessionId` の続きを、ここ (Agent) で始める。CLI や VS Code 拡張で
+   * 始めた会話でもよい。prontella が保存した記録が残っていればそちらを使う (許可の記録など、
+   * Claude Code の記録には無いものまで表示を戻せる)。無ければ `fallback` — 呼び出し側が
+   * Claude Code の記録から起こしたやり取り — を表示に使う。
+   *
+   * 同じ会話を別のセッションが開いていないことは、呼び出し側が先に確かめる。
+   */
+  resumeConversation(
+    cwd: string,
+    sdkSessionId: string,
+    fallback: { title: string; events: AgentChatEvent[] },
+  ): SessionInfo {
+    const record = this.savedRecords(cwd).find((r) => r.sdkSessionId === sdkSessionId);
+    return record ? this.create(record.cwd, record) : this.create(cwd, { sdkSessionId, ...fallback });
+  }
+
+  /** 会話 `sdkSessionId` を開いている Agent セッション。無ければ null。 */
+  findBySdkSession(sdkSessionId: string): SessionInfo | null {
+    for (const session of this.sessions.values()) {
+      if (!session.exited && session.sdkSessionId === sdkSessionId) return this.toInfo(session);
+    }
+    return null;
   }
 
   /** 保存済みセッションの記録を破棄する。 */

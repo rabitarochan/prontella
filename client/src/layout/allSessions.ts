@@ -120,6 +120,27 @@ export async function createAgentIn(
   return session;
 }
 
+/** 以前の会話を、どの形で開き直すか: 'cli' = ターミナルの Claude Code / 'agent' = エージェント (チャット)。 */
+export type ResumeAs = 'cli' | 'agent';
+
+/**
+ * worktree `cwd` で、以前の会話 `sessionId` の続きを開く。`place` の決まりは createTerminalIn と同じ。
+ * 同じ会話を別のタブが開いていると、サーバーが断る (例外になる)。
+ */
+export async function resumeConversationIn(
+  cwd: string,
+  as: ResumeAs,
+  sessionId: string,
+  place?: (session: TerminalSession) => void,
+): Promise<TerminalSession> {
+  const session = as === 'cli' ? await api.resumeInTerminal(cwd, sessionId) : await api.resumeInAgent(cwd, sessionId);
+  recordSessionKinds([session]);
+  place?.(session);
+  await reloadAllSessions();
+  await useDeck.getState().refresh();
+  return session;
+}
+
 export async function killSession(id: string): Promise<void> {
   await api.killTerminal(id);
   await reloadAllSessions();

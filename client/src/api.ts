@@ -24,6 +24,7 @@ import type {
   StatusFile,
   TagInfo,
   AgentResumableSession,
+  SessionHistoryEntry,
   TerminalSession,
   TreeEntry,
   TreeStatusEntry,
@@ -322,6 +323,13 @@ export const api = {
       `/api/debug/configs?root=${q(root)}&file=${q(file)}`,
     ),
   createAgent: (cwd: string, resume?: string) => post<TerminalSession>('/api/agents', { cwd, resume }),
+  /** worktree の以前の会話 (新しい順)。CLI・エージェント・VS Code 拡張のどれで始めたものも載る */
+  sessionHistory: (dir: string) => request<SessionHistoryEntry[]>(`/api/sessions/history?dir=${q(dir)}`),
+  /** 以前の会話の続きを、ターミナルの Claude Code で開く。409 = 別のタブが開いている */
+  resumeInTerminal: (cwd: string, sessionId: string) =>
+    post<TerminalSession>('/api/terminals', { cwd, run: 'claude', resume: sessionId }),
+  /** 以前の会話の続きを、エージェント (チャット) で開く。409 = 別のタブが開いている */
+  resumeInAgent: (cwd: string, sessionId: string) => post<TerminalSession>('/api/agents', { cwd, session: sessionId }),
   agentResumable: (cwd: string) =>
     request<AgentResumableSession[]>(`/api/agents/resumable?cwd=${q(cwd)}`),
   // cwd 指定なし = 全ワークツリー横断の保存済みセッション (モバイル /m 用)

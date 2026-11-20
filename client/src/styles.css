@@ -116,6 +116,43 @@ textarea:focus {
   flex-direction: column;
 }
 
+/* ---- タイトルバー統合 (html.wco: client/src/windowControls.ts) -------------------
+   OS のタイトルバーが無く、右上にウィンドウボタン (最小化・最大化・閉じる) が重なる窓。
+   最上段の帯をドラッグ領域にし、操作できる要素だけを差し引く。Electron はドラッグ領域を
+   DOM 順に「drag は足す / no-drag は引く」で合成するので、.wco-drag は .app の先頭に置く。
+   ドラッグ領域の上ではクリックがページに届かない — 帯に重なる操作要素は必ず no-drag の対象にする */
+.wco-drag {
+  display: none;
+}
+html.wco {
+  --wco-height: env(titlebar-area-height, 0px);
+  /* 右端のウィンドウボタンの幅 */
+  --wco-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+}
+html.wco .wco-drag {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--wco-height);
+  pointer-events: none;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+html.wco :is(button, a, input, select, textarea, kbd, [role='tab'], [draggable='true'], .main-error) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+/* 各画面の最上段のヘッダーは、右端をウィンドウボタンに譲る */
+html.wco :is(.ws-header, .monitor-header, .vnc-view-header) {
+  padding-right: calc(var(--wco-right) + 8px);
+}
+/* デッキは見出しの帯を持たず内容が最上部から始まるので、ボタンの高さぶん下げる */
+html.wco .deck {
+  padding-top: max(28px, calc(var(--wco-height) + 8px));
+}
+
 /* グローバルエラー: 旧 topbar から移設。メイン領域上部に浮かぶバナー */
 .main-error {
   position: absolute;

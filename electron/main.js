@@ -1,7 +1,7 @@
 // Electron デスクトップ版の main プロセス (スパイク。docs/adr/0001-electron-desktop-distribution.md)。
 // サーバーは npm 版と同じ bin/mori.js を utilityProcess で起動し、窓はそれを表示するだけ。
 // 窓を閉じてもトレイに残り、ターミナルセッションは生き続ける。終了はトレイメニューから。
-import { app, BrowserWindow, Menu, Notification, Tray, dialog, shell, utilityProcess } from 'electron';
+import { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, shell, utilityProcess } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,6 +11,11 @@ const assets = path.join(here, 'assets');
 // 既定は npm 版と同じ 3711。開発中は本物の deck と衝突しないよう MORI_DESKTOP_PORT で逃がす
 const port = process.env.MORI_DESKTOP_PORT ?? '3711';
 const origin = `http://127.0.0.1:${port}`;
+// タイトルバー統合: OS のタイトルバーを消し、ウィンドウボタンだけをページ右上に重ねる。
+// 背景は透明にしてページ側のヘッダーの色を透かす。高さはワークスペースのタブ行 (.ws-header) に合わせる。
+// macOS は信号ボタンが左上の Rail に重なるので、対応するまで OS のタイトルバーのまま
+const titleBarOverlay =
+  process.platform === 'darwin' ? undefined : { color: '#00000000', symbolColor: '#888888', height: 36 };
 
 app.setName('Mori');
 // Windows の通知・タスクバーのグループ化に使う ID (インストーラー化するときに appId と揃える)
@@ -134,6 +139,8 @@ function createWindow() {
     autoHideMenuBar: true,
     title: 'Mori',
     icon: path.join(assets, 'icon.png'),
+    ...(titleBarOverlay && { titleBarStyle: 'hidden', titleBarOverlay }),
+    webPreferences: { preload: path.join(here, 'preload.cjs') },
   });
   win.once('ready-to-show', () => win?.show());
   // 同一 origin は窓内で、外部リンクは既定ブラウザーで開く
@@ -179,6 +186,13 @@ async function main() {
   createWindow();
   await win?.loadURL(origin);
 }
+
+// preload.cjs から: テーマが変わったらウィンドウボタンの記号色を合わせる
+ipcMain.on('mori:titlebar-colors', (e, colors) => {
+  if (!titleBarOverlay || !win || e.sender !== win.webContents) return;
+  const symbolColor = typeof colors?.symbolColor === 'string' ? colors.symbolColor : null;
+  if (symbolColor && /^#[0-9a-f]{6}$/i.test(symbolColor)) win.setTitleBarOverlay({ ...titleBarOverlay, symbolColor });
+});
 
 // トレイ以外の経路 (OS のシャットダウン・ログオフ等) での終了も含め、サーバーを確実に止める
 app.on('before-quit', () => {

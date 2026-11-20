@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { terminalEnv } from '../childEnv.js';
+import { selfNodeEnv, terminalEnv } from '../childEnv.js';
 import { metrics } from '../metrics/index.js';
 import { createMessageReader, encodeMessage } from './framing.js';
 import { createExtTable, type ExtTable } from './uri.js';
@@ -422,7 +422,7 @@ export class LspHost {
       cwd: proc.root,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: launchEnv(config, env, process.platform),
+      env: selfNodeEnv(launchEnv(config, env, process.platform), launch.command),
     });
     proc.child = child;
     proc.exited = false;

@@ -3,8 +3,27 @@ import {
   composeWindowsEnv,
   envGet,
   parseEnvNul,
+  selfNodeEnv,
   windowsExecutableCandidates,
 } from './childEnv.js';
+
+describe('selfNodeEnv', () => {
+  const exe = 'C:\\app\\electron.exe';
+  const env = { PATH: 'C:\\bin' };
+
+  it('Electron 下で自分の execPath を起動するときだけ ELECTRON_RUN_AS_NODE=1 を足す', () => {
+    expect(selfNodeEnv(env, exe, exe, '45.4.1')).toEqual({ PATH: 'C:\\bin', ELECTRON_RUN_AS_NODE: '1' });
+    expect(env).toEqual({ PATH: 'C:\\bin' }); // 元の env は書き換えない
+  });
+
+  it('ネイティブの子 (tsgo 等) には付けない', () => {
+    expect(selfNodeEnv(env, 'C:\\tools\\tsc.exe', exe, '45.4.1')).toBe(env);
+  });
+
+  it('素の Node (npm 版) では何もしない', () => {
+    expect(selfNodeEnv(env, exe, exe, undefined)).toBe(env);
+  });
+});
 
 // composeWindowsEnv / parseEnvNul は副作用のない純関数なので、実際の PowerShell や
 // ログインシェルを起動せずに合成規則だけを検証する。

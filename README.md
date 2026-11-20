@@ -100,6 +100,9 @@ npx mori-ade --port 4000 --no-open
 - Requires Node.js 24+ and git. node-pty ships prebuilt binaries for Windows and macOS, so no build tools are needed
   (only Linux needs gcc and friends).
 - Terminal sessions survive closing the browser, as long as the server keeps running.
+- The server listens on `127.0.0.1:3711`. To use another port every time, set `"port": 4000` in
+  `~/.mori/config.json` (`--port` and the `PORT` environment variable take precedence). The desktop app
+  reads the same setting. If the port is taken, mori stops with a message instead of starting.
 
 ### From the repository
 

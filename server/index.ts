@@ -2314,7 +2314,7 @@ server.on('error', (err: NodeJS.ErrnoException) => {
   }
   console.error(
     err.code === 'EADDRINUSE'
-      ? `[mori] ポート ${PORT} は使用中です。別の mori が動いていないか確認するか、--port で別のポートを指定してください。`
+      ? `[mori] ポート ${PORT} は使用中です。別の mori が動いていないか確認するか、~/.mori/config.json の "port" (または --port) で別のポートを指定してください。`
       : `[mori] ${HOST}:${PORT} で待ち受けられませんでした: ${err.message}`,
   );
   process.exit(1);

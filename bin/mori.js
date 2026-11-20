@@ -14,7 +14,7 @@ if (args.includes('--help') || args.includes('-h')) {
   mori [オプション]
 
 オプション:
-  --port <n>   待ち受けポート (既定: 3711)
+  --port <n>   待ち受けポート (既定: ~/.mori/config.json の "port"、無ければ 3711)
   --no-open    起動時にブラウザを開かない
   -h, --help   このヘルプを表示
 
@@ -44,8 +44,22 @@ const { captureInheritedEnv } = await import(
 );
 captureInheritedEnv();
 
-const port = argValue('--port') ?? process.env.PORT ?? '3711';
-process.env.PORT = port;
+const dist = (file) => pathToFileURL(path.join(__dirname, '../dist/server', file)).href;
+const { resolvePort } = await import(dist('port.js'));
+const { loadConfig } = await import(dist('config.js'));
+let configPort;
+try {
+  configPort = loadConfig().port;
+} catch {
+  // 壊れた config.json の扱い (退避と通知) はサーバー側に任せる。ポートは既定へ
+}
+const resolved = resolvePort(argValue('--port'), process.env.PORT, configPort);
+if ('error' in resolved) {
+  console.error(`[mori] ${resolved.error}`);
+  process.exit(1);
+}
+const port = resolved.port;
+process.env.PORT = String(port);
 process.env.NODE_ENV ??= 'production';
 
 // 起動の確認はポートへの疎通ではなく、このプロセスのサーバーの listening を待つ。疎通で判定すると、
@@ -71,6 +85,6 @@ function openBrowser(target) {
 }
 
 // Electron のデスクトップ版 (utilityProcess) から起動されたときは、親に待ち受けの完了を知らせる
-process.parentPort?.postMessage({ type: 'ready' });
+process.parentPort?.postMessage({ type: 'ready', port });
 if (!args.includes('--no-open')) openBrowser(url);
 console.log(`[mori] ${url} で起動しました (Ctrl+C で終了)`);

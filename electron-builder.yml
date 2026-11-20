@@ -12,6 +12,13 @@ files:
   - dist/server/**
   - client/dist/**
   - "!**/*.map"
+  # x64 ビルドでは使わない node-pty の他アーキテクチャー向けネイティブ
+  - "!node_modules/node-pty/prebuilds/{darwin-*,win32-arm64}/**"
+  - "!node_modules/node-pty/third_party/conpty/*/win10-arm64/**"
+# Chromium 自身の文言 (右クリックメニュー等) の言語パック。UI は日本語と英語のみ
+electronLanguages:
+  - ja
+  - en-US
 # asar に詰めない: node-pty の ConPTY (OpenConsole.exe / conpty.dll)、ripgrep の rg.exe、
 # Agent SDK の claude.exe はどれも実ファイルとして起動する必要があり、asar の中のパスでは spawn できない
 asar: false

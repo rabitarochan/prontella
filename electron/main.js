@@ -2,8 +2,11 @@
 // サーバーは npm 版と同じ bin/mori.js を utilityProcess で起動し、窓はそれを表示するだけ。
 // 窓を閉じてもトレイに残り、ターミナルセッションは生き続ける。終了はトレイメニューから。
 import { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, shell, utilityProcess } from 'electron';
+import electronUpdater from 'electron-updater';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const { autoUpdater } = electronUpdater; // CommonJS パッケージなので default から取り出す
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
@@ -18,8 +21,8 @@ const titleBarOverlay =
   process.platform === 'darwin' ? undefined : { color: '#00000000', symbolColor: '#888888', height: 36 };
 
 app.setName('Mori');
-// Windows の通知・タスクバーのグループ化に使う ID (インストーラー化するときに appId と揃える)
-app.setAppUserModelId('dev.mori.desktop');
+// Windows の通知・タスクバーのグループ化に使う ID。electron-builder.yml の appId と揃える
+app.setAppUserModelId('io.github.rabitarochan.mori');
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -90,27 +93,34 @@ async function liveSessionCount() {
   }
 }
 
-/** トレイの「終了」。セッションが動いていれば、止まることを確認してから終了する */
-async function confirmAndQuit() {
+/**
+ * セッションが動いていれば、止まることを確認する。続けてよければ true。
+ * @param {string} message 確認の見出し
+ * @param {string} action 続行ボタンの文言
+ */
+async function confirmStopSessions(message, action) {
   const n = await liveSessionCount();
-  if (n !== 0) {
-    const detail =
-      n === null
-        ? '動いているセッションを確認できませんでした。終了すると、ターミナルとエージェントはすべて止まります。'
-        : `${n} 個のセッション (ターミナル / エージェント) が動いています。終了すると、すべて止まります。`;
-    const { response } = await dialog.showMessageBox({
-      type: 'warning',
-      title: 'Mori',
-      message: 'Mori を終了しますか?',
-      detail,
-      buttons: ['終了', 'キャンセル'],
-      defaultId: 1,
-      cancelId: 1,
-      noLink: true,
-    });
-    if (response !== 0) return;
-  }
-  quit();
+  if (n === 0) return true;
+  const detail =
+    n === null
+      ? `動いているセッションを確認できませんでした。${action}すると、ターミナルとエージェントはすべて止まります。`
+      : `${n} 個のセッション (ターミナル / エージェント) が動いています。${action}すると、すべて止まります。`;
+  const { response } = await dialog.showMessageBox({
+    type: 'warning',
+    title: 'Mori',
+    message,
+    detail,
+    buttons: [action, 'キャンセル'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  return response === 0;
+}
+
+/** トレイの「終了」 */
+async function confirmAndQuit() {
+  if (await confirmStopSessions('Mori を終了しますか?', '終了')) quit();
 }
 
 function quit() {
@@ -121,14 +131,66 @@ function quit() {
 function createTray() {
   tray = new Tray(path.join(assets, 'tray.png'));
   tray.setToolTip('Mori');
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: 'Mori を開く', click: () => showWindow() },
-      { type: 'separator' },
-      { label: '終了', click: () => void confirmAndQuit() },
-    ]),
-  );
   tray.on('click', () => showWindow());
+  updateTrayMenu();
+}
+
+function updateTrayMenu() {
+  if (!tray) return;
+  /** @type {Electron.MenuItemConstructorOptions[]} */
+  const items = [
+    { label: `Mori ${app.getVersion()}`, enabled: false },
+    { type: 'separator' },
+    { label: 'Mori を開く', click: () => showWindow() },
+  ];
+  if (pendingVersion) {
+    items.push({ label: `再起動して ${pendingVersion} に更新`, click: () => void restartToUpdate() });
+  }
+  items.push({ type: 'separator' }, { label: '終了', click: () => void confirmAndQuit() });
+  tray.setContextMenu(Menu.buildFromTemplate(items));
+}
+
+// ---- 自動更新 (electron-updater) ------------------------------------------------
+// 新しい版はバックグラウンドで落としておき、適用は利用者が選んだとき
+// (トレイの「再起動して更新」、または普通に終了したとき) に行う。適用には
+// サーバーの再起動が要り、ターミナルセッションは切れるため (docs/adr/0001)。
+
+/** ダウンロード済みで適用待ちの版 */
+/** @type {string | null} */
+let pendingVersion = null;
+const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
+
+function setupUpdater() {
+  // 開発中 (npm run desktop) は更新しない。app-update.yml が無く、更新するものも無い
+  if (!app.isPackaged) return;
+  // 検証用: 配信元をローカルの HTTP サーバー等に差し替える (GitHub に公開せずに更新の流れを試す)
+  const feed = process.env.MORI_UPDATE_FEED_URL;
+  if (feed) autoUpdater.setFeedURL({ provider: 'generic', url: feed });
+  autoUpdater.on('update-downloaded', (info) => {
+    pendingVersion = info.version;
+    updateTrayMenu();
+    if (Notification.isSupported()) {
+      const n = new Notification({
+        title: `Mori ${info.version} に更新できます`,
+        body: 'クリックするか、トレイメニューの「再起動して更新」で適用します。終了したときにも適用されます。',
+        icon: path.join(assets, 'icon.png'),
+      });
+      n.on('click', () => void restartToUpdate());
+      n.show();
+    }
+  });
+  autoUpdater.on('error', (err) => console.error('[updater]', err?.message ?? err));
+  const check = () => autoUpdater.checkForUpdates().catch((err) => console.error('[updater]', err?.message ?? err));
+  void check();
+  setInterval(check, UPDATE_CHECK_INTERVAL_MS);
+}
+
+async function restartToUpdate() {
+  if (!pendingVersion) return;
+  if (!(await confirmStopSessions(`再起動して Mori ${pendingVersion} に更新しますか?`, '再起動'))) return;
+  quitting = true;
+  // isSilent: インストーラーの画面を出さない / isForceRunAfter: 更新後に起動し直す
+  autoUpdater.quitAndInstall(true, true);
 }
 
 function createWindow() {
@@ -184,6 +246,7 @@ async function main() {
   }
   createTray();
   createWindow();
+  setupUpdater();
   await win?.loadURL(origin);
 }
 

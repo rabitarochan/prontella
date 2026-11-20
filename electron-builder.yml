@@ -1,0 +1,33 @@
+# デスクトップ版のパッケージ設定 (docs/adr/0001-electron-desktop-distribution.md)。
+# ビルド: npm run build && npx electron-builder --win --publish never
+appId: io.github.rabitarochan.mori
+productName: Mori
+directories:
+  # 既定の dist/ はサーバーのビルド出力 (dist/server) と衝突する
+  output: release
+files:
+  - package.json
+  - electron/**
+  - bin/**
+  - dist/server/**
+  - client/dist/**
+  - "!**/*.map"
+# asar に詰めない: node-pty の ConPTY (OpenConsole.exe / conpty.dll)、ripgrep の rg.exe、
+# Agent SDK の claude.exe はどれも実ファイルとして起動する必要があり、asar の中のパスでは spawn できない
+asar: false
+# node-pty は N-API の prebuild を同梱しており Electron の ABI で再ビルド不要 (スパイクで実測)。
+# 再ビルドを走らせると node-gyp とビルドツールが要るうえ、prebuild より壊れやすい
+npmRebuild: false
+win:
+  target: nsis
+  icon: electron/assets/icon.png
+nsis:
+  oneClick: true
+  perMachine: false
+  # latest.yml が指すファイル名と揃える (既定の "Mori Setup x.y.z.exe" は配信時に空白がハイフンに
+  # 置き換わり、generic 配信では latest.yml とファイル名が食い違う)
+  artifactName: ${productName}-Setup-${version}.${ext}
+publish:
+  provider: github
+  owner: rabitarochan
+  repo: prontella

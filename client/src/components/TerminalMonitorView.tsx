@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState } from 'react';
 import { resolveAndSelect, sessionLabel, useAgentEvents } from '../agentEvents';
 import { api } from '../api';
 import { useT } from '../i18n';
-import { exitMonitor } from '../layout/mainMode';
 import { useScratchTerm } from '../layout/scratchTermStore';
 import {
   MONITOR_LEAF_ID,
@@ -105,9 +104,6 @@ export default function TerminalMonitorView() {
             onClick={() => active && void resolveAndSelect(active.cwd, active.id)}
           >
             <span className="codicon codicon-link-external" />
-          </button>
-          <button className="icon-btn" title={t('monitor.close')} onClick={exitMonitor}>
-            <span className="codicon codicon-close" />
           </button>
         </span>
       </div>

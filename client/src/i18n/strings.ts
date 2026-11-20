@@ -232,7 +232,6 @@ const CORE_STRINGS = {
     ja: '「✦ Claude 起動」やチャットで開いたセッションの指示と、エージェントの思考の要点、最後の報告がここに並びます。',
     en: 'Instructions, the gist of each agent thought and the final report show up here for sessions started from Mori.',
   },
-  'timeline.close': { ja: 'タイムラインを閉じる', en: 'Close timeline' },
   'timeline.openWorktree': { ja: 'この worktree を開く', en: 'Open this worktree' },
   'timeline.allHidden': { ja: '表示するレーンがありません (片付け済み、または絞り込み中)', en: 'No lanes to show (cleared or filtered out)' },
   'timeline.dismiss': { ja: '片付ける (次の投稿が来るまで隠す)', en: 'Clear this lane (hidden until its next post)' },
@@ -275,7 +274,6 @@ const CORE_STRINGS = {
     en: 'Open a worktree and create a terminal; every repository’s terminals show up here.',
   },
   'monitor.openWorktree': { ja: 'この worktree を開く', en: 'Open this worktree' },
-  'monitor.close': { ja: 'モニターを閉じる', en: 'Close monitor' },
   'monitor.sizeHint': {
     ja: '表示中のページがターミナルのサイズを決めます。ここで表示している間は各ターミナルがこのタイルの寸法で再描画され、worktree を開くとそちらの寸法に戻ります。',
     en: 'The page you are looking at owns the terminal size: while shown here, each terminal is redrawn at its tile size; opening a worktree switches back to that page’s size.',

@@ -40,6 +40,10 @@ let tray = null;
 let quitting = false;
 let hintShown = false;
 
+/**
+ * サーバーを起動し、待ち受けまで待つ。
+ * @returns {Promise<string | null>} 起動できなければその理由、できれば null
+ */
 function startServer() {
   // 隔離検証用: サーバーにだけ別の USERPROFILE を渡す (= ~/.mori を差し替える)。
   // Electron 本体の USERPROFILE を差し替えると Chromium が STATUS_BREAKPOINT で落ちるため
@@ -51,28 +55,37 @@ function startServer() {
     stdio: 'pipe',
     serviceName: 'Mori Server',
   });
+  // 終了時のダイアログに理由を出すため、サーバーが最後に出した [mori] の行を覚えておく
+  let lastError = '';
   server.stdout?.on('data', (d) => process.stdout.write(`[server] ${d}`));
-  server.stderr?.on('data', (d) => process.stderr.write(`[server] ${d}`));
-  server.on('exit', (code) => {
-    server = null;
-    if (quitting) return;
-    dialog.showErrorBox('Mori', `サーバーが終了しました (exit ${code})。アプリを終了します。`);
-    quit();
+  server.stderr?.on('data', (d) => {
+    process.stderr.write(`[server] ${d}`);
+    const line = String(d).split(/\r?\n/).findLast((l) => l.startsWith('[mori]'));
+    if (line) lastError = line.replace(/^\[mori\]\s*/, '');
   });
-}
-
-async function waitReady(timeoutMs = 20_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(`${origin}/api/repos`);
-      if (res.ok) return true;
-    } catch {
-      // まだ上がっていない
-    }
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  return false;
+  // 起動の確認は、この子プロセス自身からの ready を待つ (bin/mori.js)。ポートへの疎通で判定すると、
+  // 同じポートで別の mori が動いているときにそちらを映してしまう (2026-11-20 実測)
+  return new Promise((resolve) => {
+    let ready = false;
+    const timer = setTimeout(() => resolve('サーバーが 30 秒以内に起動しませんでした。'), 30_000);
+    server?.on('message', (msg) => {
+      if (msg?.type !== 'ready' || ready) return;
+      ready = true;
+      clearTimeout(timer);
+      resolve(null);
+    });
+    server?.on('exit', (code) => {
+      server = null;
+      if (!ready) {
+        clearTimeout(timer);
+        resolve(lastError || `サーバーが起動中に終了しました (exit ${code})。`);
+        return;
+      }
+      if (quitting) return;
+      dialog.showErrorBox('Mori', `サーバーが終了しました (exit ${code})。アプリを終了します。${lastError ? `\n\n${lastError}` : ''}`);
+      quit();
+    });
+  });
 }
 
 function showWindow() {
@@ -238,9 +251,9 @@ function createWindow() {
 }
 
 async function main() {
-  startServer();
-  if (!(await waitReady())) {
-    dialog.showErrorBox('Mori', `サーバーの起動を確認できませんでした: ${origin}`);
+  const failure = await startServer();
+  if (failure) {
+    dialog.showErrorBox('Mori', `Mori を起動できませんでした。\n\n${failure}`);
     quit();
     return;
   }

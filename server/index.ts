@@ -2300,6 +2300,26 @@ server.on('upgrade', (req, socket, head) => {
   }
 });
 
+// 待ち受けの成否。起動側 (bin/mori.js → Electron 版) はポートへの疎通ではなくこれを待つ — 疎通で
+// 判定すると、同じポートで別の mori が動いているときにそちらを自分と取り違える (2026-11-20、
+// デスクトップ版の更新試験で実際に別インスタンスの画面を映した)
+export const listening = new Promise<void>((resolve) => server.once('listening', resolve));
+
+// 待ち受けに失敗したら終了する。上の uncaughtException に任せるとプロセスだけが生き残り、
+// ポートを持たないサーバーが居座る (起動側からは「まだ起動中」に見え続ける)
+server.on('error', (err: NodeJS.ErrnoException) => {
+  if (server.listening) {
+    console.error('[mori] server error:', err);
+    return;
+  }
+  console.error(
+    err.code === 'EADDRINUSE'
+      ? `[mori] ポート ${PORT} は使用中です。別の mori が動いていないか確認するか、--port で別のポートを指定してください。`
+      : `[mori] ${HOST}:${PORT} で待ち受けられませんでした: ${err.message}`,
+  );
+  process.exit(1);
+});
+
 server.listen(PORT, HOST, () => {
   console.log(`[mori] server: http://localhost:${PORT}`);
   console.log(`[mori] mode: ${process.env.NODE_ENV ?? 'development'}`);

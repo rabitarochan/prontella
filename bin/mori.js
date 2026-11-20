@@ -48,23 +48,13 @@ const port = argValue('--port') ?? process.env.PORT ?? '3711';
 process.env.PORT = port;
 process.env.NODE_ENV ??= 'production';
 
-await import(pathToFileURL(serverEntry).href);
+// 起動の確認はポートへの疎通ではなく、このプロセスのサーバーの listening を待つ。疎通で判定すると、
+// 同じポートで別の mori が動いているときにそちらを開いてしまう。待ち受けに失敗したら
+// サーバー側が理由を出して終了する (server/index.ts)
+const { listening } = await import(pathToFileURL(serverEntry).href);
+await listening;
 
 const url = `http://localhost:${port}`;
-
-async function waitReady(timeoutMs = 10_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(`${url}/api/repos`);
-      if (res.ok) return true;
-    } catch {
-      // not up yet
-    }
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  return false;
-}
 
 function openBrowser(target) {
   const [cmd, cmdArgs] =
@@ -80,9 +70,7 @@ function openBrowser(target) {
   }
 }
 
-if (await waitReady()) {
-  if (!args.includes('--no-open')) openBrowser(url);
-  console.log(`[mori] ${url} で起動しました (Ctrl+C で終了)`);
-} else {
-  console.error(`[mori] サーバーの起動を確認できませんでした: ${url}`);
-}
+// Electron のデスクトップ版 (utilityProcess) から起動されたときは、親に待ち受けの完了を知らせる
+process.parentPort?.postMessage({ type: 'ready' });
+if (!args.includes('--no-open')) openBrowser(url);
+console.log(`[mori] ${url} で起動しました (Ctrl+C で終了)`);

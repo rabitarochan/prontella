@@ -11,9 +11,11 @@ const { autoUpdater } = electronUpdater; // CommonJS パッケージなので de
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
 const assets = path.join(here, 'assets');
-// 既定は npm 版と同じ 3711。開発中は本物の deck と衝突しないよう MORI_DESKTOP_PORT で逃がす
-const port = process.env.MORI_DESKTOP_PORT ?? '3711';
-const origin = `http://127.0.0.1:${port}`;
+// ポートはサーバー (bin/mori.js) が --port > PORT > config.json の "port" > 3711 の順で決め、ready で
+// 知らせてくる。MORI_DESKTOP_PORT は開発用 (本物の deck と並べて起動する) で、指定すれば --port で渡す
+/** @type {string | null} */
+let port = process.env.MORI_DESKTOP_PORT || null;
+let origin = '';
 // タイトルバー統合: OS のタイトルバーを消し、ウィンドウボタンだけをページ右上に重ねる。
 // 背景は透明にしてページ側のヘッダーの色を透かす。高さはワークスペースのタブ行 (.ws-header) に合わせる。
 // macOS は信号ボタンが左上の Rail に重なるので、対応するまで OS のタイトルバーのまま
@@ -50,7 +52,9 @@ function startServer() {
   // (実測)、pj-isolated-verify の「USERPROFILE を差し替えて起動」はこの形でしか使えない
   const { MORI_DESKTOP_SERVER_USERPROFILE: serverHome, ...env } = process.env;
   if (serverHome) env.USERPROFILE = serverHome;
-  server = utilityProcess.fork(path.join(root, 'bin/mori.js'), ['--port', port, '--no-open'], {
+  // 再起動のときは初回に決まったポートを明示する (窓の origin = localStorage の保存先を変えないため)
+  const args = port ? ['--port', port, '--no-open'] : ['--no-open'];
+  server = utilityProcess.fork(path.join(root, 'bin/mori.js'), args, {
     env,
     stdio: 'pipe',
     serviceName: 'Mori Server',
@@ -72,6 +76,8 @@ function startServer() {
       if (msg?.type !== 'ready' || ready) return;
       ready = true;
       clearTimeout(timer);
+      port = String(msg.port);
+      origin = `http://127.0.0.1:${port}`;
       resolve(null);
     });
     server?.on('exit', (code) => {
@@ -81,11 +87,62 @@ function startServer() {
         resolve(lastError || `サーバーが起動中に終了しました (exit ${code})。`);
         return;
       }
-      if (quitting) return;
-      dialog.showErrorBox('Mori', `サーバーが終了しました (exit ${code})。アプリを終了します。${lastError ? `\n\n${lastError}` : ''}`);
-      quit();
+      if (!quitting) void restartServer(code, lastError);
     });
   });
+}
+
+// ---- サーバーの自動再起動 ----------------------------------------------------------
+// サーバーが予期せず落ちたら、アプリは生かしたままサーバーだけを起動し直す (プロセスを分けた利点)。
+// 窓はそのまま — 画面側は WebSocket を張り直す (開発時の tsx watch の再起動と同じ経路)。
+// ターミナルとエージェントのセッションはサーバーと一緒に消える。落ち続けるときは止める
+
+const RESTART_WINDOW_MS = 60_000;
+const MAX_RESTARTS_IN_WINDOW = 3;
+/** @type {number[]} 直近の再起動の時刻 */
+const restartTimes = [];
+
+/**
+ * @param {number} code
+ * @param {string} reason サーバーが最後に出したメッセージ
+ */
+async function restartServer(code, reason) {
+  const now = Date.now();
+  while (restartTimes.length > 0 && now - restartTimes[0] > RESTART_WINDOW_MS) restartTimes.shift();
+  if (restartTimes.length >= MAX_RESTARTS_IN_WINDOW) {
+    dialog.showErrorBox(
+      'Mori',
+      `サーバーが短時間に繰り返し終了したため、アプリを終了します (exit ${code})。${reason ? `\n\n${reason}` : ''}`,
+    );
+    quit();
+    return;
+  }
+  restartTimes.push(now);
+  console.error(`[desktop] server exited (exit ${code}); restarting`);
+  const failure = await startServer();
+  if (failure) {
+    if (quitting) return;
+    dialog.showErrorBox('Mori', `サーバーを再起動できなかったため、アプリを終了します。\n\n${failure}`);
+    quit();
+    return;
+  }
+  console.log('[desktop] server restarted');
+  notify(
+    'Mori のサーバーを再起動しました',
+    'サーバーが予期せず終了したため起動し直しました。ターミナルとエージェントのセッションは終了しています。',
+  );
+}
+
+/**
+ * @param {string} title
+ * @param {string} body
+ * @param {() => void} [onClick]
+ */
+function notify(title, body, onClick) {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body, icon: path.join(assets, 'icon.png') });
+  if (onClick) n.on('click', onClick);
+  n.show();
 }
 
 function showWindow() {
@@ -182,15 +239,11 @@ function setupUpdater() {
   autoUpdater.on('update-downloaded', (info) => {
     pendingVersion = info.version;
     updateTrayMenu();
-    if (Notification.isSupported()) {
-      const n = new Notification({
-        title: `Mori ${info.version} に更新できます`,
-        body: 'クリックするか、トレイメニューの「再起動して更新」で適用します。終了したときにも適用されます。',
-        icon: path.join(assets, 'icon.png'),
-      });
-      n.on('click', () => void restartToUpdate());
-      n.show();
-    }
+    notify(
+      `Mori ${info.version} に更新できます`,
+      'クリックするか、トレイメニューの「再起動して更新」で適用します。終了したときにも適用されます。',
+      () => void restartToUpdate(),
+    );
   });
   autoUpdater.on('error', (err) => console.error('[updater]', err?.message ?? err));
   const check = () => autoUpdater.checkForUpdates().catch((err) => console.error('[updater]', err?.message ?? err));
@@ -238,13 +291,12 @@ function createWindow() {
     if (quitting) return;
     e.preventDefault();
     win?.hide();
-    if (!hintShown && Notification.isSupported()) {
+    if (!hintShown) {
       hintShown = true;
-      new Notification({
-        title: 'Mori はトレイで動いています',
-        body: 'ターミナルとエージェントはそのまま動き続けます。終了するにはトレイアイコンを右クリックしてください。',
-        icon: path.join(assets, 'icon.png'),
-      }).show();
+      notify(
+        'Mori はトレイで動いています',
+        'ターミナルとエージェントはそのまま動き続けます。終了するにはトレイアイコンを右クリックしてください。',
+      );
     }
   });
   win.on('closed', () => (win = null));

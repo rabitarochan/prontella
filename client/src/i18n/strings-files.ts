@@ -230,7 +230,7 @@ export const FILES_STRINGS = {
   'pane.splitTooltip': { ja: 'アクティブなタブを右隣へ分割', en: 'Split the active tab to the right' },
   'pane.equalizeTooltip': { ja: 'タブグループを均等割り', en: 'Even out the tab groups' },
 
-  // ---- Claude 使用量 (ターミナルタイルのヘッダー) ----
+  // ---- Claude 使用量 (左ペインの下端) ----
   'usage.loading': { ja: '使用量を取得中…', en: 'Loading usage…' },
   'usage.fiveHour': { ja: '5h', en: '5h' },
   'usage.weekly': { ja: '週', en: 'Week' },
@@ -239,11 +239,7 @@ export const FILES_STRINGS = {
     ja: 'クリックで再取得',
     en: 'Click to refresh',
   },
-  'usage.tooltipLine': { ja: '{label}: {pct}% 使用', en: '{label}: {pct}% used' },
-  'usage.tooltipLineReset': {
-    ja: '{label}: {pct}% 使用 (リセットまで {remaining})',
-    en: '{label}: {pct}% used (resets in {remaining})',
-  },
+  'usage.resetsIn': { ja: 'リセットまで {remaining}', en: 'Resets in {remaining}' },
   'usage.tooltipUpdated': { ja: '最終取得: {time}', en: 'Updated: {time}' },
 
   // ---- エージェント (ChatPanel / ChatView — Agent SDK セッション) ----

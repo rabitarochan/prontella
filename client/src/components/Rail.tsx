@@ -8,6 +8,7 @@ import { leaveWorkspaces } from '../layout/workspacesStore';
 import { useMetricsConfig } from '../metrics';
 import AttentionBell from './AttentionBell';
 import ClaudeUsageBar from './ClaudeUsageBar';
+import MoriMark from './MoriMark';
 import Sidebar from './Sidebar';
 import ThemeToggle from './ThemeToggle';
 
@@ -31,7 +32,7 @@ export default function Rail({ onOpenPalette }: { onOpenPalette: () => void }) {
     <aside className="rail">
       <div className="rail-title">
         <button className="rail-logo" title={t('rail.backToDeck')} onClick={leaveWorkspaces}>
-          <span className="rail-logo-mark">◆</span> Mori
+          <MoriMark className="rail-logo-mark" /> Mori
         </button>
         <span className="rail-title-actions">
           <button

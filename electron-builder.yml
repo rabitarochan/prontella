@@ -27,7 +27,8 @@ asar: false
 npmRebuild: false
 win:
   target: nsis
-  icon: electron/assets/icon.png
+  # 16〜256px を同梱した ICO (scripts/gen-desktop-icons.mjs)。PNG 1 枚だと小さい表示が縮小でぼやける
+  icon: electron/assets/icon.ico
 nsis:
   oneClick: true
   perMachine: false

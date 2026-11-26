@@ -213,7 +213,8 @@ html.wco .deck {
 }
 .rail-logo-mark {
   color: var(--primary);
-  font-size: 13px;
+  width: 13px;
+  height: 15px;
 }
 .rail-title-actions {
   display: flex;
@@ -4859,8 +4860,15 @@ button.statusbar-item:hover:not(:disabled) {
   justify-content: space-between;
 }
 .m-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-weight: 600;
   color: var(--primary);
+}
+.m-title-mark {
+  width: 1em;
+  height: 1.15em;
 }
 .m-back {
   display: inline-flex;

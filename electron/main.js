@@ -23,8 +23,10 @@ const titleBarOverlay =
   process.platform === 'darwin' ? undefined : { color: '#00000000', symbolColor: '#888888', height: 36 };
 
 app.setName('Mori');
-// Windows の通知・タスクバーのグループ化に使う ID。electron-builder.yml の appId と揃える
-app.setAppUserModelId('io.github.rabitarochan.mori');
+// Windows の通知・タスクバーのグループ化に使う ID。electron-builder.yml の appId と揃える。
+// 開発用の起動 (electron.exe) は別 ID にする: 通知を出すと Electron がこの ID のショートカットを
+// スタートメニューに作り (Electron.lnk)、同じ ID だとパッケージ版のタスクバーまで Electron のアイコンになる
+app.setAppUserModelId(app.isPackaged ? 'io.github.rabitarochan.mori' : 'io.github.rabitarochan.mori.dev');
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();

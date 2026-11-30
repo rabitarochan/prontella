@@ -140,9 +140,33 @@ html.wco .wco-drag {
   -webkit-app-region: drag;
   app-region: drag;
 }
-html.wco :is(button, a, input, select, textarea, kbd, [role='tab'], [draggable='true'], .main-error) {
+/* スクロールの中は差し引かない: Electron はスクロールで隠れた要素も、隠れた位置のまま帯から
+   差し引く。overflow: hidden / clip や contain: paint でも切れず、スクロールの枠や外箱に no-drag を
+   付けても、隠れた中身のぶんまで広がる (実測)。上へ送った一覧の行や左へ送ったタブが見えない所で
+   帯に穴を開け、左ペインのタイトルの横まで掴めなくなっていた */
+html.wco
+  :is(button, a, input, select, textarea, kbd, [role='tab'], [draggable='true'], .main-error):not(
+    :is(.sidebar, .ws-tabs, .ws-stack, .monitor-body, .timeline-deck) *
+  ) {
   -webkit-app-region: no-drag;
   app-region: no-drag;
+}
+/* 帯の中にあるタブの列は、スクロールの外の重ね板 (::after) で見えている枠だけを差し引く。
+   重ね板はクリックを素通しする */
+html.wco .ws-tabs-wrap {
+  position: relative;
+}
+html.wco .ws-tabs-wrap::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+/* 右側の操作の左に、タブがいくつ並んでも掴める場所を残す (タブははみ出したら横スクロール) */
+html.wco .ws-header-actions {
+  padding-left: 120px;
 }
 /* 各画面の最上段のヘッダーは、右端をウィンドウボタンに譲る */
 html.wco :is(.ws-header, .monitor-header, .vnc-view-header) {
@@ -1011,10 +1035,7 @@ html.wco .deck {
   border-radius: 6px;
   flex-shrink: 0;
 }
-/* 右側の操作。ボタンの高さを揃えて固定する: 「エディターで開く」はフォーカスのある
-   タイルがあるときだけ出て、アイコンが SVG (成り行きだと 24px) なので、揃えないと
-   タイルのあるワークスペースと空のワークスペースを切り替えるたびにヘッダーの高さが
-   変わり、下のタイルごと上下に動く (実測 45px ↔ 37px) */
+/* 右側の操作。ボタンの高さは固定する (ヘッダーの高さ = タイトルバーの帯の高さの前提) */
 .ws-header-actions {
   display: flex;
   align-items: center;
@@ -1026,10 +1047,6 @@ html.wco .deck {
   align-items: center;
   justify-content: center;
   height: 27px;
-}
-.ws-header-actions .icon-btn svg {
-  width: 16px;
-  height: 16px;
 }
 /* ワークスペースを重ねて置く。裏に回ったものは外さずに隠すだけ (中身を生かしておく) */
 .ws-stack {

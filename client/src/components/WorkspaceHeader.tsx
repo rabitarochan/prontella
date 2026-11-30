@@ -7,7 +7,6 @@ import { useT } from '../i18n';
 import { equalize, leaves, paneSessionIds } from '../layout/tileTree';
 import {
   activeWorkspace,
-  focusedOwner,
   moveWorkspace,
   renameWorkspace,
   updateTree,
@@ -20,10 +19,8 @@ import {
   switchWorkspace,
   useWorkspaces,
 } from '../layout/workspacesStore';
-import { findTileWorktree, useDeck, worktreeLabel } from '../store';
 import type { AgentStatus, TerminalSession } from '../types';
 import { useConfirm } from './ConfirmDialog';
-import OpenInEditorButton from './OpenInEditorButton';
 import StatusBadge from './StatusBadge';
 
 /**
@@ -46,15 +43,12 @@ function attentionOf(ws: Workspace, live: Map<string, TerminalSession>): AgentSt
 export default function WorkspaceHeader({ sessions }: { sessions: TerminalSession[] | null }) {
   const t = useT();
   const doc = useWorkspaces((s) => s.doc);
-  const repos = useDeck((s) => s.repos);
   const { confirm, dialog } = useConfirm();
   // 名前を変えているタブ (入力中の文字は、確定するまで文書へ書かない)
   const [editing, setEditing] = useState<{ id: string; value: string } | null>(null);
 
   const active = activeWorkspace(doc);
   const live = new Map((sessions ?? []).map((s) => [s.id, s]));
-  const focused = focusedOwner(doc);
-  const focusedHit = focused ? findTileWorktree(repos, focused) : null;
 
   // タブが多くて列がはみ出していても、表示中のタブは見える位置へ送る
   // (読み込み直後と、切り替え・追加・閉じたあと)
@@ -209,13 +203,6 @@ export default function WorkspaceHeader({ sessions }: { sessions: TerminalSessio
         </button>
       </div>
       <div className="ws-header-actions">
-        {/* フォーカスのあるタイルの worktree をエディターで開く */}
-        {focusedHit && (
-          <OpenInEditorButton
-            dir={focusedHit.worktree.path}
-            label={worktreeLabel(focusedHit.repo, focusedHit.worktree)}
-          />
-        )}
         <button
           className="icon-btn layout-equalize"
           title={t('wt.equalizeLayout')}

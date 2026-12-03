@@ -288,6 +288,23 @@ function createWindow() {
   win.webContents.on('console-message', (e) => {
     if (e.level === 'error') console.error(`[renderer] ${e.message}`);
   });
+  // Electron には既定の右クリックメニューが無い。ページが自前で扱わない所 (チャットの入力欄・
+  // 本文など) に、ブラウザーと同じ編集のメニューを出す。ターミナル・エディター・一覧は自前で扱う
+  win.webContents.on('context-menu', (_e, { isEditable, editFlags, selectionText }) => {
+    /** @type {Electron.MenuItemConstructorOptions[]} */
+    const items = isEditable
+      ? [
+          { label: '切り取り', role: 'cut', enabled: editFlags.canCut },
+          { label: 'コピー', role: 'copy', enabled: editFlags.canCopy },
+          { label: '貼り付け', role: 'paste', enabled: editFlags.canPaste },
+          { type: 'separator' },
+          { label: 'すべて選択', role: 'selectAll', enabled: editFlags.canSelectAll },
+        ]
+      : selectionText.trim()
+        ? [{ label: 'コピー', role: 'copy' }]
+        : [];
+    if (items.length > 0) Menu.buildFromTemplate(items).popup();
+  });
   // バツで閉じても終了しない: 隠してトレイに残す。セッションはサーバーの中で生き続ける
   win.on('close', (e) => {
     if (quitting) return;

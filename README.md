@@ -136,8 +136,9 @@ npm publish          # prepublishOnly builds for you
 
 ### Releasing the desktop app
 
-1. Bump `version` in `package.json` and commit it on `main`.
-2. Push a matching tag: `git tag v<version>` then `git push origin v<version>`.
+1. On a clean `main`, run `npm version patch` (or `minor`). It bumps `package.json` and `package-lock.json`,
+   commits, and tags `v<version>`.
+2. `git push origin main --follow-tags`
 3. The `release` workflow builds the Windows installer and uploads it, with `latest.yml`, to a **draft** release.
 4. Check the draft, write the notes, and publish it. Installed apps see the update only once it is published.
 

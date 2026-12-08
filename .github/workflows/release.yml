@@ -28,6 +28,14 @@ jobs:
           if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME does not match package.json version $v" }
       - run: npm ci
       - run: npm run build
+      # 下書きを先に作る。無いと electron-builder の並列のアップロードがそれぞれ下書きを作り、
+      # インストーラーと blockmap が別々の下書きに割れる (v0.2.0 で実測)。再実行では作らない
+      - name: Create the draft release
+        run: |
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE -ne 0) { gh release create $env:GITHUB_REF_NAME --draft --verify-tag --generate-notes }
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: npx electron-builder --win --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

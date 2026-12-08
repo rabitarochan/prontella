@@ -1,6 +1,8 @@
 node_modules/
 client/dist/
 dist/
+# デスクトップ版のインストーラー (electron-builder の出力)
+release/
 *.log
 .DS_Store
 

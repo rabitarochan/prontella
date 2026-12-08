@@ -5,7 +5,6 @@ import { useT } from '../i18n';
 import type { TabDrag } from '../layout/tabDnd';
 import type { AgentResumableSession, TerminalSession } from '../types';
 import ChatView from './ChatView';
-import ClaudeUsageBar from './ClaudeUsageBar';
 import StatusBadge from './StatusBadge';
 import SessionTabsPanel from './tabs/SessionTabsPanel';
 
@@ -200,8 +199,6 @@ export default function ChatPanel({
       contentKeyOf={contentKeyOf}
       acceptsForeign={acceptsForeign}
       onForeignDrop={onForeignDrop}
-      // ヘッダー (タイルバー) には Claude の使用量を出す (ターミナルビューと同じ)
-      barContent={<ClaudeUsageBar />}
       closeConfirm={{
         title: t('chat.closeChatTitle'),
         message: t(cli ? 'chat.closeChatMessage' : 'chat.closeChatMessageResumable'),

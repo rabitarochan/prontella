@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type RFB from '@novnc/novnc';
 import { useT } from '../i18n';
-import { useVncView } from '../layout/vncViewStore';
 import { classifyDisconnect, type VncPhase } from '../vncState';
 
 interface VncStatus {
@@ -27,7 +26,6 @@ interface DisconnectMessage {
  */
 export default function VncView({ visible }: { visible: boolean }) {
   const t = useT();
-  const setActive = useVncView((s) => s.setActive);
 
   const [phase, setPhase] = useState<VncPhase>('idle');
   const [status, setStatus] = useState<VncStatus | null>(null);
@@ -189,9 +187,6 @@ export default function VncView({ visible }: { visible: boolean }) {
               </button>
             </>
           )}
-          <button className="icon-btn" title={t('common.close')} onClick={() => setActive(false)}>
-            <span className="codicon codicon-close" />
-          </button>
         </span>
       </header>
       <div className="vnc-screen-wrap">

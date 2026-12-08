@@ -7,12 +7,14 @@ import { useVncView } from '../layout/vncViewStore';
 import { leaveWorkspaces } from '../layout/workspacesStore';
 import { useMetricsConfig } from '../metrics';
 import AttentionBell from './AttentionBell';
+import ClaudeUsageBar from './ClaudeUsageBar';
+import MoriMark from './MoriMark';
 import Sidebar from './Sidebar';
 import ThemeToggle from './ThemeToggle';
 
 /**
  * 左ペイン (レール): タイトル行 (ロゴ = デッキへ戻る / モニター / VNC / ベル / 言語 / テーマ) +
- * 検索・コマンドバー (Ctrl+K パレット) + リポジトリーナビ (Sidebar)。
+ * 検索・コマンドバー (Ctrl+K パレット) + リポジトリーナビ (Sidebar) + Claude の使用量 (下端に固定)。
  * 旧 topbar の要素はここに集約。
  */
 export default function Rail({ onOpenPalette }: { onOpenPalette: () => void }) {
@@ -30,7 +32,7 @@ export default function Rail({ onOpenPalette }: { onOpenPalette: () => void }) {
     <aside className="rail">
       <div className="rail-title">
         <button className="rail-logo" title={t('rail.backToDeck')} onClick={leaveWorkspaces}>
-          <span className="rail-logo-mark">◆</span> Mori
+          <MoriMark className="rail-logo-mark" /> Mori
         </button>
         <span className="rail-title-actions">
           <button
@@ -86,6 +88,7 @@ export default function Rail({ onOpenPalette }: { onOpenPalette: () => void }) {
         <kbd className="rail-search-kbd">Ctrl+K</kbd>
       </button>
       <Sidebar />
+      <ClaudeUsageBar />
     </aside>
   );
 }

@@ -116,6 +116,67 @@ textarea:focus {
   flex-direction: column;
 }
 
+/* ---- タイトルバー統合 (html.wco: client/src/windowControls.ts) -------------------
+   OS のタイトルバーが無く、右上にウィンドウボタン (最小化・最大化・閉じる) が重なる窓。
+   最上段の帯をドラッグ領域にし、操作できる要素だけを差し引く。Electron はドラッグ領域を
+   DOM 順に「drag は足す / no-drag は引く」で合成するので、.wco-drag は .app の先頭に置く。
+   ドラッグ領域の上ではクリックがページに届かない — 帯に重なる操作要素は必ず no-drag の対象にする */
+.wco-drag {
+  display: none;
+}
+html.wco {
+  --wco-height: env(titlebar-area-height, 0px);
+  /* 右端のウィンドウボタンの幅 */
+  --wco-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+}
+html.wco .wco-drag {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--wco-height);
+  pointer-events: none;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+/* スクロールの中は差し引かない: Electron はスクロールで隠れた要素も、隠れた位置のまま帯から
+   差し引く。overflow: hidden / clip や contain: paint でも切れず、スクロールの枠や外箱に no-drag を
+   付けても、隠れた中身のぶんまで広がる (実測)。上へ送った一覧の行や左へ送ったタブが見えない所で
+   帯に穴を開け、左ペインのタイトルの横まで掴めなくなっていた */
+html.wco
+  :is(button, a, input, select, textarea, kbd, [role='tab'], [draggable='true'], .main-error):not(
+    :is(.sidebar, .ws-tabs, .ws-stack, .monitor-body, .timeline-deck) *
+  ) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+/* 帯の中にあるタブの列は、スクロールの外の重ね板 (::after) で見えている枠だけを差し引く。
+   重ね板はクリックを素通しする */
+html.wco .ws-tabs-wrap {
+  position: relative;
+}
+html.wco .ws-tabs-wrap::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+/* 右側の操作の左に、タブがいくつ並んでも掴める場所を残す (タブははみ出したら横スクロール) */
+html.wco .ws-header-actions {
+  padding-left: 120px;
+}
+/* 各画面の最上段のヘッダーは、右端をウィンドウボタンに譲る */
+html.wco :is(.ws-header, .monitor-header, .vnc-view-header) {
+  padding-right: calc(var(--wco-right) + 8px);
+}
+/* デッキは見出しの帯を持たず内容が最上部から始まるので、ボタンの高さぶん下げる */
+html.wco .deck {
+  padding-top: max(28px, calc(var(--wco-height) + 8px));
+}
+
 /* グローバルエラー: 旧 topbar から移設。メイン領域上部に浮かぶバナー */
 .main-error {
   position: absolute;
@@ -176,7 +237,8 @@ textarea:focus {
 }
 .rail-logo-mark {
   color: var(--primary);
-  font-size: 13px;
+  width: 13px;
+  height: 15px;
 }
 .rail-title-actions {
   display: flex;
@@ -973,10 +1035,7 @@ textarea:focus {
   border-radius: 6px;
   flex-shrink: 0;
 }
-/* 右側の操作。ボタンの高さを揃えて固定する: 「エディターで開く」はフォーカスのある
-   タイルがあるときだけ出て、アイコンが SVG (成り行きだと 24px) なので、揃えないと
-   タイルのあるワークスペースと空のワークスペースを切り替えるたびにヘッダーの高さが
-   変わり、下のタイルごと上下に動く (実測 45px ↔ 37px) */
+/* 右側の操作。ボタンの高さは固定する (ヘッダーの高さ = タイトルバーの帯の高さの前提) */
 .ws-header-actions {
   display: flex;
   align-items: center;
@@ -988,10 +1047,6 @@ textarea:focus {
   align-items: center;
   justify-content: center;
   height: 27px;
-}
-.ws-header-actions .icon-btn svg {
-  width: 16px;
-  height: 16px;
 }
 /* ワークスペースを重ねて置く。裏に回ったものは外さずに隠すだけ (中身を生かしておく) */
 .ws-stack {
@@ -3181,50 +3236,61 @@ button.statusbar-item:hover:not(:disabled) {
   color: var(--primary);
   border-color: var(--primary-dim);
 }
-/* ---- Claude 使用量バー (ターミナルタイルのヘッダー) ---- */
+/* ---- Claude 使用量 (左ペインの下端。リポジトリー一覧のスクロールに関係なく固定) ---- */
 
-.usage-bar {
+.rail-usage {
+  flex: none;
   display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 26px;
-  padding: 0 6px;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  /* 左端はリポジトリー見出し (.sidebar-head) の 20px に揃える */
+  padding: 10px 12px 12px 20px;
   border: none;
-  border-radius: 6px;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
   background: transparent;
-  /* 文字はすべてテーマの前景色で揃える (ダークテーマでは白)。ヘッダーの中で
-     色を持つのはゲージだけにして、注意/警告のときだけ色が現れるようにする */
+  /* 文字はすべてテーマの前景色で揃える。色を持つのはゲージだけにして、
+     注意/警告のときだけ色が現れるようにする */
   color: var(--fg);
+  font: inherit;
   font-size: 11px;
   line-height: 1;
+  text-align: left;
   cursor: pointer;
-  overflow: hidden;
-  white-space: nowrap;
 }
-.usage-bar:hover {
+.rail-usage:hover {
   background: var(--bg-hover);
 }
-.usage-bar.is-loading {
+.rail-usage.is-loading {
   cursor: default;
-  opacity: 0.7;
+  color: var(--fg-dim);
 }
-.usage-slot {
-  display: inline-flex;
+/* 列: 枠の名前 / ゲージ (残り幅) / % / リセットまで。列幅を固定して、桁が変わっても
+   ゲージの長さが行ごとにずれないようにする */
+.usage-row {
+  display: grid;
+  grid-template-columns: 3.4em 1fr 2.8em 3.6em;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  white-space: nowrap;
 }
-.usage-slot-pct {
+.usage-row-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.usage-row-pct,
+.usage-row-reset {
   font-variant-numeric: tabular-nums;
-  /* 桁が増えても右隣のスロットがずれないよう "100%" 分の幅を確保する */
-  min-width: 2.6em;
   text-align: right;
 }
+.usage-row-reset {
+  color: var(--fg-dim);
+}
 /* 使用率のゲージ。通常時の塗りは中立色 (--fg-dim) にしてあるので、
-   ヘッダーの中で色が付くのは注意 (黄) / 警告 (赤) のときだけになる */
+   色が付くのは注意 (黄) / 警告 (赤) のときだけになる */
 .usage-gauge {
   position: relative;
-  flex: none;
-  width: 34px;
   height: 6px;
   border-radius: 3px;
   /* トラックは前景色の混色で作る。--bg-active だとタイルの地色との差が小さく、
@@ -3244,16 +3310,16 @@ button.statusbar-item:hover:not(:disabled) {
     width 0.3s ease,
     background-color 0.3s ease;
 }
-.usage-slot.is-warn .usage-gauge-fill {
+.usage-row.is-warn .usage-gauge-fill {
   background: var(--yellow);
 }
-.usage-slot.is-warn .usage-slot-pct {
+.usage-row.is-warn .usage-row-pct {
   color: var(--yellow);
 }
-.usage-slot.is-danger .usage-gauge-fill {
+.usage-row.is-danger .usage-gauge-fill {
   background: var(--red);
 }
-.usage-slot.is-danger .usage-slot-pct {
+.usage-row.is-danger .usage-row-pct {
   color: var(--red);
   font-weight: 600;
 }
@@ -4811,8 +4877,15 @@ button.statusbar-item:hover:not(:disabled) {
   justify-content: space-between;
 }
 .m-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-weight: 600;
   color: var(--primary);
+}
+.m-title-mark {
+  width: 1em;
+  height: 1.15em;
 }
 .m-back {
   display: inline-flex;

@@ -79,6 +79,36 @@ test('パレットで押した Enter が、ターミナルの打ちかけのコ�
   await expect.poll(() => shellFile('bravo', 'o-leak.txt'), { timeout: 15_000 }).toBe('ran');
 });
 
+test('ターミナルの右クリックで、選択が無ければ貼り付け、あればコピーする', async ({ page }) => {
+  const tile = await openWorktree(page, 'kilo');
+  await showView(tile, 'term');
+  await newShell(termPanel(tile));
+  const terminal = tile.locator('.xterm').first();
+  await shellReady(page, 'kilo', terminal);
+  // OS のクリップボードには触らない: ページの中だけの偽物に差し替える
+  await page.evaluate(() => {
+    const fake = { buf: '', readText: async () => fake.buf, writeText: async (text: string) => void (fake.buf = text) };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: fake });
+  });
+  const clip = () => page.evaluate(() => (navigator.clipboard as unknown as { buf: string }).buf);
+
+  // 選択が無い → クリップボードの中身がシェルへ入る
+  await page.evaluate(() => ((navigator.clipboard as unknown as { buf: string }).buf = '"pasted">o-paste.txt'));
+  await terminal.click({ button: 'right' });
+  await page.keyboard.press('Enter');
+  await expect.poll(() => shellFile('kilo', 'o-paste.txt'), { timeout: 15_000 }).toBe('pasted');
+
+  // 画面をなぞって選択 → 右クリックで、選択した文字がクリップボードへ入る
+  const box = (await terminal.locator('.xterm-screen').boundingBox())!;
+  await page.mouse.move(box.x + 2, box.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 2, box.y + box.height - 2, { steps: 8 });
+  await page.mouse.up();
+  await terminal.click({ button: 'right' });
+  await expect.poll(clip).toContain('o-paste.txt');
+  expect(await clip()).not.toBe('"pasted">o-paste.txt');
+});
+
 test('ワークスペースを閉じても、開き直せばファイルタブと未保存の編集が戻る', async ({ page }) => {
   const tile = await openWorktree(page, 'charlie');
   const lines = await openFile(tile, 'a.txt');

@@ -3,6 +3,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { ClipboardAddon } from '@xterm/addon-clipboard';
 import { WebglAddon } from '@xterm/addon-webgl';
+import { copyText } from '../clipboard';
 import { t } from '../i18n';
 import { createLatestThrottle } from '../lib/latestThrottle';
 import { openLiveSocket, type LinkPhase } from '../lib/liveSocket';
@@ -402,12 +403,32 @@ export default function XTermView({
       link.send({ type: 'input', data });
     });
 
+    // 右クリックは Windows Terminal と同じく、選択があればコピー、無ければ貼り付け。xterm は
+    // ブラウザーの右クリックメニューに任せているが、Electron にはそのメニューが無い。
+    // アプリがマウスを使うとき (Claude CLI 等) も貼り付ける — Ctrl+Shift+V と同じ扱い。
+    // クリップボードの API が無いとき (LAN の http) はブラウザーのメニューに任せる
+    const onContextMenu = (e: MouseEvent) => {
+      if (!navigator.clipboard?.readText) return;
+      e.preventDefault();
+      if (term.hasSelection()) {
+        void copyText(term.getSelection());
+        term.clearSelection();
+      } else {
+        navigator.clipboard.readText().then(
+          (text) => text && term.paste(text),
+          () => {}, // 許可されなかった (ブラウザー) — 何もしない
+        );
+      }
+    };
+    container.addEventListener('contextmenu', onContextMenu);
+
     const observer = new ResizeObserver(() => {
       if (container.offsetWidth > 0 && container.offsetHeight > 0) sendResize();
     });
     observer.observe(container);
 
     return () => {
+      container.removeEventListener('contextmenu', onContextMenu);
       observer.disconnect();
       if (refitRaf) cancelAnimationFrame(refitRaf);
       resizeThrottle.cancel();

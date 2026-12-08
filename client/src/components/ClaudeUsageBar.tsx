@@ -1,14 +1,13 @@
-// Claude のプラン使用量のコンパクト表示。ターミナルタイルのヘッダー
-// (tileBarSlots のメインゾーン) へ TermPanel がポータルする。
+// Claude のプラン使用量。左ペイン (Rail) のいちばん下に、リポジトリー一覧のスクロールに
+// 関係なく常に出す。
 //
 // 表示するのは server/usage.ts が SDK の型定義から拾った枠だけ:
-// 5 時間枠 / 週枠 / モデル別週枠 (Fable 等)。データはアカウント全体で共通なので
-// 取得は usageStore の参照カウント付き共有ポーリング (タイルが何枚でも HTTP 1 本)。
+// 5 時間枠 / 週枠 / モデル別週枠 (Fable 等) を 1 行ずつ。データはアカウント全体で共通なので
+// 取得は usageStore の参照カウント付き共有ポーリング。
 //
-// 見た目の方針: 文字は常にテーマの前景色 (--fg) で、ヘッダーの中で色を持つのは
-// ゲージだけ。通常時のゲージは中立色にしてあるので、注意 (黄) / 警告 (赤) が
-// 出たときだけヘッダーに色が現れる = 目に留まる。リセットまでの残り時間は
-// 常時表示すると桁が動いてうるさいので、ツールチップ側にだけ残す。
+// 見た目の方針: 文字は常にテーマの前景色 (--fg) で、色を持つのはゲージだけ。通常時の
+// ゲージは中立色にしてあるので、注意 (黄) / 警告 (赤) が出たときだけ色が現れる = 目に留まる。
+// リセットまでの残り時間は列幅を固定して常に出す (ポーリングごとの再描画で分単位に追従する)。
 
 import { useT } from '../i18n';
 import { useUsage, useUsageStore } from '../layout/usageStore';
@@ -32,17 +31,20 @@ export function formatRemaining(resetsAt: string | null, now: number): string | 
 }
 
 function level(pct: number): string {
-  if (pct >= DANGER_PCT) return 'is-danger';
-  if (pct >= WARN_PCT) return 'is-warn';
+  if (pct >= DANGER_PCT) return ' is-danger';
+  if (pct >= WARN_PCT) return ' is-warn';
   return '';
 }
 
-function Slot({ label, window: w }: { label: string; window: UsageWindow | null }) {
-  if (!w || w.utilization === null) return null;
-  const pct = Math.round(w.utilization);
+function Row({ label, window: w, now }: { label: string; window: UsageWindow; now: number }) {
+  const t = useT();
+  const pct = Math.round(w.utilization ?? 0);
+  const remaining = formatRemaining(w.resetsAt, now);
   return (
-    <span className={`usage-slot ${level(pct)}`}>
-      <span className="usage-slot-label">{label}</span>
+    <span className={`usage-row${level(pct)}`}>
+      <span className="usage-row-label" title={label}>
+        {label}
+      </span>
       {/* ゲージは % の視覚的な言い換えなので、読み上げからは外す。
           0% は空のまま、1% 以上は最低 2px 出して「わずかに使っている」と
           「まったく使っていない」を見分けられるようにする */}
@@ -52,7 +54,10 @@ function Slot({ label, window: w }: { label: string; window: UsageWindow | null 
           style={{ width: pct <= 0 ? 0 : `max(2px, ${Math.min(100, pct)}%)` }}
         />
       </span>
-      <span className="usage-slot-pct">{pct}%</span>
+      <span className="usage-row-pct">{pct}%</span>
+      <span className="usage-row-reset" title={remaining ? t('usage.resetsIn', { remaining }) : undefined}>
+        {remaining ?? ''}
+      </span>
     </span>
   );
 }
@@ -64,51 +69,28 @@ export default function ClaudeUsageBar() {
   const now = Date.now();
 
   if (loading && usage === null) {
-    return <span className="usage-bar is-loading">{t('usage.loading')}</span>;
+    return <div className="rail-usage is-loading">{t('usage.loading')}</div>;
   }
   // 取得不可 (API キー運用 / Bedrock / Vertex / SDK 未対応) は何も出さない
   if (!usage || !usage.available) return null;
 
-  const slots = [
+  const rows = [
     { key: 'five', label: t('usage.fiveHour'), window: usage.fiveHour },
     { key: 'week', label: t('usage.weekly'), window: usage.sevenDay },
-    ...usage.modelScoped.map((m) => ({
-      key: `model:${m.displayName}`,
-      label: m.displayName,
-      window: m as UsageWindow,
-    })),
-  ].filter((s) => s.window && s.window.utilization !== null);
+    ...usage.modelScoped.map((m) => ({ key: `model:${m.displayName}`, label: m.displayName, window: m as UsageWindow })),
+  ].filter((r): r is { key: string; label: string; window: UsageWindow } => !!r.window && r.window.utilization !== null);
 
-  if (slots.length === 0) return null;
+  if (rows.length === 0) return null;
 
-  // 残り時間はここだけに出す (常時表示すると分単位で桁が動いてヘッダーが騒がしい)
   const tooltip = [
-    ...slots.map((s) => {
-      const remaining = formatRemaining(s.window!.resetsAt, now);
-      return remaining
-        ? t('usage.tooltipLineReset', {
-            label: s.label,
-            pct: String(Math.round(s.window!.utilization!)),
-            remaining,
-          })
-        : t('usage.tooltipLine', {
-            label: s.label,
-            pct: String(Math.round(s.window!.utilization!)),
-          });
-    }),
     t('usage.tooltipUpdated', { time: new Date(usage.fetchedAt).toLocaleTimeString() }),
     t('usage.refreshHint'),
   ].join('\n');
 
   return (
-    <button
-      className="usage-bar"
-      title={tooltip}
-      onClick={() => void refresh()}
-      aria-label={t('usage.refresh')}
-    >
-      {slots.map((s) => (
-        <Slot key={s.key} label={s.label} window={s.window} />
+    <button className="rail-usage" title={tooltip} onClick={() => void refresh()} aria-label={t('usage.refresh')}>
+      {rows.map((r) => (
+        <Row key={r.key} label={r.label} window={r.window} now={now} />
       ))}
     </button>
   );

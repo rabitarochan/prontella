@@ -158,6 +158,9 @@ export default function App() {
 
   return (
     <div className="app">
+      {/* タイトルバー統合 (html.wco) のときだけ表示される、最上段のドラッグ領域。
+          ボタン等の no-drag が後から差し引けるよう、DOM の先頭に置く */}
+      <div className="wco-drag" aria-hidden />
       <Rail onOpenPalette={() => setPaletteOpen(true)} />
       <main className="app-main">
         {error && (

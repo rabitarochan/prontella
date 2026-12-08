@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { WebSocket } from 'ws';
-import { terminalEnv } from '../childEnv.js';
+import { selfNodeEnv, terminalEnv } from '../childEnv.js';
 import { safeResolve } from '../files.js';
 import { metrics } from '../metrics/index.js';
 import { fsExists, fsListDir } from '../lsp/registry.js';
@@ -220,7 +220,7 @@ export function attachDebug(ws: WebSocket, root: string, deps: DebugDeps): void 
       const a = await (deps.start ?? startAdapter)({
         launch,
         cwd: rootAbs,
-        env,
+        env: selfNodeEnv(env, launch.command),
         onExit: () => {
           // 起動前 (listen 前) の終了は startAdapter の reject → failed で伝える。ready 後の終了だけがここ
           if (closed || !adapter) return;

@@ -6,7 +6,6 @@ import { findWorktree, resolveAndSelect, useAgentEvents } from '../agentEvents';
 import { api } from '../api';
 import { resolveAgentStatus } from '../agentStatus';
 import { formatElapsed, useLang, useT } from '../i18n';
-import { exitTimeline } from '../layout/mainMode';
 import { useSubmitKey, type SubmitKeyMode } from '../layout/submitKeyStore';
 import { normPath } from '../sessionLocate';
 import { useDeck } from '../store';
@@ -456,9 +455,6 @@ export default function TimelineView() {
           )}
           <button className={`icon-btn ${activeOnly ? 'active' : ''}`} aria-pressed={activeOnly} title={t('timeline.activeOnly')} onClick={() => setActiveOnly(!activeOnly)}>
             <span className="codicon codicon-filter" />
-          </button>
-          <button className="icon-btn" title={t('timeline.close')} onClick={exitTimeline}>
-            <span className="codicon codicon-close" />
           </button>
         </span>
       </div>

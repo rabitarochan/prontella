@@ -40,6 +40,24 @@ export function childEnv(extra: Record<string, string> = {}): Record<string, str
   return { ...inheritedEnv(), ...extra } as Record<string, string>;
 }
 
+/**
+ * mori 自身の node (`process.execPath`) で `.js` を起動する子 (typescript-language-server・js-debug)
+ * に渡す env の仕上げ。Electron 版ではサーバーが utilityProcess で動き、execPath が `electron.exe` を
+ * 指す。そのまま起動すると子は Node ではなく Electron アプリとして立ち上がり、stdin に応答しない
+ * (2026-11-20 実測。docs/adr/0001)。そのときだけ `ELECTRON_RUN_AS_NODE=1` を足す。
+ * ネイティブの子 (tsgo・Roslyn・netcoredbg) には付けない — 変数は子の子にも継承されるので、
+ * それらが起動する Electron 製ツール (VS Code の `code` 等) まで Node モードにしてしまう。
+ */
+export function selfNodeEnv(
+  env: Record<string, string>,
+  command: string,
+  execPath: string = process.execPath,
+  electron: string | undefined = process.versions.electron,
+): Record<string, string> {
+  if (!electron || command !== execPath) return env;
+  return { ...env, ELECTRON_RUN_AS_NODE: '1' };
+}
+
 // ---- Windows: レジストリーから「新規端末の環境」を再構成 ----------------------
 
 /**

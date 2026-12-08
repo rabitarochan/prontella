@@ -5,6 +5,7 @@ import { useT } from './i18n';
 import { recordSessionKinds } from './layout/sessionKinds';
 import type { AgentResumableSession, TerminalSession } from './types';
 import ChatView from './components/ChatView';
+import MoriMark from './components/MoriMark';
 import StatusBadge from './components/StatusBadge';
 
 /**
@@ -88,7 +89,9 @@ export default function MobileApp() {
   return (
     <div className="m-app">
       <header className="m-header m-header-home">
-        <span className="m-title">◆ {t('mobile.title')}</span>
+        <span className="m-title">
+          <MoriMark className="m-title-mark" /> {t('mobile.title')}
+        </span>
         <button
           className="m-refresh"
           disabled={busy}

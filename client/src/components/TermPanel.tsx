@@ -3,7 +3,6 @@ import type { SessionGroupNode } from '../layout/sessionGroups';
 import type { SessionGroupsState } from '../layout/sessionGroupsState';
 import type { TabDrag } from '../layout/tabDnd';
 import type { TerminalSession } from '../types';
-import ClaudeUsageBar from './ClaudeUsageBar';
 import StatusBadge from './StatusBadge';
 import SessionTabsPanel from './tabs/SessionTabsPanel';
 import TermActivityFooter from './TermActivityFooter';
@@ -96,9 +95,6 @@ export default function TermPanel({
       contentKeyOf={contentKeyOf}
       acceptsForeign={acceptsForeign}
       onForeignDrop={onForeignDrop}
-      // ヘッダー (タイルバー) にはセッションタブではなく Claude の使用量を出す。
-      // タブはグループごとに 1 段下がったため、バーの主ゾーンが空いている。
-      barContent={<ClaudeUsageBar />}
       closeConfirm={{
         title: t('term.closeTerminalTitle'),
         message: t('term.closeTerminalMessage'),

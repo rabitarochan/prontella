@@ -90,6 +90,15 @@ There are two ways to start Claude Code, and **both keep using your subscription
 
 ## Usage
 
+### Desktop app (Windows)
+
+Download `Mori-Setup-<version>.exe` from [Releases](https://github.com/rabitarochan/prontella/releases) and run it.
+
+- The installer is not code-signed yet, so SmartScreen warns on the first install: choose "More info" → "Run anyway".
+- Closing the window keeps Mori running in the tray; quit from the tray menu.
+- New versions download in the background and are applied from the tray menu (「再起動して … に更新」) or when you quit.
+  Applying an update restarts the server, so terminal sessions end.
+
 ### Run with npx (published build)
 
 ```sh
@@ -124,6 +133,15 @@ npm start            # = node bin/mori.js
 npm login
 npm publish          # prepublishOnly builds for you
 ```
+
+### Releasing the desktop app
+
+1. Bump `version` in `package.json` and commit it on `main`.
+2. Push a matching tag: `git tag v<version>` then `git push origin v<version>`.
+3. The `release` workflow builds the Windows installer and uploads it, with `latest.yml`, to a **draft** release.
+4. Check the draft, write the notes, and publish it. Installed apps see the update only once it is published.
+
+To build the installer locally without publishing: `npm run desktop:dist` (output in `release/`).
 
 Register a repository path with the "+" in the sidebar and cards appear on the deck.
 Open a worktree and hit "✦ Start Claude" to launch Claude Code with that directory as the working directory.

@@ -34,6 +34,7 @@ import { HOOK_EVENTS } from './hooks.js';
 import { attachVncBridge, getVncTarget, probeVncTarget } from './vnc.js';
 import { launchEditor, resolveEditor } from './editorLaunch.js';
 import { keepAlive } from './wsKeepAlive.js';
+import { parseAllowedHosts, rejectReason } from './originGuard.js';
 import { LspHost } from './lsp/host.js';
 import { attachLsp } from './lsp/session.js';
 import { DEFAULT_CONFIG as LSP_DEFAULT_CONFIG, MODES_BY_SERVER, checkLspConfig, fsListDir, isServerId, launchEnv, type LspConfig } from './lsp/registry.js';
@@ -46,6 +47,27 @@ const PORT = Number(process.env.PORT) || 3711;
 // MORI_HOST=0.0.0.0 等を明示的に指定する (起動時に警告を出す)。
 const HOST = process.env.MORI_HOST || '127.0.0.1';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// 別のサイトからの接続を断る (originGuard.ts)。名前で開くホストは config.json の "allowedHosts" に書く。
+// 起動時に 1 回だけ読む ("port" と同じく、変えたら再起動)
+const ALLOWED_HOSTS = (() => {
+  try {
+    return parseAllowedHosts(config.loadConfig().allowedHosts);
+  } catch {
+    return [];
+  }
+})();
+const warnedRejects = new Set<string>();
+
+function allowedRequest(req: http.IncomingMessage): boolean {
+  const reason = rejectReason(req.headers.host, req.headers.origin, ALLOWED_HOSTS);
+  if (reason === null) return true;
+  if (!warnedRejects.has(reason) && warnedRejects.size < 50) {
+    warnedRejects.add(reason);
+    console.warn(`[mori] 別のサイトからの接続を断りました (${reason})。自分で使う名前なら ~/.mori/config.json の "allowedHosts" に足して再起動してください。`);
+  }
+  return false;
+}
 
 // 単発の未捕捉例外でサーバープロセス全体が落ちるのを防ぐ。ローカル開発ツールとして、
 // ログだけ出してプロセスは生かし続け、個別リクエストが 500 を返すだけに留める。
@@ -60,6 +82,10 @@ const app = express();
 // HTTP 計測は body-parser より前 (後ろだと 413 等の body-parser エラーを観測できない)。
 // tier が off のときは next() を呼ぶだけ。
 app.use(httpMetricsMiddleware(metrics));
+app.use((req, res, next) => {
+  if (allowedRequest(req)) return next();
+  res.status(403).json({ error: '別のサイトからの接続は受け付けません' });
+});
 app.use(express.json({ limit: '10mb' }));
 // ---- /api/repos の repo 単位キャッシュ ---------------------------------------
 //
@@ -2220,6 +2246,11 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ noServer: true });
 
 server.on('upgrade', (req, socket, head) => {
+  // WebSocket は CORS の対象外なので、ここで断らないと別のサイトからターミナルへ入力できる
+  if (!allowedRequest(req)) {
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    return;
+  }
   const url = new URL(req.url ?? '', 'http://localhost');
   if (url.pathname === '/ws/term') {
     wss.handleUpgrade(req, socket, head, (ws) => {

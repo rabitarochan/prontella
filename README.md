@@ -112,6 +112,10 @@ npx mori-ade --port 4000 --no-open
 - The server listens on `127.0.0.1:3711`. To use another port every time, set `"port": 4000` in
   `~/.mori/config.json` (`--port` and the `PORT` environment variable take precedence). The desktop app
   reads the same setting. If the port is taken, mori stops with a message instead of starting.
+- mori has no login, so it refuses requests that a web page on another site makes from your browser (it checks the
+  `Origin` and `Host` headers). Opening mori by IP address works as before. If you open it by a host name other than
+  `localhost` (for example a Tailscale name), add that name to `"allowedHosts": ["mypc.example.ts.net"]` in
+  `~/.mori/config.json` and restart.
 
 ### From the repository
 

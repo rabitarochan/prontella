@@ -1891,6 +1891,33 @@ app.post('/api/terminals/:id/kill', asyncHandler(async (req, res) => {
   res.json({ ok: ptyManager.kill(pathParam(req, 'id')) || agentManager.kill(pathParam(req, 'id')) });
 }));
 
+// CLI (`mori send`): 待機中の Claude と素のシェルに 1 行送る。実行中・確認待ちなら 409
+app.post('/api/terminals/:id/send', (req, res) => {
+  const id = pathParam(req, 'id');
+  const text = typeof req.body?.text === 'string' ? req.body.text : '';
+  if (!text) {
+    res.status(400).json({ error: '送る文字列が空です' });
+    return;
+  }
+  const session = ptyManager.info(id) ?? agentManager.list().find((s) => s.id === id);
+  if (!session) {
+    res.status(404).json({ error: 'セッションが見つかりません' });
+    return;
+  }
+  if (!(session.kind === 'pty' ? ptyManager.send(id, text) : agentManager.promptById(id, text))) {
+    res.status(409).json({ error: `セッションが ${session.status} のため送れません` });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+// CLI (`mori read`): 画面の末尾 lines 行 (既定は見えている画面) をプレーンテキストで返す
+app.get('/api/terminals/:id/screen', (req, res) => {
+  const lines = Number(req.query.lines);
+  const found = ptyManager.screenText(pathParam(req, 'id'), Number.isInteger(lines) && lines > 0 ? lines : undefined, (text) => res.json({ text }));
+  if (!found) res.status(404).json({ error: 'ターミナルが見つかりません' });
+});
+
 // chat (Agent SDK) セッションの作成 / 再開。一覧・kill は /api/terminals に相乗りする
 app.post('/api/agents', asyncHandler(async (req, res) => {
   const resume = typeof req.body.resume === 'string' && req.body.resume ? req.body.resume : undefined;

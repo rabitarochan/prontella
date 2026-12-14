@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Launcher for `npx mori-ade` (command: `mori`) — starts the server and opens a browser.
+// `mori ls` などのサブコマンドは、動いている Mori を操作する CLI (bin/cli.js) へ振り分ける。
 import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { COMMANDS, USAGE, runCli } from './cli.js';
 
 const args = process.argv.slice(2);
 
@@ -19,8 +21,24 @@ if (args.includes('--help') || args.includes('-h')) {
   -h, --help   このヘルプを表示
 
 サーバーは 127.0.0.1 のみで待ち受けます。ブラウザを閉じても
-ターミナルセッションはサーバーが生きている限り維持されます。`);
+ターミナルセッションはサーバーが生きている限り維持されます。
+
+${USAGE}`);
   process.exit(0);
+}
+
+if (COMMANDS.includes(args[0])) {
+  let code;
+  try {
+    code = await runCli(args);
+  } catch (err) {
+    console.error(`[mori] ${err instanceof Error ? err.message : String(err)}`);
+    code = 1;
+  }
+  // Windows のコンソールへの書き込みは非同期なので、出し切ってから終わる (process.exit は書きかけを捨てる)
+  await new Promise((resolve) => process.stdout.write('', resolve));
+  await new Promise((resolve) => process.stderr.write('', resolve));
+  process.exit(code);
 }
 
 function argValue(name) {

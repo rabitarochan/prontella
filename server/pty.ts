@@ -26,6 +26,22 @@ import type { ReportOrigin } from './timeline/store.js';
 
 export type AgentStatus = 'busy' | 'waiting' | 'idle' | 'shell';
 
+// ターミナルから `mori ls` 等を呼べるよう、bin/shim (mori.cmd) を PATH の先頭に足す (source と dist の両方の配置で探す)。
+// shim が呼ぶのは MORI_NODE = このサーバーを動かしている node、デスクトップ版なら Mori.exe
+// shortcut: Windows だけ。macOS/Linux は npm の `mori` を使う。デスクトップ版を出すときに sh の shim を足す
+const CLI_SHIM_DIR =
+  process.platform === 'win32'
+    ? [path.resolve(import.meta.dirname, '../bin/shim'), path.resolve(import.meta.dirname, '../../bin/shim')].find((dir) =>
+        fs.existsSync(path.join(dir, 'mori.cmd')),
+      )
+    : undefined;
+
+function withCliShim(env: Record<string, string>): Record<string, string> {
+  if (!CLI_SHIM_DIR) return env;
+  const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'Path';
+  return { ...env, [key]: `${CLI_SHIM_DIR};${env[key] ?? ''}`, MORI_NODE: process.execPath };
+}
+
 // attach 時に再生するスクロールバックの行数 (サーバー側 headless xterm の保持量)。
 // クライアント (XTermView) は 5000 行だが、再接続で戻す履歴は 1000 行に絞る:
 // シリアライズ量 (= attach の待ち時間) と resize 時の再折り返しコストは保持行数に
@@ -345,10 +361,12 @@ export class PtyManager {
       // deck の起動元シェルの汚染 (NODE_ENV/PORT/NO_COLOR/GIT_EDITOR ...) を持ち込まない。
       // MORI_* は deck-hook.mjs がイベントの届け先とセッションを
       // 特定するための変数。claude 経由でフックの子プロセスまで届く。
-      env: terminalEnv({
-        MORI_PORT: String(this.port),
-        MORI_TERM: id,
-      }),
+      env: withCliShim(
+        terminalEnv({
+          MORI_PORT: String(this.port),
+          MORI_TERM: id,
+        }),
+      ),
     };
     let proc: pty.IPty;
     try {
@@ -686,6 +704,22 @@ export class PtyManager {
     const session = this.sessions.get(id);
     if (!session || session.exited || !(session.status === 'idle' || (whileBusy && session.status === 'busy' && session.claudeDetected))) return false;
     session.proc.write(promptBytes(text, session.modes.get(2004) === true));
+    return true;
+  }
+
+  /** CLI (`mori send`): 待機中の Claude と素のシェルに 1 行打って Enter。実行中・確認待ちの Claude には打たない。 */
+  send(id: string, text: string): boolean {
+    const session = this.sessions.get(id);
+    if (!session || session.exited || !(session.status === 'idle' || session.status === 'shell')) return false;
+    session.proc.write(promptBytes(text, session.modes.get(2004) === true));
+    return true;
+  }
+
+  /** CLI (`mori read`): 画面の末尾 lines 行 (既定は画面の高さ) のテキスト。未知の id は false。 */
+  screenText(id: string, lines: number | undefined, cb: (text: string) => void): boolean {
+    const session = this.sessions.get(id);
+    if (!session || session.exited) return false;
+    session.mirror.text(lines ?? session.rows, cb);
     return true;
   }
 

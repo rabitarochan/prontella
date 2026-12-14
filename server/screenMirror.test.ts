@@ -8,6 +8,17 @@ function snapshot(m: ScreenMirror): Promise<string> {
 }
 
 describe('ScreenMirror', () => {
+  it('text: 最後の空でない行から n 行を色なしで返し、折り返しは 1 行に戻す', async () => {
+    const m = new ScreenMirror(10, 8, 100);
+    m.write(`one\r\n${ESC}[31mtwo${ESC}[0m\r\n${'x'.repeat(15)}\r\n`);
+    const text = (n: number) => new Promise<string>((resolve) => m.text(n, resolve));
+    // 8 行の画面: one / two / x×10 / x×5 (折り返し) / 空 ×4 — 下の空行は数えない
+    expect(await text(3)).toBe(`two\n${'x'.repeat(15)}`);
+    expect(await text(100)).toBe(`one\ntwo\n${'x'.repeat(15)}`);
+    m.dispose();
+    expect(await text(5)).toBe('');
+  });
+
   it('serializes written text after the write queue drains', async () => {
     const m = new ScreenMirror(40, 10, 100);
     m.write('hello\r\nworld\r\n');

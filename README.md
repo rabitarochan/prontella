@@ -117,6 +117,26 @@ npx mori-ade --port 4000 --no-open
   `localhost` (for example a Tailscale name), add that name to `"allowedHosts": ["mypc.example.ts.net"]` in
   `~/.mori/config.json` and restart.
 
+### Controlling a running mori from the command line
+
+Inside a mori terminal, `mori` is already on `PATH` on Windows, in the desktop app too, and it knows which mori to
+talk to. Elsewhere, run `mori` from the npm package (`--port` if it is not 3711).
+
+```sh
+mori ls                          # sessions; * marks the terminal you are in
+id=$(mori run ../feature-x claude)   # open a terminal in that folder, start Claude, wait until it is ready
+mori send $id "run the tests and fix what fails"
+mori wait $id --timeout 600      # until it stops working and its output is quiet for 2 s; prints the status
+mori read $id --lines 40         # the screen as plain text
+mori kill $id
+```
+
+`send` types into an idle Claude or a plain shell only (a busy or waiting Claude gets an error); without text it
+reads stdin. `wait` prints `idle`, `waiting` (a permission prompt is open), `shell`, or `exited`.
+
+A Claude Code that may run `mori run` / `mori send` can have another terminal run any command, and its own permission
+settings never see that command. Do not auto-allow these two.
+
 ### From the repository
 
 ```sh

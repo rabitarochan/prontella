@@ -85,6 +85,28 @@ export class ScreenMirror {
     });
   }
 
+  /**
+   * CLI (`mori read`) 用: ここまでに write した出力を処理し終えた時点の、最後の空でない行までの
+   * lines 行のプレーンテキスト (折り返しは 1 行に戻し、行末の空白は落とす)。dispose 済みなら空文字。
+   * 末尾から数えないのは、画面が埋まるまでは下に空行が並んでいるため (数えると空になる)。
+   */
+  text(lines: number, cb: (text: string) => void): void {
+    if (this.disposed) return cb('');
+    this.term.write('', () => {
+      if (this.disposed) return cb('');
+      const buf = this.term.buffer.active;
+      const row = (i: number) => buf.getLine(i)?.translateToString(true) ?? '';
+      let end = buf.length;
+      while (end > 0 && row(end - 1) === '') end--;
+      const out: string[] = [];
+      for (let i = Math.max(0, end - lines); i < end; i++) {
+        if (buf.getLine(i)?.isWrapped && out.length > 0) out[out.length - 1] += row(i);
+        else out.push(row(i));
+      }
+      cb(out.join('\n'));
+    });
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;

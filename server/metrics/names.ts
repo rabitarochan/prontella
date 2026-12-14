@@ -252,6 +252,8 @@ export const ROUTES = [
   '/api/settings',
   '/api/terminals',
   '/api/terminals/:id/kill',
+  '/api/terminals/:id/screen',
+  '/api/terminals/:id/send',
   '/api/timeline/instruct',
   '/api/timeline/reports',
   '/api/usage',

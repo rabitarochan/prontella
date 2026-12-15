@@ -146,24 +146,48 @@ export function resolveGitRoot(dir: string): string | null {
 }
 
 /**
- * root (worktree のルート) が使う共通 git ディレクトリー — refs / packed-refs / worktrees/ の実体。
- * `.git` がディレクトリーならそれ自身。ファイル (linked worktree・submodule) なら `gitdir:` を辿り、
- * その先に `commondir` があればさらに辿る。git を起動しない。解決できなければ null。
+ * root (worktree のルート) 自身の git ディレクトリー — HEAD・index・MERGE_HEAD・rebase-merge/ の
+ * 置き場所 (`git rev-parse --git-dir` と同じ場所)。`.git` がディレクトリーならそれ自身。
+ * ファイル (linked worktree・submodule) なら `gitdir:` の先。git を起動しない。解決できなければ null。
  */
-export function resolveGitCommonDir(root: string): string | null {
+export function resolveGitDir(root: string): string | null {
   const dotGit = path.join(root, '.git');
   try {
     if (fs.statSync(dotGit).isDirectory()) return dotGit;
     const match = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(dotGit, 'utf8'));
-    if (!match) return null;
-    const gitDir = path.resolve(root, match[1]);
-    try {
-      const common = fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim();
-      if (common) return path.resolve(gitDir, common);
-    } catch {
-      // commondir が無い = gitDir 自身が共通ディレクトリー (submodule など)
-    }
-    return gitDir;
+    return match ? path.resolve(root, match[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * root (worktree のルート) が使う共通 git ディレクトリー — refs / packed-refs / worktrees/ の実体。
+ * resolveGitDir の先に `commondir` があればさらに辿る。git を起動しない。解決できなければ null。
+ */
+export function resolveGitCommonDir(root: string): string | null {
+  const gitDir = resolveGitDir(root);
+  if (gitDir === null) return null;
+  try {
+    const common = fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim();
+    if (common) return path.resolve(gitDir, common);
+  } catch {
+    // commondir が無い = gitDir 自身が共通ディレクトリー (main worktree・submodule など)
+  }
+  return gitDir;
+}
+
+/**
+ * dir が属する worktree の git ディレクトリー。fs で解決し (git を起動しない)、
+ * できなかったときだけ git に聞く。git リポジトリーでなければ null。
+ */
+async function gitDirOf(dir: string): Promise<string | null> {
+  const root = resolveGitRoot(dir);
+  const fromFs = root ? resolveGitDir(root) : null;
+  if (fromFs) return fromFs;
+  try {
+    const gitDir = (await runGit(dir, ['rev-parse', '--git-dir'])).trim();
+    return path.isAbsolute(gitDir) ? gitDir : path.join(dir, gitDir);
   } catch {
     return null;
   }
@@ -231,48 +255,6 @@ export interface BranchStatus {
   conflicted: number;
 }
 
-export async function getBranchStatus(dir: string): Promise<BranchStatus> {
-  // untracked-files=all: count individual files inside untracked directories,
-  // consistent with the file list shown in the UI
-  // --no-optional-locks: 読み取り専用の呼び出しなので index を書き戻させない。
-  // 付けないと、ポーリングが全 worktree で index.lock を取りに行き、ユーザーや
-  // エージェントの git 操作を "Unable to create '.git/index.lock': File exists" で
-  // 落としうる。
-  const out = await runGit(dir, ['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--untracked-files=all']);
-  const status: BranchStatus = {
-    branch: '(detached)',
-    upstream: null,
-    ahead: 0,
-    behind: 0,
-    staged: 0,
-    unstaged: 0,
-    untracked: 0,
-    conflicted: 0,
-  };
-  for (const line of out.split('\n')) {
-    if (line.startsWith('# branch.head ')) {
-      status.branch = line.slice('# branch.head '.length);
-    } else if (line.startsWith('# branch.upstream ')) {
-      status.upstream = line.slice('# branch.upstream '.length);
-    } else if (line.startsWith('# branch.ab ')) {
-      const m = line.match(/\+(\d+) -(\d+)/);
-      if (m) {
-        status.ahead = Number(m[1]);
-        status.behind = Number(m[2]);
-      }
-    } else if (line.startsWith('1 ') || line.startsWith('2 ')) {
-      const xy = line.slice(2, 4);
-      if (xy[0] !== '.') status.staged++;
-      if (xy[1] !== '.') status.unstaged++;
-    } else if (line.startsWith('u ')) {
-      status.conflicted++;
-    } else if (line.startsWith('? ')) {
-      status.untracked++;
-    }
-  }
-  return status;
-}
-
 export interface StatusFile {
   path: string;
   origPath: string | null;
@@ -282,16 +264,55 @@ export interface StatusFile {
   conflicted: boolean;
 }
 
-export async function getStatusFiles(dir: string): Promise<StatusFile[]> {
-  // untracked-files=all: expand untracked directories into individual files
-  // (default shows only "dir/" for a fully-untracked directory)
+/** ブランチの集計とファイル一覧を git 1 本で取る (この端末では git の起動 1 回が数百 ms かかる)。 */
+export async function getStatus(dir: string): Promise<{ branch: BranchStatus; files: StatusFile[] }> {
+  // untracked-files=all: untracked ディレクトリーの中身も 1 ファイルずつ出す (UI の一覧と件数を揃える)
   // --no-optional-locks: 読み取り専用の呼び出しなので index を書き戻させない。
   // 付けないと、ポーリングが全 worktree で index.lock を取りに行き、ユーザーや
   // エージェントの git 操作を "Unable to create '.git/index.lock': File exists" で
   // 落としうる。
-  const out = await runGit(dir, ['--no-optional-locks', 'status', '--porcelain=v2', '--untracked-files=all']);
+  const out = await runGit(dir, ['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--untracked-files=all']);
+  return parseStatusPorcelain(out);
+}
+
+export async function getBranchStatus(dir: string): Promise<BranchStatus> {
+  return (await getStatus(dir)).branch;
+}
+
+/** `git status --porcelain=v2 --branch` の出力を、ブランチの集計とファイル一覧に分ける。 */
+export function parseStatusPorcelain(out: string): { branch: BranchStatus; files: StatusFile[] } {
+  const branch: BranchStatus = {
+    branch: '(detached)',
+    upstream: null,
+    ahead: 0,
+    behind: 0,
+    staged: 0,
+    unstaged: 0,
+    untracked: 0,
+    conflicted: 0,
+  };
   const files: StatusFile[] = [];
   for (const line of out.split('\n')) {
+    if (line.startsWith('# branch.head ')) {
+      branch.branch = line.slice('# branch.head '.length);
+    } else if (line.startsWith('# branch.upstream ')) {
+      branch.upstream = line.slice('# branch.upstream '.length);
+    } else if (line.startsWith('# branch.ab ')) {
+      const m = line.match(/\+(\d+) -(\d+)/);
+      if (m) {
+        branch.ahead = Number(m[1]);
+        branch.behind = Number(m[2]);
+      }
+    } else if (line.startsWith('1 ') || line.startsWith('2 ')) {
+      const xy = line.slice(2, 4);
+      if (xy[0] !== '.') branch.staged++;
+      if (xy[1] !== '.') branch.unstaged++;
+    } else if (line.startsWith('u ')) {
+      branch.conflicted++;
+    } else if (line.startsWith('? ')) {
+      branch.untracked++;
+    }
+
     if (line.startsWith('1 ')) {
       const parts = line.split(' ');
       const xy = parts[1];
@@ -338,7 +359,7 @@ export async function getStatusFiles(dir: string): Promise<StatusFile[]> {
       });
     }
   }
-  return files;
+  return { branch, files };
 }
 
 export interface TreeStatusEntry {
@@ -348,7 +369,7 @@ export interface TreeStatusEntry {
 }
 
 /**
- * Per-path git state for coloring the file tree. Unlike getStatusFiles(), this
+ * Per-path git state for coloring the file tree. Unlike getStatus(), this
  * also includes .gitignore'd entries (`--ignored`), reported as collapsed
  * directories or individual files. Throws on a non-git directory.
  */
@@ -1118,12 +1139,8 @@ export async function mergeAbort(dir: string): Promise<void> {
 }
 
 export async function isMerging(dir: string): Promise<boolean> {
-  try {
-    await runGit(dir, ['rev-parse', '--verify', '-q', 'MERGE_HEAD']);
-    return true;
-  } catch {
-    return false;
-  }
+  const gitDir = await gitDirOf(dir);
+  return gitDir !== null && fs.existsSync(path.join(gitDir, 'MERGE_HEAD'));
 }
 
 // ---- stash ------------------------------------------------------------------
@@ -1239,20 +1256,14 @@ export type GitOperation = 'merge' | 'rebase' | 'cherry-pick' | 'revert';
 
 /**
  * 進行中の git 操作の種別。git-dir 配下のマーカーファイル/ディレクトリーで fs 判定する。
- * worktree では `.git` がファイル(gitdir へのポインター)のため resolveGitRoot ベースの
- * fs 直読みはできない — `git rev-parse --git-dir` で実体の git-dir を解決してから調べる。
+ * worktree では `.git` がファイル(gitdir へのポインター)なので、その先の実体を見る (gitDirOf)。
  * rebase/cherry-pick 中も MERGE_HEAD 類似ファイルが併存し得るため、優先順は
  * rebase → cherry-pick → revert → merge。
  */
 export async function getOperationState(dir: string): Promise<GitOperation | null> {
-  let gitDir: string;
-  try {
-    gitDir = (await runGit(dir, ['rev-parse', '--git-dir'])).trim();
-  } catch {
-    return null; // git リポジトリーでない
-  }
-  const abs = path.isAbsolute(gitDir) ? gitDir : path.join(dir, gitDir);
-  const exists = (name: string) => fs.existsSync(path.join(abs, name));
+  const gitDir = await gitDirOf(dir);
+  if (gitDir === null) return null; // git リポジトリーでない
+  const exists = (name: string) => fs.existsSync(path.join(gitDir, name));
   if (exists('rebase-merge') || exists('rebase-apply')) return 'rebase';
   if (exists('CHERRY_PICK_HEAD')) return 'cherry-pick';
   if (exists('REVERT_HEAD')) return 'revert';

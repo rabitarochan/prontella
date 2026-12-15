@@ -112,9 +112,11 @@ app.use(express.json({ limit: '10mb' }));
 // 変えないもの) のコストは「次の 1 回だけ全 repo を再計算」で、いずれも低頻度のユーザー操作
 // (実運用 28 時間で、下の除外 3 本を除く非 GET は合計 45 回)。
 const REPOS_TTL_MS = 1000;
-// repo ごとに 45〜75 秒へずらす。全 repo が同時に切れると git をまとめて起動する山ができる。
-const REPOS_WATCHED_TTL_MS = 45_000;
-const REPOS_WATCHED_TTL_SPREAD_MS = 30_000;
+// repo ごとに 10〜15 分へずらす。全 repo が同時に切れると git をまとめて起動する山ができる。
+// 当初の 45〜75 秒では、監視の見逃し (repos.watch.missed) が 11 日間 0 のまま、この計算で
+// git を 22.7 万本起動し、その約 9 割が時間切れによる再計算だった (2026-12-14、25 repo / 35 worktree)。
+const REPOS_WATCHED_TTL_MS = 10 * 60_000;
+const REPOS_WATCHED_TTL_SPREAD_MS = 5 * 60_000;
 
 /** repo の応答のうち git を叩いて作る部分。 */
 interface RepoGitState {
@@ -789,9 +791,11 @@ app.get('/api/git/commit', asyncHandler(async (req, res) => {
 
 app.get('/api/git/status', asyncHandler(async (req, res) => {
   const dir = requireKnownDir(req);
+  // git は status の 1 本だけ。merging / operation は git-dir のファイルを見る。
+  const { branch, files } = await git.getStatus(dir);
   res.json({
-    branch: await git.getBranchStatus(dir),
-    files: await git.getStatusFiles(dir),
+    branch,
+    files,
     merging: await git.isMerging(dir), // 後方互換のため維持(新規実装は operation を見ること)
     operation: await git.getOperationState(dir),
   });

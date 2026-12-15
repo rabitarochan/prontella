@@ -6,15 +6,19 @@ import iconv from 'iconv-lite';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   decodeBlameContent,
+  getOperationState,
   isBlameNoSuchPathError,
+  isMerging,
   parseBlamePorcelain,
   parseBranchLines,
   parseFollowLog,
   parseRemotesOutput,
+  parseStatusPorcelain,
   parseUpstreamTrack,
   qualifyRef,
   resolveExplicitPushRefspec,
   resolveGitCommonDir,
+  resolveGitDir,
   unquoteGitPath,
   type PushResolveInput,
   type RawBlameLine,
@@ -53,6 +57,37 @@ describe('unquoteGitPath', () => {
 
   it('decodes escaped double quotes and backslashes', () => {
     expect(unquoteGitPath('"foo\\"bar\\\\baz"')).toBe('foo"bar\\baz');
+  });
+});
+
+describe('parseStatusPorcelain', () => {
+  it('1 回の --branch 出力からブランチの集計とファイル一覧の両方を作る', () => {
+    const out = [
+      '# branch.oid 1234567890abcdef1234567890abcdef12345678',
+      '# branch.head main',
+      '# branch.upstream origin/main',
+      '# branch.ab +2 -1',
+      '1 M. N... 100644 100644 100644 aaa bbb staged.txt',
+      '1 .M N... 100644 100644 100644 aaa bbb unstaged.txt',
+      '2 R. N... 100644 100644 100644 aaa bbb R100 new name.txt\told.txt',
+      'u UU N... 100644 100644 100644 100644 aaa bbb ccc conflict.txt',
+      '? 日本語 file.txt',
+      '',
+    ].join('\n');
+    const file = { origPath: null, untracked: false, conflicted: false };
+    expect(parseStatusPorcelain(out)).toEqual({
+      branch: {
+        branch: 'main', upstream: 'origin/main', ahead: 2, behind: 1,
+        staged: 2, unstaged: 1, untracked: 1, conflicted: 1,
+      },
+      files: [
+        { ...file, path: 'staged.txt', staged: 'M', unstaged: '.' },
+        { ...file, path: 'unstaged.txt', staged: '.', unstaged: 'M' },
+        { ...file, path: 'new name.txt', origPath: 'old.txt', staged: 'R', unstaged: '.' },
+        { ...file, path: 'conflict.txt', staged: 'U', unstaged: 'U', conflicted: true },
+        { ...file, path: '日本語 file.txt', staged: '.', unstaged: '?', untracked: true },
+      ],
+    });
   });
 });
 
@@ -1002,7 +1037,7 @@ describe('resolveExplicitPushRefspec', () => {
 
 // 実 git を 6〜7 回起動してリポジトリーを作る。全テストを並列に回している最中は 1 回の起動が
 // 1 秒近くかかることがあり、既定の 5 秒では時間切れになった (6.4 秒)。
-describe('resolveGitCommonDir', { timeout: 30_000 }, () => {
+describe('resolveGitDir / resolveGitCommonDir', { timeout: 30_000 }, () => {
   let base: string;
   afterEach(() => fs.rmSync(base, { recursive: true, force: true }));
 
@@ -1060,5 +1095,25 @@ describe('resolveGitCommonDir', { timeout: 30_000 }, () => {
     base = fs.mkdtempSync(path.join(os.tmpdir(), 'mori-commondir-'));
     fs.writeFileSync(path.join(base, '.git'), 'not a gitdir pointer\n');
     expect(resolveGitCommonDir(base)).toBeNull();
+  });
+
+  it('resolveGitDir は git rev-parse --git-dir と同じ場所 (linked worktree は自分専用の git-dir)', () => {
+    const { main, linked } = makeRepo();
+    for (const dir of [main, linked]) {
+      const expected = path.resolve(dir, git(dir, 'rev-parse', '--git-dir').trim());
+      expect(sameDir(resolveGitDir(dir)!, expected)).toBe(true);
+    }
+  });
+
+  it('getOperationState / isMerging はその worktree の git-dir のマーカーだけを見る', async () => {
+    const { main, linked } = makeRepo();
+    const sub = path.join(linked, 'sub');
+    fs.mkdirSync(sub);
+    expect(await getOperationState(linked)).toBeNull();
+    expect(await isMerging(linked)).toBe(false);
+    fs.writeFileSync(path.join(main, '.git', 'worktrees', 'linked', 'MERGE_HEAD'), `${'0'.repeat(40)}\n`);
+    expect(await getOperationState(linked)).toBe('merge');
+    expect(await isMerging(sub)).toBe(true); // 下位ディレクトリーからも worktree の root を辿る
+    expect(await isMerging(main)).toBe(false); // main の git-dir には無い
   });
 });

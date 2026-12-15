@@ -81,7 +81,8 @@ export default function ChangesTab({
     try {
       await fn();
       await load();
-      await refreshDeck();
+      // 待たない: POST で全 repo のキャッシュが捨てられるので、/api/repos は数十秒かかることがある
+      void refreshDeck();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

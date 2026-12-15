@@ -126,7 +126,8 @@ export default function QuickOpenModal({
   }, [entry, query, target]);
 
   const symbolHits = symbolMode && symbols?.query === symbolQuery ? symbols.hits : [];
-  useEffect(() => setSelected(0), [items, symbolHits]);
+  // symbolHits ではなく symbols を見る: ファイル検索中の symbolHits は描画ごとに新しい [] で、↑↓ のたびに先頭へ戻していた
+  useEffect(() => setSelected(0), [items, symbols]);
 
   useEffect(() => {
     listRef.current?.children[selected]?.scrollIntoView({ block: 'nearest' });

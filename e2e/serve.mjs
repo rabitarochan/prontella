@@ -19,7 +19,7 @@ const base = path.join(root, 'vt', 'e2e');
 const home = path.join(base, 'home');
 const port = process.env.E2E_PORT ?? '4799';
 // e2e/env.ts の REPOS と揃える
-const repos = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet', 'kilo'];
+const repos = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet', 'kilo', 'lima'];
 // e2e/env.ts の HISTORY と揃える: 「以前のセッション」のテストが使う、会話の記録 2 本
 const history = {
   repo: 'juliet',

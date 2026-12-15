@@ -1,6 +1,8 @@
 // ワークスペース・タイル・ペインの回帰テスト。どれも実機の検証で見つかった不具合で、
 // 単体テストは通ったまま起きていた。テスト 1 本につき worktree を 1 つ使う (env.ts)。
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { HISTORY, repoDir } from './env';
 import {
@@ -107,6 +109,29 @@ test('ターミナルの右クリックで、選択が無ければ貼り付け�
   await terminal.click({ button: 'right' });
   await expect.poll(clip).toContain('o-paste.txt');
   expect(await clip()).not.toBe('"pasted">o-paste.txt');
+});
+
+test('Ctrl+P で文字を打ったあとも、↑↓ で選択が動き、Enter で選んだファイルが開く', async ({ page }) => {
+  for (const n of [1, 2, 3]) fs.writeFileSync(path.join(repoDir('lima'), `quick-${n}.txt`), `${n}\n`);
+  const tile = await openWorktree(page, 'lima');
+  await showView(tile, 'files');
+  await page.keyboard.press('Control+p');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.type('quick');
+  const rows = dialog.locator('div.cursor-default');
+  await expect(rows).toHaveCount(3);
+
+  // 以前は描画のたびに選択が先頭へ戻され、2 回押しても 3 行目に届かなかった
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(2)).toHaveClass(/\bbg-accent\b/);
+  await page.keyboard.press('ArrowUp');
+  await expect(rows.nth(1)).toHaveClass(/\bbg-accent\b/);
+  const name = (await rows.nth(1).getAttribute('title'))!;
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(tile.locator('.editor-tab').filter({ hasText: name })).toHaveCount(1);
 });
 
 test('ワークスペースを閉じても、開き直せばファイルタブと未保存の編集が戻る', async ({ page }) => {

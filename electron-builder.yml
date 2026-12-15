@@ -12,6 +12,7 @@ files:
   - dist/server/**
   - client/dist/**
   - "!**/*.map"
+  - "!electron/**/*.test.js"
   # x64 ビルドでは使わない node-pty の他アーキテクチャー向けネイティブ
   - "!node_modules/node-pty/prebuilds/{darwin-*,win32-arm64}/**"
   - "!node_modules/node-pty/third_party/conpty/*/win10-arm64/**"

@@ -3,8 +3,11 @@
 // 窓を閉じてもトレイに残り、ターミナルセッションは生き続ける。終了はトレイメニューから。
 import { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, shell, utilityProcess } from 'electron';
 import electronUpdater from 'electron-updater';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { applyUpdateChannel } from './updateChannel.js';
 
 const { autoUpdater } = electronUpdater; // CommonJS パッケージなので default から取り出す
 
@@ -248,7 +251,17 @@ function setupUpdater() {
     );
   });
   autoUpdater.on('error', (err) => console.error('[updater]', err?.message ?? err));
-  const check = () => autoUpdater.checkForUpdates().catch((err) => console.error('[updater]', err?.message ?? err));
+  const check = () => {
+    // 確認のたびに読む: config.json の "updateChannel" の書き換えが、再起動なしで次の確認から効く
+    let config = null;
+    try {
+      config = fs.readFileSync(path.join(os.homedir(), '.mori', 'config.json'), 'utf8');
+    } catch {
+      // 無ければ安定版
+    }
+    applyUpdateChannel(autoUpdater, config);
+    return autoUpdater.checkForUpdates().catch((err) => console.error('[updater]', err?.message ?? err));
+  };
   void check();
   setInterval(check, UPDATE_CHECK_INTERVAL_MS);
 }

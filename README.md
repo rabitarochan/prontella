@@ -92,12 +92,16 @@ There are two ways to start Claude Code, and **both keep using your subscription
 
 ### Desktop app (Windows)
 
-Download `Mori-Setup-<version>.exe` from [Releases](https://github.com/rabitarochan/prontella/releases) and run it.
+Download `Mori-Setup-<version>.exe` from the [latest release](https://github.com/rabitarochan/prontella/releases/latest) and run it.
 
 - The installer is not code-signed yet, so SmartScreen warns on the first install: choose "More info" → "Run anyway".
 - Closing the window keeps Mori running in the tray; quit from the tray menu.
 - New versions download in the background and are applied from the tray menu (「再起動して … に更新」) or when you quit.
   Applying an update restarts the server, so terminal sessions end.
+- Stable versions come out once a week. To also get development builds (every change merged into `main`, as
+  `x.y.0-beta.N` pre-releases), add `"updateChannel": "beta"` to `~/.mori/config.json`. Mori reads it at each update
+  check (at startup and every 4 hours). Remove it to go back: you stay on your beta until a newer stable version
+  comes out, since Mori never downgrades.
 
 ### Run with npx (published build)
 
@@ -160,11 +164,23 @@ npm publish          # prepublishOnly builds for you
 
 ### Releasing the desktop app
 
-1. On a clean `main`, run `npm version patch` (or `minor`). It bumps `package.json` and `package-lock.json`,
-   commits, and tags `v<version>`.
-2. `git push origin main --follow-tags`
-3. The `release` workflow builds the Windows installer and uploads it, with `latest.yml`, to a **draft** release.
-4. Check the draft, write the notes, and publish it. Installed apps see the update only once it is published.
+Two channels ship from `main` ([ADR 0002](docs/adr/0002-release-channels.md)):
+
+- **Beta**: every push to `main` builds `<next minor>.0-beta.<run number>` and publishes it as a pre-release.
+  Only apps with `"updateChannel": "beta"` receive it, so pushing `main` releases a beta.
+- **Stable**, once a week:
+  1. On a clean `main`, run `npm version minor`. It bumps `package.json` and `package-lock.json`, commits
+     `chore(release): v<version>` (the message comes from `.npmrc`; the beta build skips that commit), and tags
+     `v<version>`.
+  2. `git push origin main --follow-tags`
+  3. The `release` workflow builds the Windows installer and uploads it, with `latest.yml`, to a **draft** release.
+  4. Replace the draft's notes with user-facing notes, check it, and publish it. Installed apps see the update
+     only once it is published.
+- **Hotfix** to the current stable version: `git switch -c hotfix/<version> v<stable>`, commit the fix,
+  `npm version patch`, `git push origin v<new version>`, then merge the branch into `main`.
+
+The notes come from the commit log alone, so write commit messages for the people using Mori too: say what changes
+for them, and mark changes that need them to act with `!` and a `BREAKING CHANGE:` footer.
 
 To build the installer locally without publishing: `npm run desktop:dist` (output in `release/`).
 

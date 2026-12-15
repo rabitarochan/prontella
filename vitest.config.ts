@@ -5,6 +5,6 @@ import { defineConfig } from 'vitest/config';
 // client build config.
 export default defineConfig({
   test: {
-    include: ['server/**/*.test.ts', 'client/src/**/*.test.ts', 'bin/**/*.test.js'],
+    include: ['server/**/*.test.ts', 'client/src/**/*.test.ts', 'bin/**/*.test.js', 'electron/**/*.test.js'],
   },
 });

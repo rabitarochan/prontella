@@ -1,17 +1,22 @@
-# デスクトップ版のリリース (docs/adr/0001)。v* のタグを push すると、Windows のインストーラーと
-# latest.yml (自動更新が見る) を下書きのリリースに載せる。公開は GitHub の画面で手で行う —
-# 公開するまで、インストール済みのアプリには届かない
+# デスクトップ版のリリース (docs/adr/0001, 0002)。チャンネルは 2 つ:
+# - stable: v* のタグ (v0.3.0) を push すると、Windows のインストーラーと latest.yml を下書きのリリースに載せる。
+#   公開は人が行う — 公開するまで、インストール済みのアプリには届かない
+# - beta: main に push するたびに <次の minor>.0-beta.<実行番号> を作り、プレリリースとしてそのまま公開する。
+#   届くのは ~/.mori/config.json で "updateChannel": "beta" にしたアプリだけ
 name: release
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
 
 permissions:
   contents: write
 
 jobs:
-  windows:
+  stable:
+    # beta のタグ (v0.4.0-beta.12) は下の beta ジョブの公開で GitHub が作るもので、ここでは扱わない
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -39,3 +44,40 @@ jobs:
       - run: npx electron-builder --win --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  beta:
+    # 版を上げるコミット (npm version。件名は .npmrc の message) は、続くタグの stable と中身が同じなので作らない
+    if: github.ref == 'refs/heads/main' && !startsWith(github.event.head_commit.message, 'chore(release):')
+    runs-on: windows-latest
+    # 続けて push されたら、待っている分は最新の 1 本にまとめる。実行中のものは止めない (下書きが半端に残る)
+    concurrency:
+      group: beta
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # main の package.json は最後の stable (x.y.z)。beta はその次の minor にする: semver で x.y.z より新しく、
+      # 次の stable x.(y+1).0 より古い。実行番号は再実行で変わらないので、再実行は同じリリースに載せ直す
+      - name: Set the beta version
+        shell: pwsh
+        run: |
+          $v = [version](Get-Content package.json -Raw | ConvertFrom-Json).version
+          $beta = "$($v.Major).$($v.Minor + 1).0-beta.$env:GITHUB_RUN_NUMBER"
+          npm version $beta --no-git-tag-version
+          "BETA_TAG=v$beta" >> $env:GITHUB_ENV
+      - run: npm run build
+      # stable と同じく下書きを先に作る。タグはまだ無く、公開したときに --target のコミットに作られる
+      - name: Create the draft prerelease
+        run: |
+          gh release view $env:BETA_TAG *> $null
+          if ($LASTEXITCODE -ne 0) { gh release create $env:BETA_TAG --draft --prerelease --target $env:GITHUB_SHA --title $env:BETA_TAG --notes "Development build of $env:GITHUB_SHA on main." }
+      - run: npx electron-builder --win --publish always
+      # アップロードが揃ってから公開する。公開した時点で beta のアプリに届く
+      - name: Publish the prerelease
+        run: gh release edit $env:BETA_TAG --draft=false

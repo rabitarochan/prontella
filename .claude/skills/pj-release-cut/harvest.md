@@ -23,3 +23,20 @@
   `allowDowngrade = false` を消すと 2 件、チャンネル名を `dev` にすると 4 件落ちることを確認。release.yml は
   YAML として読めること、beta の版の計算 (0.2.1 → 0.3.0-beta.N) と `.npmrc` の message が効くことをローカルで確認。
   CI と GitHub 上での動作は未検証 (最初のリリースで確かめる)。
+
+## 002: 最初の beta (v0.3.0-beta.3) の公開で、GitHub 側の想定を実測に置き換える
+
+- date: 2026-12-15
+- context: 001 の push で beta ジョブが初めて動き、2 分 12 秒で成功した。公開された beta を調べると、
+  想定していた `beta.yml` ではなく `latest.yml` が付いていた。また atom には下書きのままの v0.2.1 / v0.2.0 の
+  タグが並んでいた。
+- change: Why — electron-builder は GitHub 配信では版から channel を引き継がない (PublishManager は generic
+  配信でだけ引き継ぐ)。electron-updater は beta のとき `beta.yml` の 404 から `latest.yml` に落ちるので、
+  機能としては成り立つ。偽の GitHub が実物と違う形で答えていたため、テストを実物の形に直した。
+  How — 「beta に `latest.yml` しか無いのは正常」と「安定版の下書きのあいだ beta の更新確認は失敗する」を
+  落とし穴に足し、確かめ終えた GitHub の挙動を未検証の節から消した。
+- supersedes: 001 の result のうち「CI と GitHub 上での動作は未検証」
+- result: 本物の electron-updater を本物の GitHub に当て、beta の設定のアプリが 0.2.1 からも 0.3.0-beta.2 からも
+  0.3.0-beta.3 (正しいインストーラーの URL) を選ぶことを確認。`/releases/latest` はプレリリースを返さず、
+  GITHUB_TOKEN で作られたタグは stable ジョブを起動しなかった。直したテストは 10 件通過し、`allowDowngrade`
+  の行を消すと 2 件、チャンネル名を `dev` にすると 5 件落ちる。

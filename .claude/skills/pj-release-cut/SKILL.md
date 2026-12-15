@@ -96,9 +96,13 @@ description: mori のデスクトップ版をリリースする手順 (週 1 回
   このテストを必ず回す。独自名 `dev` だと開発版の利用者に安定版が届かず、`allowDowngrade` を戻し忘れると
   安定版の緊急修正へ開発版の利用者が戻される (どちらもテストで再現する)。
 - `.npmrc` の `message` を変えない。`chore(release):` で始まらないと、安定版と同じ中身の beta が 1 本余分に出る。
+- **beta のリリースに `beta.yml` が無く `latest.yml` があるのは正常**。electron-builder は GitHub 配信では版から
+  channel を引き継がない。beta のアプリは `beta.yml` の 404 から `latest.yml` に落ちて読む。「直そう」として
+  publish の channel を足すと、テスト (`electron/updateChannel.test.js` の偽の GitHub) と実物がずれる。
+- **安定版のタグを push してから公開するまで、beta のアプリの更新確認は失敗する** (atom に下書きのタグが並び、
+  その `latest.yml` が公開されていないため)。ログに出るだけで何も入れないが、下書きを何日も放置しない。
 
-## 未検証 (最初のリリースで確かめたら、この節から消す)
+## 未検証 (確かめたら、この節から消す)
 
-- beta ジョブ全体 (下書きのプレリリース作成 → アップロード → 公開) は CI でまだ動かしていない。
-- GitHub の挙動 (`/releases/latest` がプレリリースを除く、リリースの atom が新しい順、GITHUB_TOKEN で公開した
-  リリースのタグが stable ジョブを起動しない) は仕様に沿って想定している。
+- 開発版のダウンロードと適用 (beta の設定のアプリが実際に入れ替わること) は実機で試していない。
+  更新先の選択までは、本物の electron-updater を本物の GitHub に当てて確かめた (2026-12-15、v0.3.0-beta.3)。

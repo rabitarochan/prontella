@@ -11,21 +11,27 @@ const { HttpError } = req('builder-util-runtime');
 const semver = req('semver');
 
 /**
- * 公開済みのリリース (新しい順) を返す GitHub。/releases/latest は prerelease を除いた最新を指し、
- * 各リリースには electron-builder が github 配信で作る yml (版の prerelease 名、無ければ latest) が 1 本だけある
+ * 本物の GitHub と同じ形 (v0.3.0-beta.3 の公開で実測、2026-12-15) で答える偽物。
+ * - releases.atom は新しい順で、下書きのままのリリースのタグも並ぶ
+ * - /releases/latest はプレリリースと下書きを除いた最新
+ * - electron-builder は github 配信では版から channel を引き継がないので、beta のリリースにも
+ *   latest.yml しか無い (beta のアプリは beta.yml の 404 から latest.yml に落ちて読む)
+ * - 下書きのファイルは公開されていない
  * @param {string[]} tags
+ * @param {string[]} [drafts]
  */
-function fakeGitHub(tags) {
-  const ymlOf = (/** @type {string} */ tag) => `${semver.prerelease(tag)?.[0] ?? 'latest'}.yml`;
+function fakeGitHub(tags, drafts = []) {
   const entries = tags
     .map((t) => `<entry><link href="https://github.com/o/r/releases/tag/${t}"/><title>${t}</title></entry>`)
     .join('');
   return {
     async request(/** @type {{ path: string }} */ { path }) {
       if (path.endsWith('/releases.atom')) return `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">${entries}</feed>`;
-      if (path.endsWith('/releases/latest')) return JSON.stringify({ tag_name: tags.find((t) => !semver.prerelease(t)) });
+      if (path.endsWith('/releases/latest')) {
+        return JSON.stringify({ tag_name: tags.find((t) => !semver.prerelease(t) && !drafts.includes(t)) });
+      }
       const m = /\/download\/([^/]+)\/([^/]+)$/.exec(path);
-      if (m && tags.includes(m[1]) && ymlOf(m[1]) === m[2]) {
+      if (m && tags.includes(m[1]) && !drafts.includes(m[1]) && m[2] === 'latest.yml') {
         const v = m[1].slice(1);
         return `version: ${v}\npath: Mori-Setup-${v}.exe\nsha512: x\nfiles:\n  - url: Mori-Setup-${v}.exe\n    sha512: x\n    size: 1\n`;
       }
@@ -35,11 +41,16 @@ function fakeGitHub(tags) {
 }
 
 /** installed の版で config.json が configText のアプリが、tags を見てどの版へ更新するか (しなければ null) */
-async function updateTo(/** @type {string} */ installed, /** @type {string | null} */ configText, /** @type {string[]} */ tags) {
+async function updateTo(
+  /** @type {string} */ installed,
+  /** @type {string | null} */ configText,
+  /** @type {string[]} */ tags,
+  /** @type {string[]} */ drafts = [],
+) {
   const updater = new AppUpdater(null, { version: installed });
   applyUpdateChannel(updater, configText);
   const provider = new GitHubProvider({ provider: 'github', owner: 'o', repo: 'r' }, updater, {
-    executor: fakeGitHub(tags),
+    executor: fakeGitHub(tags, drafts),
     platform: 'win32',
   });
   const info = await provider.getLatestVersion();
@@ -62,5 +73,11 @@ describe('applyUpdateChannel', () => {
     ['0.4.0-beta.2', null, ['v0.4.0', 'v0.4.0-beta.3', 'v0.3.0'], '0.4.0'], // 次の安定版で安定版に戻る
   ])('%s with config %s sees %j → %s', async (installed, configText, tags, expected) => {
     expect(await updateTo(installed, configText, tags)).toBe(expected);
+  });
+
+  it('安定版のタグを push して下書きのあいだ、beta のアプリは確認に失敗するだけで何も入れない', async () => {
+    const tags = ['v0.4.0', 'v0.4.0-beta.2', 'v0.3.0'];
+    await expect(updateTo('0.4.0-beta.2', BETA, tags, ['v0.4.0'])).rejects.toThrow(/latest\.yml/);
+    expect(await updateTo('0.3.0', null, tags, ['v0.4.0'])).toBe(null); // 安定版のアプリは下書きを見ない
   });
 });

@@ -22,6 +22,7 @@ import { PtyCapture, type TimelineDeps } from './timeline/capture.js';
 import { PtyChat } from './ptyChat.js';
 import { createSnapshotCache, type SnapshotCache } from './reposSnapshot.js';
 import { createRepoWatch } from './repoWatch.js';
+import { canonicalCommonDir, mutationCommonDir } from './mutationTarget.js';
 import { checkResumeRequest, findHistoryEntry, listHistory, loadHistoryEvents, type HistoryEntry } from './sessionHistory.js';
 import { getUsage } from './usage.js';
 import { initMetrics, metrics, metricsInfo, packageVersion, setMetricsTier, writeHeapSnapshot, writeRecord } from './metrics/index.js';
@@ -96,7 +97,8 @@ app.use(express.json({ limit: '10mb' }));
 // 実運用の計測 (2026-11-18、26 時間) では応答の 93.4% が前回と同一だった。
 //
 // キャッシュを捨てる契機は 3 つ:
-//   (1) GET/HEAD/OPTIONS 以外のリクエスト — 下のミドルウェアが全 repo を無効化する
+//   (1) GET/HEAD/OPTIONS 以外のリクエスト — 下のミドルウェアが、リクエストが触る repo
+//       (body の dir / root / cwd と同じ .git を共有する repo) を無効化する。場所が分からなければ全 repo
 //   (2) ファイル監視 — 作業ツリーか .git の中が変わった repo だけ無効化する (repoWatch.ts)
 //   (3) 時間切れ — 監視できている repo は REPOS_WATCHED_TTL_MS (監視の取りこぼしに備えた保険)、
 //       監視できていない repo は REPOS_TTL_MS (= ポーリングのたびに計算する従来動作)
@@ -109,8 +111,9 @@ app.use(express.json({ limit: '10mb' }));
 // 38 本)、そこから「git 状態を変えるもの」を人手で選ぶ設計は、1 本の入れ忘れが
 // そのまま「コミットしたのに UI が古いまま」という再現しづらいバグになる。
 // 偽陽性 (/api/fs/reveal, /api/editor/open, POST /api/terminals など git 状態を
-// 変えないもの) のコストは「次の 1 回だけ全 repo を再計算」で、いずれも低頻度のユーザー操作
-// (実運用 28 時間で、下の除外 3 本を除く非 GET は合計 45 回)。
+// 変えないもの) のコストは「次の 1 回だけ、その repo (場所が分からなければ全 repo) を再計算」で、
+// いずれも低頻度のユーザー操作 (実運用 28 時間で、下の除外 3 本を除く非 GET は合計 45 回)。
+// 絞り込みも、ルートではなく body の場所で決める — ルートを人手で選ぶのと違い、入れ忘れが起きない。
 const REPOS_TTL_MS = 1000;
 // repo ごとに 10〜15 分へずらす。全 repo が同時に切れると git をまとめて起動する山ができる。
 // 当初の 45〜75 秒では、監視の見逃し (repos.watch.missed) が 11 日間 0 のまま、この計算で
@@ -139,6 +142,8 @@ interface RepoEntry {
    * 無効化は 1 度も無かった (= 時間切れで計算し直した) と分かる。
    */
   kept: { json: string; epoch: number } | null;
+  /** この repo の共通 git ディレクトリー (canonicalCommonDir)。計算するまでは null = 変異のたびに無効化する。 */
+  commonDir: string | null;
 }
 
 const repoEntries = new Map<string /* repoId */, RepoEntry>();
@@ -151,6 +156,7 @@ function repoEntry(id: string): RepoEntry {
       longLived: false,
       watchedTtlMs: REPOS_WATCHED_TTL_MS + Math.random() * REPOS_WATCHED_TTL_SPREAD_MS,
       kept: null,
+      commonDir: null,
     };
     repoEntries.set(id, created);
     entry = created;
@@ -177,8 +183,11 @@ function dropRepoEntry(id: string): void {
   repoEntries.delete(id);
 }
 
-function invalidateAllRepos(): void {
-  for (const entry of repoEntries.values()) entry.cache.invalidate();
+/** target (共通 git ディレクトリー) を共有する repo を無効化する。null なら全 repo。 */
+function invalidateRepos(target: string | null): void {
+  for (const entry of repoEntries.values()) {
+    if (target === null || entry.commonDir === null || entry.commonDir === target) entry.cache.invalidate();
+  }
 }
 
 // 無効化しない非 GET。**高頻度で、かつ git 状態を変えないもの**だけを載せる
@@ -201,8 +210,14 @@ app.use((req, res, next) => {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
   if (EPOCH_EXEMPT.has(req.path)) return next();
 
+  // 無効化するのは、リクエストが触る repo (同じ .git を共有する repo) だけ。どこを触るか
+  // 確定できないリクエストは全 repo。全 repo を毎回捨てていた頃は、stage を 6 回続けると
+  // 6 回とも 25 repo 分 (git 約 60 本) を計算し直し、直後の /api/repos が中央値 9 秒・
+  // 最大 29 秒かかっていた。変異の約 4 割はターミナルの開閉など git と無関係だった (2026-12-14)。
+  const target = mutationCommonDir(req.body);
+
   // (1) 変異の開始。これで「変異の最中に始まった計算」がキャッシュに載らなくなる。
-  invalidateAllRepos();
+  invalidateRepos(target);
 
   // (2) レスポンス送出の直前に同期で進める。res.on('finish') を使わないのは、
   // finish がソケット書き込みのコールバック由来で、クライアントが本文を受け取って
@@ -214,7 +229,7 @@ app.use((req, res, next) => {
   const bump = () => {
     if (bumped) return;
     bumped = true;
-    invalidateAllRepos();
+    invalidateRepos(target);
   };
   const originalEnd = res.end.bind(res) as (...args: unknown[]) => unknown;
   res.end = function patchedEnd(...args: unknown[]) {
@@ -472,6 +487,7 @@ async function computeRepoGitState(repo: { id: string; path: string }, entry: Re
   const commonDir = gitRoot ? git.resolveGitCommonDir(gitRoot) : null;
   if (commonDir) watchDirs.push(commonDir);
   const watched = repoWatch.sync(repo.id, watchDirs, true);
+  entry.commonDir = gitRoot ? canonicalCommonDir(gitRoot) : null;
 
   // 監視の見逃しを数える: 前回の結果を長持ちさせていて、そこから 1 度も無効化されていない
   // (= 時間切れで計算し直した) のに、結果が変わっていた。これが 0 のままなら

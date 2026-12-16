@@ -97,7 +97,7 @@ Download `Mori-Setup-<version>.exe` from the [latest release](https://github.com
 - The installer is not code-signed yet, so SmartScreen warns on the first install: choose "More info" → "Run anyway".
 - Closing the window keeps Mori running in the tray; quit from the tray menu.
 - New versions download in the background and are applied from the tray menu (「再起動して … に更新」) or when you quit.
-  Applying an update restarts the server, so terminal sessions end.
+  Applying an update restarts the server; your terminals reopen afterwards (see below).
 - Stable versions come out once a week. To also get development builds (every change merged into `main`, as
   `x.y.0-beta.N` pre-releases), add `"updateChannel": "beta"` to `~/.mori/config.json`. Mori reads it at each update
   check (at startup and every 4 hours). Remove it to go back: you stay on your beta until a newer stable version
@@ -113,6 +113,10 @@ npx mori-ade --port 4000 --no-open
 - Requires Node.js 24+ and git. node-pty ships prebuilt binaries for Windows and macOS, so no build tools are needed
   (only Linux needs gcc and friends).
 - Terminal sessions survive closing the browser, as long as the server keeps running.
+- When the server restarts (an update, a crash, or quitting and starting again), terminals reopen where they were: in the
+  tile, the right pane or the bottom pane. A terminal that was running Claude Code resumes the same conversation; any
+  other terminal opens a new shell in the same folder. Running commands are not started again, and the previous output
+  is not kept. Agent (chat) tabs do not reopen: resume them from the list of past sessions.
 - The server listens on `127.0.0.1:3711`. To use another port every time, set `"port": 4000` in
   `~/.mori/config.json` (`--port` and the `PORT` environment variable take precedence). The desktop app
   reads the same setting. If the port is taken, mori stops with a message instead of starting.

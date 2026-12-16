@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { HISTORY, repoDir } from './env';
+import { APP, HISTORY, repoDir, RESTORE } from './env';
 import {
   addWorkspace,
   editorInput,
@@ -13,6 +13,7 @@ import {
   openFile,
   openPane,
   openWorktree,
+  restartServer,
   sessionsOf,
   shellFile,
   shellReady,
@@ -360,4 +361,66 @@ test('ペインの「以前のセッション」から、会話の続きを CLI 
   const chat = pane.locator('.chat-view');
   await expect(chat.locator('.chat-user-text').filter({ hasText: HISTORY.older.prompt })).toBeVisible();
   await expect(chat).toContainText(HISTORY.older.reply);
+});
+test('サーバーを起動し直すと、ターミナルが元の場所 (本体・右ペイン・下ペイン) に開き直される', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { repo, conversation } = RESTORE;
+  const tile = await openWorktree(page, repo);
+  const right = await openPane(tile, 'right');
+  const bottom = await openPane(tile, 'bottom');
+
+  // 本体と右ペインにシェル、下ペインに会話を開いた Claude
+  await showView(tile, 'term');
+  await newShell(termPanel(tile));
+  await expect(termPanel(tile).locator('.xterm')).toBeVisible();
+  await newShell(right);
+  await shellReady(page, repo, right.locator('.xterm'), `$me='OLD'`);
+  await bottom.locator('[data-resume-as="cli"]').first().click();
+  await expect(bottom.locator('.xterm')).toBeVisible();
+
+  // どの場所がどの端末を持っているか (画面が保存している配置)
+  const placed = () =>
+    page.evaluate((name) => {
+      const find = (n: any): any =>
+        n?.type === 'leaf' ? (n.root.endsWith(name) ? n : null) : (n?.children ?? []).map(find).find(Boolean);
+      const doc = JSON.parse(localStorage.getItem('mori.workspaces')!);
+      const leaf = doc.workspaces.map((w: any) => find(w.root)).find(Boolean);
+      return { body: leaf.sessions, right: leaf.panes.right.sessions, bottom: leaf.panes.bottom.sessions };
+    }, repo);
+  const before = await placed();
+  expect([before.body.length, before.right.length, before.bottom.length]).toEqual([1, 1, 1]);
+  const ids = async () => (await sessionsOf(repo)).map((s) => s.id).sort();
+  const live = await ids();
+  expect(live).toEqual([...before.body, ...before.right, ...before.bottom].sort());
+  await page.waitForTimeout(1_500); // 一覧の保存は 1 秒ごと
+
+  // 1 回目: 画面を開いたまま (サーバーだけが落ちて起動し直したとき)。2 回目: 画面も読み込み直す (更新の適用)
+  for (const reload of [false, true]) {
+    await restartServer();
+    expect(await ids()).toEqual(live);
+    // 落ちたサーバーの下にいた Claude は、自分の終了を新しいサーバーへ知らせてくる。これで復元した端末を
+    // 「Claude は終わった」と見なすと、次の起動でシェルになる (2 周目の --resume で確かめる)
+    await fetch(`${APP}/api/agent-events`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'X-Deck-Term': before.bottom[0] },
+      body: JSON.stringify({ hook_event_name: 'SessionEnd', session_id: conversation.id, reason: 'other' }),
+    });
+    if (reload) await page.reload();
+    for (const area of [termPanel(tile), right, bottom]) await expect(area.locator('.xterm')).toBeVisible();
+
+    // 右ペインのシェルは新しいもの ($me は消えている) で、打鍵を受ける
+    // (画面が繋ぎ直すまでの打鍵は捨てられるので、届くまで打ち直す)
+    const file = `o-restored-${reload}.txt`;
+    await expect(async () => {
+      await right.locator('.xterm').click();
+      await typeLine(page, `"[$me]">${file}`);
+      await expect.poll(() => shellFile(repo, file), { timeout: 3_000 }).toBe('[]');
+    }).toPass({ timeout: 45_000 });
+    // 下ペインは、同じ会話の続きとして Claude を起動している
+    await expect
+      .poll(() => terminalText(before.bottom[0]), { timeout: 30_000 })
+      .toContain(`--resume${conversation.id}`);
+    expect(await placed()).toEqual(before);
+    await page.waitForTimeout(1_500);
+  }
 });

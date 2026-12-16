@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { APP, repoDir, type Repo } from './env';
+import { APP, PID_FILE, RESTART_FILE, repoDir, type Repo } from './env';
 
 /** 表示中のワークスペースにある、その worktree のタイル。 */
 export function tileOf(page: Page, repo: Repo): Locator {
@@ -149,6 +149,15 @@ export async function terminalText(sessionId: string): Promise<string> {
   } finally {
     ws.close();
   }
+}
+
+/** サーバーを強制終了し (更新やクラッシュと同じく、後始末の機会は無い)、起動し直すまで待つ。 */
+export async function restartServer(): Promise<void> {
+  const before = fs.readFileSync(PID_FILE, 'utf8');
+  fs.writeFileSync(RESTART_FILE, '');
+  process.kill(Number(before), 'SIGKILL');
+  await expect.poll(() => fs.readFileSync(PID_FILE, 'utf8')).not.toBe(before);
+  await expect.poll(() => fetch(`${APP}/api/settings`).then((r) => r.ok, () => false), { timeout: 30_000 }).toBe(true);
 }
 
 /** ヘッダー左のワークスペースのタブ。 */

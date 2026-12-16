@@ -100,7 +100,8 @@ function startServer() {
 // ---- サーバーの自動再起動 ----------------------------------------------------------
 // サーバーが予期せず落ちたら、アプリは生かしたままサーバーだけを起動し直す (プロセスを分けた利点)。
 // 窓はそのまま — 画面側は WebSocket を張り直す (開発時の tsx watch の再起動と同じ経路)。
-// ターミナルとエージェントのセッションはサーバーと一緒に消える。落ち続けるときは止める
+// 動いているコマンドとエージェントはサーバーと一緒に止まり、ターミナルは新しいサーバーが開き直す
+// (server/terminalRestore.ts)。落ち続けるときは止める
 
 const RESTART_WINDOW_MS = 60_000;
 const MAX_RESTARTS_IN_WINDOW = 3;
@@ -134,7 +135,7 @@ async function restartServer(code, reason) {
   console.log('[desktop] server restarted');
   notify(
     'Mori のサーバーを再起動しました',
-    'サーバーが予期せず終了したため起動し直しました。ターミナルとエージェントのセッションは終了しています。',
+    'サーバーが予期せず終了したため起動し直しました。ターミナルは開き直しましたが、実行中だったコマンドは止まっています。',
   );
 }
 
@@ -179,7 +180,7 @@ async function confirmStopSessions(message, action) {
   const detail =
     n === null
       ? `動いているセッションを確認できませんでした。${action}すると、ターミナルとエージェントはすべて止まります。`
-      : `${n} 個のセッション (ターミナル / エージェント) が動いています。${action}すると、すべて止まります。`;
+      : `${n} 個のセッション (ターミナル / エージェント) が動いています。${action}すると、すべて止まります。\n\n次に起動したとき、ターミナルは元の場所に開き直します (Claude Code は会話の続きから)。実行中のコマンドは再開しません。`;
   const { response } = await dialog.showMessageBox({
     type: 'warning',
     title: 'Mori',

@@ -22,6 +22,7 @@ import { ScreenMirror } from './screenMirror.js';
 import { parseResizeMessage } from './termProtocol.js';
 import { closedByInterrupt, decisionResponse, settlesDecision } from './ptyDecisions.js';
 import { promptBytes } from './timeline/instruct.js';
+import type { TerminalRecord } from './terminalRestore.js';
 import type { ReportOrigin } from './timeline/store.js';
 
 export type AgentStatus = 'busy' | 'waiting' | 'idle' | 'shell';
@@ -206,6 +207,9 @@ interface Session {
    * 確認できなければ (会話が見つからない等で起動に失敗した) 外す。
    */
   resumeClaimUntil: number;
+  /** Claude が動いている、または起動を頼んだところ。再起動後に Claude で開き直すかを決める (terminalRestore.ts)。
+   *  画面の文言から推測する claudeDetected は使わない (git log の Co-Authored-By 等でも立つ)。 */
+  claudeOpen: boolean;
 }
 
 /**
@@ -347,9 +351,9 @@ export class PtyManager {
     registerSnapshotProvider(() => this.list());
   }
 
-  /** resume: run が 'claude' のとき、その会話の続きとして起動する (呼び出し側が ID の形を確かめておく)。 */
-  create(cwd: string, run?: 'claude' | string, resume?: string): SessionInfo {
-    const id = randomUUID().slice(0, 8);
+  /** resume: run が 'claude' のとき、その会話の続きとして起動する (呼び出し側が ID の形を確かめておく)。
+   *  id: 再起動の前と同じ端末として作り直すときだけ渡す (terminalRestore.ts)。 */
+  create(cwd: string, run?: 'claude' | string, resume?: string, id = randomUUID().slice(0, 8)): SessionInfo {
     const resumeId = run === 'claude' && isClaudeSessionId(resume) ? resume : null;
     const shell = defaultShell();
     const options: pty.IWindowsPtyForkOptions = {
@@ -410,6 +414,7 @@ export class PtyManager {
       decisions: new Map(),
       claudeSessionId: resumeId,
       resumeClaimUntil: resumeId ? Date.now() + RESUME_CLAIM_MS : 0,
+      claudeOpen: run === 'claude',
     };
     this.sessions.set(session.id, session);
 
@@ -567,8 +572,12 @@ export class PtyManager {
     // hook として解釈できない本文でセッションを hook 権威に切り替えない
     // (切り替えるとヒューリスティックが降り、ゴミ POST 1 発で検知を殺せる)。
     if (!isClaudeHookPayload(payload)) return false;
+    // サーバーが落ちて終わらされた Claude は、起動し直したサーバーへ SessionEnd を送ってくる (2026-12-16 実測)。端末は
+    // 同じ id で作り直してあるので、これから起動する Claude の終了と取り違えない
+    if (payload.hook_event_name === 'SessionEnd' && !session.claudeDetected) return false;
     if (!session.hook) session.hook = createHookState(Date.now());
     session.claudeDetected = true;
+    session.claudeOpen = true;
     // 開いている会話。子 (サブエージェント) のイベントも親と同じ session_id を運ぶ
     if (isClaudeSessionId(payload.session_id)) {
       session.claudeSessionId = payload.session_id;
@@ -578,6 +587,7 @@ export class PtyManager {
     if (status === 'shell') {
       session.claudeDetected = false;
       session.hook = null;
+      session.claudeOpen = false;
       session.claudeSessionId = null;
       this.setStatus(session, 'shell');
       return true;
@@ -731,6 +741,16 @@ export class PtyManager {
     return true;
   }
 
+  /** 再起動のあとに作り直すための一覧 (terminalRestore.ts)。 */
+  records(): TerminalRecord[] {
+    return [...this.sessions.values()].map((s) => ({
+      id: s.id,
+      cwd: s.cwd,
+      claude: s.claudeOpen,
+      conversation: s.claudeSessionId,
+    }));
+  }
+
   /** 会話 `claudeSessionId` を開いている端末。無ければ null。 */
   findByClaudeSession(claudeSessionId: string): SessionInfo | null {
     for (const session of this.sessions.values()) {
@@ -867,6 +887,7 @@ export class PtyManager {
       // (prompt-like text inside Claude output), the footer redraw re-detects.
       session.claudeDetected = false;
       session.hook = null;
+      session.claudeOpen = false;
       // 誤検知でも次の hook が ID を入れ直す
       session.claudeSessionId = null;
       this.setStatus(session, 'shell');

@@ -23,6 +23,7 @@ import { PtyChat } from './ptyChat.js';
 import { createSnapshotCache, type SnapshotCache } from './reposSnapshot.js';
 import { createRepoWatch } from './repoWatch.js';
 import { canonicalCommonDir, mutationCommonDir } from './mutationTarget.js';
+import { loadRecords, restoreTerminals } from './terminalRestore.js';
 import { checkResumeRequest, findHistoryEntry, listHistory, loadHistoryEvents, type HistoryEntry } from './sessionHistory.js';
 import { getUsage } from './usage.js';
 import { initMetrics, metrics, metricsInfo, packageVersion, setMetricsTier, writeHeapSnapshot, writeRecord } from './metrics/index.js';
@@ -2398,6 +2399,9 @@ server.on('error', (err: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 
+// 記録を読むのは非同期なので、待ち受けの前に済ませておく (作り直すのは待ち受けの直後)
+const terminalRecords = await loadRecords(PORT);
+
 server.listen(PORT, HOST, () => {
   console.log(`[mori] server: http://localhost:${PORT}`);
   console.log(`[mori] mode: ${process.env.NODE_ENV ?? 'development'}`);
@@ -2419,6 +2423,7 @@ server.listen(PORT, HOST, () => {
     // 書けなくても起動は続ける (検知が TUI ヒューリスティックのみに落ちるだけ)。
     console.warn('[mori] フック資材を書き出せませんでした:', err);
   }
+  restoreTerminals(ptyManager, PORT, terminalRecords);
   // hooks が丸ごと無効化される設定を早めに気づけるようにする (無音で
   // ヒューリスティック検知のみに落ちるのが一番わかりにくい)。
   warnIfHooksBlocked(PORT, (message) => console.warn(`[mori] ${message}`));

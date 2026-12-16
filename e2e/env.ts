@@ -27,6 +27,7 @@ export const REPOS = [
   'juliet',
   'kilo',
   'lima',
+  'mike',
 ] as const;
 export type Repo = (typeof REPOS)[number];
 
@@ -41,3 +42,14 @@ export const HISTORY = {
   older: { id: '11111111-1111-4111-8111-111111111111', prompt: 'e2e first conversation', reply: 'first reply' },
   newer: { id: '22222222-2222-4222-8222-222222222222', prompt: 'e2e second conversation', reply: 'second reply' },
 } as const;
+
+/** 「再起動のあとの復元」のテストが使う会話の記録 (同上)。 */
+export const RESTORE = {
+  repo: 'mike',
+  conversation: { id: '33333333-3333-4333-8333-333333333333', prompt: 'e2e restored conversation', reply: 'restored reply' },
+} as const;
+
+/** serve.mjs が書く、サーバーの pid。 */
+export const PID_FILE = path.join(BASE, 'server.pid');
+/** これを置いてからサーバーを終わらせると、serve.mjs が同じホームとポートで起動し直す。 */
+export const RESTART_FILE = path.join(BASE, 'restart');

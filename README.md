@@ -114,9 +114,10 @@ npx mori-ade --port 4000 --no-open
   (only Linux needs gcc and friends).
 - Terminal sessions survive closing the browser, as long as the server keeps running.
 - When the server restarts (an update, a crash, or quitting and starting again), terminals reopen where they were: in the
-  tile, the right pane or the bottom pane. A terminal that was running Claude Code resumes the same conversation; any
-  other terminal opens a new shell in the same folder. Running commands are not started again, and the previous output
-  is not kept. Agent (chat) tabs do not reopen: resume them from the list of past sessions.
+  tile, the right pane or the bottom pane. A terminal that was running Claude Code resumes the same conversation. Any
+  other terminal opens a new shell in the folder it was last in, and if a command was still running, it is typed at
+  the prompt without being run: press Enter to run it again (PowerShell only). The previous output is not kept. Agent
+  (chat) tabs do not reopen: resume them from the list of past sessions.
 - The server listens on `127.0.0.1:3711`. To use another port every time, set `"port": 4000` in
   `~/.mori/config.json` (`--port` and the `PORT` environment variable take precedence). The desktop app
   reads the same setting. If the port is taken, mori stops with a message instead of starting.

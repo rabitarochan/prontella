@@ -22,7 +22,7 @@ import { ScreenMirror } from './screenMirror.js';
 import { parseResizeMessage } from './termProtocol.js';
 import { closedByInterrupt, decisionResponse, settlesDecision } from './ptyDecisions.js';
 import { promptBytes } from './timeline/instruct.js';
-import type { TerminalRecord } from './terminalRestore.js';
+import { shellIntegrationArgs, shellStateFile, type TerminalRecord } from './terminalRestore.js';
 import type { ReportOrigin } from './timeline/store.js';
 
 export type AgentStatus = 'busy' | 'waiting' | 'idle' | 'shell';
@@ -265,7 +265,7 @@ let windowsShellCache: { file: string; args: string[] } | null = null;
 function windowsShell(): { file: string; args: string[] } {
   if (windowsShellCache) return windowsShellCache;
   const env = terminalEnv();
-  const args = ['-NoLogo'];
+  const base = ['-NoLogo'];
   const override = process.env.MORI_SHELL?.trim();
   if (override) {
     // 絶対パス指定と PATH 上の名前指定の両方を受ける
@@ -273,7 +273,7 @@ function windowsShell(): { file: string; args: string[] } {
       ? (isWindowsExecutable(override) ? override : null)
       : findWindowsExecutable(override, env);
     if (resolved) {
-      windowsShellCache = { file: resolved, args };
+      windowsShellCache = { file: resolved, args: [...base, ...shellIntegrationArgs(resolved)] };
       return windowsShellCache;
     }
     console.warn(
@@ -281,7 +281,8 @@ function windowsShell(): { file: string; args: string[] } {
     );
   }
   const pwsh = findWindowsExecutable('pwsh.exe', env);
-  windowsShellCache = { file: pwsh ?? 'powershell.exe', args };
+  const file = pwsh ?? 'powershell.exe';
+  windowsShellCache = { file, args: [...base, ...shellIntegrationArgs(file)] };
   return windowsShellCache;
 }
 
@@ -352,15 +353,22 @@ export class PtyManager {
   }
 
   /** resume: run が 'claude' のとき、その会話の続きとして起動する (呼び出し側が ID の形を確かめておく)。
-   *  id: 再起動の前と同じ端末として作り直すときだけ渡す (terminalRestore.ts)。 */
-  create(cwd: string, run?: 'claude' | string, resume?: string, id = randomUUID().slice(0, 8)): SessionInfo {
+   *  restore: 再起動の前と同じ端末として作り直すときだけ渡す (terminalRestore.ts)。startIn はシェルを開く
+   *  フォルダー (cwd は端末が属する worktree のまま)、prefill は Enter を押さずに打ち込んでおくコマンド。 */
+  create(
+    cwd: string,
+    run?: 'claude' | string,
+    resume?: string,
+    restore?: { id: string; startIn?: string; prefill?: string },
+  ): SessionInfo {
+    const id = restore?.id ?? randomUUID().slice(0, 8);
     const resumeId = run === 'claude' && isClaudeSessionId(resume) ? resume : null;
     const shell = defaultShell();
     const options: pty.IWindowsPtyForkOptions = {
       name: 'xterm-256color',
       cols: INITIAL_COLS,
       rows: INITIAL_ROWS,
-      cwd,
+      cwd: restore?.startIn ?? cwd,
       // terminalEnv(): deck の process.env ではなく「OS で新規に端末を開いた」環境。
       // deck の起動元シェルの汚染 (NODE_ENV/PORT/NO_COLOR/GIT_EDITOR ...) を持ち込まない。
       // MORI_* は deck-hook.mjs がイベントの届け先とセッションを
@@ -369,6 +377,8 @@ export class PtyManager {
         terminalEnv({
           MORI_PORT: String(this.port),
           MORI_TERM: id,
+          // シェル連携 (pwsh) が、いるフォルダーと実行中のコマンドを書く (terminalRestore.ts)
+          MORI_SHELL_STATE: shellStateFile(this.port, id),
         }),
       ),
     };
@@ -436,16 +446,21 @@ export class PtyManager {
       session.mirror.dispose();
       this.sessions.delete(session.id);
       broadcastEvent({ type: 'removed', id: session.id });
+      // 閉じた端末は作り直さない。サーバーが落ちたときはここまで来ないので、状態は残る
+      try {
+        fs.rmSync(shellStateFile(this.port, id), { force: true });
+      } catch {
+        // 消せなくても、次の起動の掃除で消える
+      }
     });
 
-    if (run) {
-      // "claude" は hooks 設定つきの完全なコマンドラインに展開する。
-      const command = run === 'claude' ? claudeCommand(this.port, resumeId ?? undefined) : run;
+    // "claude" は hooks 設定つきの完全なコマンドラインに展開して実行する。prefill は打ち込むだけ
+    const typed = run ? (run === 'claude' ? claudeCommand(this.port, resumeId ?? undefined) : run) + '\r' : restore?.prefill;
+    if (typed) {
       // Let the shell finish initializing before injecting the command, so it
       // lands on a ready prompt across PowerShell / bash / zsh.
-      const eol = '\r';
       setTimeout(() => {
-        if (!session.exited) proc.write(command + eol);
+        if (!session.exited) proc.write(typed);
       }, process.platform === 'win32' ? 1_200 : 400);
     }
     broadcastEvent({ type: 'session', session: this.toInfo(session) });

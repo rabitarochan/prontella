@@ -135,7 +135,7 @@ async function restartServer(code, reason) {
   console.log('[desktop] server restarted');
   notify(
     'Mori のサーバーを再起動しました',
-    'サーバーが予期せず終了したため起動し直しました。ターミナルは開き直しましたが、実行中だったコマンドは止まっています。',
+    'サーバーが予期せず終了したため起動し直しました。ターミナルは開き直しました。止まったコマンドはプロンプトに入れてあります (Enter で実行)。',
   );
 }
 
@@ -180,7 +180,7 @@ async function confirmStopSessions(message, action) {
   const detail =
     n === null
       ? `動いているセッションを確認できませんでした。${action}すると、ターミナルとエージェントはすべて止まります。`
-      : `${n} 個のセッション (ターミナル / エージェント) が動いています。${action}すると、すべて止まります。\n\n次に起動したとき、ターミナルは元の場所に開き直します (Claude Code は会話の続きから)。実行中のコマンドは再開しません。`;
+      : `${n} 個のセッション (ターミナル / エージェント) が動いています。${action}すると、すべて止まります。\n\n次に起動したとき、ターミナルは元の場所に開き直します。Claude Code は会話の続きから開き、実行中だったコマンドはプロンプトに入れておきます (Enter で実行)。`;
   const { response } = await dialog.showMessageBox({
     type: 'warning',
     title: 'Mori',

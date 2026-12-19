@@ -158,6 +158,9 @@ export async function restartServer(): Promise<void> {
   process.kill(Number(before), 'SIGKILL');
   await expect.poll(() => fs.readFileSync(PID_FILE, 'utf8')).not.toBe(before);
   await expect.poll(() => fetch(`${APP}/api/settings`).then((r) => r.ok, () => false), { timeout: 30_000 }).toBe(true);
+  // 起動直後のリポジトリー一覧は git を起動して作るので、この環境では 2〜30 秒かかる (2026-12-19 実測)。
+  // 画面がそれを待って「読み込み中」のまま時間切れにならないよう、先に作らせておく
+  expect((await fetch(`${APP}/api/repos`, { signal: AbortSignal.timeout(90_000) })).ok).toBe(true);
 }
 
 /** ヘッダー左のワークスペースのタブ。 */

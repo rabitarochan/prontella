@@ -369,10 +369,17 @@ test('サーバーを起動し直すと、ターミナルが元の場所 (本体
   const right = await openPane(tile, 'right');
   const bottom = await openPane(tile, 'bottom');
 
-  // 本体と右ペインにシェル、下ペインに会話を開いた Claude
+  // 本体のシェルは、下のフォルダーへ移ってからコマンドを実行したまま。右ペインはシェルだけ、下ペインは
+  // 会話を開いた Claude
   await showView(tile, 'term');
   await newShell(termPanel(tile));
-  await expect(termPanel(tile).locator('.xterm')).toBeVisible();
+  const body = termPanel(tile).locator('.xterm');
+  await shellReady(page, repo, body, 'New-Item -ItemType Directory o-sub -Force | Out-Null');
+  const command = 'Add-Content o-runs.txt x; Start-Sleep 600';
+  await typeLine(page, 'cd o-sub');
+  await typeLine(page, command);
+  const runs = () => shellFile(repo, 'o-sub/o-runs.txt')?.split(/\r?\n/).length ?? 0;
+  await expect.poll(runs).toBe(1);
   await newShell(right);
   await shellReady(page, repo, right.locator('.xterm'), `$me='OLD'`);
   await bottom.locator('[data-resume-as="cli"]').first().click();
@@ -420,6 +427,20 @@ test('サーバーを起動し直すと、ターミナルが元の場所 (本体
     await expect
       .poll(() => terminalText(before.bottom[0]), { timeout: 30_000 })
       .toContain(`--resume${conversation.id}`);
+
+    // 本体は、コマンドを実行したフォルダーで開き、そのコマンドをプロンプトに打ち込んだだけで止まっている
+    const ran = runs();
+    await expect
+      .poll(() => terminalText(before.body[0]), { timeout: 30_000 })
+      .toContain(`o-sub>${command.replace(/\s/g, '')}`);
+    await page.waitForTimeout(1_000);
+    expect(runs()).toBe(ran);
+    // Enter で実行される (待っているあいだの Enter はコマンドの後ろに溜まるだけなので、打ち直してよい)
+    await expect(async () => {
+      await body.click();
+      await page.keyboard.press('Enter');
+      await expect.poll(runs, { timeout: 3_000 }).toBe(ran + 1);
+    }).toPass({ timeout: 45_000 });
     expect(await placed()).toEqual(before);
     await page.waitForTimeout(1_500);
   }
